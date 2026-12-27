@@ -368,13 +368,16 @@ const andOf = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join
    is picked and stays so (Watched with's people who said yes). Activity's Show, watching together's pick (src/together.tsx), Watched
    with's, a circle's add-people pick and Connect's Add to a circle are this one control. `opened`: open from the start, for a pick
    shown because someone just asked for it (Add to a circle). `actions`: buttons under it that act on the pick, inside it, so pressing
-   one is no press outside: the list stays as it is until they act, and nothing moves under the finger (Add to a circle). */
-export function Picker({label, none, search, chips, onClear, children, opened = false, actions}: {label: string; none: string; search: string; chips: {key: string; name: string; remove?: () => void}[]; onClear: () => void; children: (match: (name: string) => boolean) => ReactNode; opened?: boolean; actions?: ReactNode}) {
+   one is no press outside: the list stays as it is until they act, and nothing moves under the finger (Add to a circle). `onIdle`: once
+   it sits closed with nothing picked (its list closed with nothing ticked, the last chip taken off, Clear), for a pick that is only there
+   to be made (a circle's add, opened straight onto its list, goes back to its button). */
+export function Picker({label, none, search, chips, onClear, children, opened = false, actions, onIdle}: {label: string; none: string; search: string; chips: {key: string; name: string; remove?: () => void}[]; onClear: () => void; children: (match: (name: string) => boolean) => ReactNode; opened?: boolean; actions?: ReactNode; onIdle?: () => void}) {
   const [open, setOpen] = useState(opened), [find, setFind] = useState(''), box = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement | null>(null);
   // Back to the button it was opened with, or, when that one is gone or hidden now (a first pick shows + Add), the one showing.
   const back = () => [opener.current, ...box.current?.querySelectorAll<HTMLButtonElement>('.show-add, .show-open') ?? []].find(button => button?.isConnected && button.getClientRects().length);
   useDismiss(open, setOpen, node => !!panel.current?.contains(node) || (!!box.current?.contains(node) && !!(node as Element).closest?.('button')), back);
   const opens = (event: {currentTarget: HTMLButtonElement}) => {opener.current = event.currentTarget; if (open) setOpen(false); else {setFind(''); setOpen(true);}};
+  useEffect(() => {if (!open && !chips.length) onIdle?.();}, [open, chips.length]);
   const listed = open ? children(name => name.toLowerCase().includes(find.trim().toLowerCase())) : null;
   return <div className={`show-pick${chips.length ? ' some' : ''}`} ref={box}>
     <button type="button" className="show-open" aria-expanded={open} aria-label={`${label}: ${chips.length ? andOf(chips.map(chip => chip.name)) : none}`} onClick={opens}>{chips.length ? `${chips.length} picked` : none}</button>
@@ -422,10 +425,10 @@ function ShowPick({hub, picked, onChange}: {hub: Hub; picked: Pick[]; onChange: 
    the circle too while another of that name is listed ("Guest · Den"). `note`: a word of its own after that line ("Added at once" for a
    guest). `fixed`: picked and staying so (no tick to take, no chip to remove). */
 export const whereOf = (person: Pickable) => person.circles?.length ? person.circles.join(' · ') : 'Anyone in the hub can find them';
-export function PeoplePick({people, picked, onChange, label, none, where, note, fixed = []}: {people: Pickable[]; picked: string[]; onChange: (picked: string[]) => void; label: string; none: string; where?: boolean; note?: (person: Pickable) => string | undefined; fixed?: string[]}) {
+export function PeoplePick({people, picked, onChange, label, none, where, note, fixed = [], opened, actions, onIdle}: {people: Pickable[]; picked: string[]; onChange: (picked: string[]) => void; label: string; none: string; where?: boolean; note?: (person: Pickable) => string | undefined; fixed?: string[]; opened?: boolean; actions?: ReactNode; onIdle?: () => void}) {
   const twice = (person: Pickable) => people.some(other => other.id !== person.id && other.name.toLowerCase() === person.name.toLowerCase());
   const chipOf = (id: string) => {const person = people.find(one => one.id === id); return !person ? '' : twice(person) && person.circles?.length ? `${person.name} · ${person.circles[0]}` : person.name;};
-  return <Picker label={label} none={none} search="Search people" onClear={() => onChange(picked.filter(id => fixed.includes(id)))}
+  return <Picker label={label} none={none} search="Search people" opened={opened} actions={actions} onIdle={onIdle} onClear={() => onChange(picked.filter(id => fixed.includes(id)))}
     chips={picked.map(id => ({key: id, name: chipOf(id), ...(fixed.includes(id) ? {} : {remove: () => onChange(picked.filter(other => other !== id))})}))}>{match => {
       const shown = people.filter(person => match(person.name));
       return shown.length ? <ul>{shown.map(person => {const said = [where ? whereOf(person) : '', note?.(person)].filter(Boolean).join(' · '); return <li key={person.id}><label className={fixed.includes(person.id) ? 'within' : undefined}>

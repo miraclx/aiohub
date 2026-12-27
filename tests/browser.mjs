@@ -816,13 +816,14 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
   await owner.goto(BASE + '/#/hub/sources'); await owner.getByRole('heading', {name: 'Stream sources'}).waitFor();
   assert.equal(await owner.getByRole('heading', {name: 'Catalogs'}).count(), 0); assert.equal(await owner.getByRole('heading', {name: 'TMDB', exact: true}).count(), 0);
   assert.deepEqual(await owner.locator('main h3.sub').allTextContents(), ['Debrid accounts', 'Subtitles', 'Stream sources', 'How a stream is listed']);
-  // Another debrid account is connected from the shared add, opened in place under the list (learned:D-UI-6): the services not connected
-  // yet, the key, and where to get an account. A refusal is said in the form, which stays open; connected, it closes and the account is
-  // listed. (Disconnected again, to leave the hub as it was.)
+  // Another debrid account is connected from the shared add, opened in a sheet as a form with choices is (learned:D-UI-6): the services
+  // not connected yet, the key, and where to get an account; no Cancel (the sheet's × closes it). A refusal is said in the form, which
+  // stays open; connected, it closes and the account is listed. (Disconnected again, to leave the hub as it was.)
   {
     const debrid = owner.locator('main ul.accounts').first(), names = () => debrid.locator('li > div > h3').allTextContents(), had = await names();
-    await owner.getByRole('button', {name: '+ Connect a debrid account', exact: true}).click(); const form = owner.getByRole('form', {name: 'Connect a debrid account'});
+    await owner.getByRole('button', {name: '+ Connect a debrid account', exact: true}).click(); const debridSheet = owner.getByRole('dialog', {name: 'Connect a debrid account'}), form = debridSheet.getByRole('form', {name: 'Connect a debrid account'});
     assert.equal(await owner.evaluate(() => document.activeElement?.id), 'debrid-service', 'the first field has the focus');
+    assert.equal(await form.evaluate(node => !!node.closest('dialog.sheet[open]')), true, 'in a sheet, not in place'); assert.equal(await form.getByRole('button', {name: 'Cancel'}).count(), 0, 'no Cancel');
     assert.ok((await form.getByLabel('Service').locator('option').allTextContents()).every(name => !had.includes(name)), 'only services not connected yet');
     await form.getByLabel('Service').selectOption('Premiumize'); await form.getByRole('link', {name: 'Get one here'}).waitFor(); assert.equal(await form.getByRole('button', {name: 'Connect', exact: true}).isDisabled(), true);
     await owner.route('**/api/services/**', route => route.fulfill({status: 400, contentType: 'application/json', body: JSON.stringify({message: 'Paste the key'})}));
@@ -831,7 +832,7 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     await owner.waitForFunction(() => [...document.querySelectorAll('main ul.accounts')][0]?.textContent.includes('Premiumize')); assert.deepEqual(await names(), [...had, 'Premiumize']);
     await debrid.locator('li', {hasText: 'Premiumize'}).getByRole('button', {name: 'Disconnect'}).click(); await owner.getByRole('dialog', {name: 'Disconnect Premiumize?'}).getByRole('button', {name: 'Disconnect'}).click();
     await toast(owner).filter({hasText: 'Premiumize disconnected'}).waitFor(); await owner.waitForFunction(() => !document.querySelector('main ul.accounts')?.textContent.includes('Premiumize'));
-    if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await owner.getByRole('button', {name: '+ Connect a debrid account', exact: true}).click(); await form.scrollIntoViewIfNeeded(); await owner.screenshot({path: `${shots}/debrid-connect-${width}.png`}); await form.getByRole('button', {name: 'Cancel'}).click();}
+    if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await owner.getByRole('button', {name: '+ Connect a debrid account', exact: true}).click(); await form.scrollIntoViewIfNeeded(); await owner.screenshot({path: `${shots}/debrid-connect-${width}.png`}); await debridSheet.getByRole('button', {name: 'Close'}).click(); await debridSheet.waitFor({state: 'detached'});}
     if (shots) await owner.setViewportSize({width: 390, height: 844});
   }
   // A custom source shows its manifest's description, not "Added by link.", both when added and when saved before descriptions.
@@ -2785,9 +2786,12 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
     await sheet.getByLabel(side === 'home' ? 'Address of a Home server to add' : 'Address of a Stream server to add').fill(address); await sheet.getByRole('button', {name: 'Check and add'}).click(); return sheet;
   };
   const [one, two] = backups;
-  // A refusal is said in the form, which stays open; Cancel closes it and gives the button back its focus.
+  // A refusal is said in the form, which stays open, even as focus leaves it (something is typed in it); Escape closes it and gives the
+  // button back its focus.
   sheet = await add('streams', UP); await sheet.getByRole('alert').filter({hasText: 'That one is in use already.'}).waitFor();
-  assert.deepEqual((await sheet.locator('.public-servers li').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['Three streams-three.example · 100% up']); await sheet.getByRole('button', {name: 'Cancel'}).click();
+  assert.deepEqual((await sheet.locator('.public-servers li').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['Three streams-three.example · 100% up']);
+  await card.locator('h2, h3').first().click(); await owner.waitForTimeout(100); assert.equal(await sheet.count(), 1, 'typed in: it stays open');
+  await sheet.getByLabel('Address of a Stream server to add').press('Escape');
   await sheet.waitFor({state: 'detached'}); assert.equal(await owner.evaluate(() => document.activeElement?.textContent), '+ Add a server', 'focus back on the button');
   sheet = await add('streams', one); await toast(owner).filter({hasText: 'Added to the end of the list.'}).waitFor(); await sheet.waitFor({state: 'detached'});
   await rows('streams').nth(1).waitFor(); assert.equal(await state('streams', 1), 'Backup · Getting ready (1 source not offered there)');
@@ -2850,7 +2854,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   await sheet.getByRole('button', {name: '1 more can’t be used with your hub'}).click();
   assert.deepEqual(await publicRows(), ['Two meta-two.example · 99.97% up', 'One meta-one.example · 98.5% up', 'Off meta-off.example · 100% up']);
   assert.equal(await sheet.locator('.public-servers li.unusable button').count(), 0, 'not to be picked');
-  await sheet.getByRole('button', {name: 'Cancel'}).click();
+  await sheet.getByLabel('Address of a Home server to add').press('Escape'); await sheet.waitFor({state: 'detached'});
   await add('home', first); await toast(owner).filter({hasText: 'Added to the end of the list.'}).waitFor();
   let listed = (await shownHub()).homesAlso; assert.equal(listed.length, 1); assert.equal(listed[0].url, first); assert.equal(listed[0].done, 0);
   await rows('home').nth(1).waitFor(); assert.equal(await state('home', 1), listed[0].ready ? 'Backup · Ready' : `Backup · Getting ready: 0 of ${listed[0].of}`);
@@ -4032,17 +4036,27 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const managedSheet = owner.getByRole('dialog', {name: 'Kids TV'}); await managedSheet.waitFor(); await managedSheet.locator('.creds code').filter({hasText: /^circle-kids-tv$/}).waitFor(); await managedSheet.getByRole('button', {name: 'Show'}).waitFor({state: 'visible'});
   await managedSheet.getByRole('radio', {name: 'People', exact: true}).click(); await managedSheet.getByRole('heading', {name: 'Share a link or code', exact: true}).waitFor(); await managedSheet.getByRole('heading', {name: 'Bo', exact: true}).waitFor();
   assert.equal(await managedSheet.getByRole('heading', {name: 'Add people', exact: true}).count(), 0);
-  // Adding or inviting from the hub is the shared add, opened in place inside the sheet (learned:D-UI-6): the people to pick, and Add now
-  // beside Send invite, neither to be pressed until someone is picked.
-  await managedSheet.getByRole('button', {name: '+ Add or invite from the hub', exact: true}).click(); const pickForm = managedSheet.getByRole('form', {name: 'Add or invite from the hub'});
-  assert.deepEqual(await pickForm.locator('.add-actions button').evaluateAll(all => all.map(one => [one.textContent, one.disabled])), [['Cancel', false], ['Send invite', true], ['Add now', true]]);
-  await pickForm.getByRole('button', {name: /People to add or invite/}).click();
+  // Adding or inviting from the hub is the shared add, opened in place inside the sheet (learned:D-UI-6), straight onto the people to
+  // pick: no Cancel, and no Add now or Send invite until someone is picked. With nobody picked, Escape or a tap away is the button again.
+  const addHub = managedSheet.getByRole('button', {name: '+ Add or invite from the hub', exact: true}), pickForm = managedSheet.getByRole('form', {name: 'Add or invite from the hub'});
+  const pickOpen = async () => {await addHub.click(); await pickForm.getByRole('checkbox', {name: 'Ada', exact: true}).waitFor(); assert.equal(await pickForm.getByRole('button', {name: /People to add or invite/}).getAttribute('aria-expanded'), 'true', 'its list open at once');};
+  await pickOpen(); assert.equal(await owner.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Search people', 'the search has the focus');
+  assert.equal(await pickForm.locator('button').filter({hasText: /^(Cancel|Add now|Send invite)$/}).count(), 0, 'nothing to finish with until someone is picked');
+  await owner.keyboard.press('Escape'); await pickForm.waitFor({state: 'detached'}); assert.equal(await owner.evaluate(() => document.activeElement?.textContent), '+ Add or invite from the hub', 'Escape: the button again, with the focus');
+  await pickOpen(); await managedSheet.getByRole('heading', {name: 'Share a link or code', exact: true}).click(); await pickForm.waitFor({state: 'detached'}); await addHub.waitFor();
+  await pickOpen();
   // As Safari on a phone does it, in a sheet: the tick box takes no focus, the sheet does, after the finger lifts and before the click.
   // The pick stays open and Ada is ticked; a pick of several.
   await managedSheet.getByRole('checkbox', {name: 'Ada', exact: true}).evaluate(box => {
     const sheet = box.closest('dialog'), at = {bubbles: true, composed: true, pointerType: 'touch', isPrimary: true};
     box.dispatchEvent(new PointerEvent('pointerdown', at)); box.dispatchEvent(new PointerEvent('pointerup', at)); sheet.tabIndex = -1; sheet.focus(); box.click(); sheet.removeAttribute('tabindex');});
-  assert.equal(await managedSheet.getByRole('checkbox', {name: 'Ada', exact: true}).isChecked(), true, 'a tap in a sheet, Safari\'s way: ticked and still open'); await managedSheet.getByRole('heading', {name: 'Share a link or code', exact: true}).click(); await pickForm.getByRole('button', {name: 'Add now', exact: true}).click();
+  assert.equal(await managedSheet.getByRole('checkbox', {name: 'Ada', exact: true}).isChecked(), true, 'a tap in a sheet, Safari\'s way: ticked and still open');
+  // Picked: Send invite and Add now, inside the pick, so pressing one doesn't fold the list under the finger. Unticked again with the list
+  // open, they go and the list stays; the last chip taken off with the list closed, it is the button again.
+  assert.deepEqual(await pickForm.locator('.add-actions button').evaluateAll(all => all.map(one => [one.textContent, one.disabled])), [['Send invite', false], ['Add now', false]]);
+  await managedSheet.getByRole('checkbox', {name: 'Ada', exact: true}).uncheck(); assert.equal(await pickForm.locator('.add-actions').count(), 0, 'nobody picked: nothing to finish with'); await pickForm.getByRole('checkbox', {name: 'Ada', exact: true}).waitFor();
+  await managedSheet.getByRole('checkbox', {name: 'Ada', exact: true}).check(); await owner.keyboard.press('Escape'); await pickForm.getByRole('button', {name: 'Remove Ada'}).click(); await pickForm.waitFor({state: 'detached'}); await addHub.waitFor();
+  await pickOpen(); await managedSheet.getByRole('checkbox', {name: 'Ada', exact: true}).check(); await pickForm.getByRole('button', {name: 'Add now', exact: true}).click();
   await toast(owner).filter({hasText: 'Ada added to Kids TV'}).waitFor(); await managedSheet.getByRole('heading', {name: 'Ada', exact: true}).waitFor(); await pickForm.waitFor({state: 'detached'});
   await managedSheet.getByRole('button', {name: '+ Add or invite from the hub', exact: true}).waitFor();
   if (shots) {await owner.setViewportSize({width: 1280, height: 900}); await owner.waitForTimeout(250); await owner.screenshot({path: `${shots}/circle-managed-sheet-wide.png`}); await owner.setViewportSize({width: 390, height: 844});}
@@ -4173,23 +4187,36 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.waitForFunction(() => [...document.querySelectorAll('.people li a .avatar')].every(el => el.tagName === 'IMG' && el.src.startsWith('data:image/png;base64,')));
   const colours = Object.fromEntries(await sample.locator('.people li a').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('img.avatar').src])));
   // Every list that grows ends in the same add (learned:D-UI-6): the wide dashed "+ …" button (src/ui.tsx, AddRow), which opens its form
-  // named as the button is, with Cancel: in place, or, where people are picked (New circle), in a sheet of that name, the button staying
-  // put. Each list is named here with its button and where its form opens, so a new list is added here too; and no page makes a dashed
-  // add button of its own (only AddRow draws `ghost wide`). Some are in a sheet: Add a row's, and a circle's (its People).
+  // named as the button is, with no Cancel: one thing to type, in place, or a form with choices (New group, New circle, Connect a debrid
+  // account), in a sheet of that name, the button staying put. A sheet closes by its ×; a form in place by Escape, or by leaving it while
+  // it is empty. Each list is named here with its button and where its form opens, so a new list is added here too; and no page makes a
+  // dashed add button of its own (only AddRow draws `ghost wide`). Some are in a sheet: Add a row's, and a circle's (its People).
   const sheets = {'Add a list by link': () => sample.getByRole('button', {name: '+ Add a row'}).click(),
     'Add or invite from the hub': async () => {await sample.locator('section.circles-admin').getByRole('button', {name: 'Open Den'}).click(); await sample.getByRole('dialog', {name: 'Den'}).getByRole('radio', {name: 'People', exact: true}).click();}};
-  for (const [hash, within, label, opens = 'here'] of [['/', 'main', 'New group'], ['/', 'section.circles-admin', 'New circle', 'sheet'], ['/', 'dialog.sheet[open]', 'Add or invite from the hub'],
+  for (const [hash, within, label, opens = 'here'] of [['/', 'main', 'New group', 'sheet'], ['/', 'section.circles-admin', 'New circle', 'sheet'], ['/', 'dialog.sheet[open]', 'Add or invite from the hub'],
     ['/hub/general', 'section.avatar-packs', 'Add a pack source'], ['/hub/status', '.server-list.home', 'Add a server'], ['/hub/status', '.server-list.streams', 'Add a server'],
-    ['/hub/sources', 'main', 'Connect a debrid account'], ['/hub/sources', 'main', 'Add a source by link'], ['/hub/home', 'dialog.sheet[open]', 'Add a list by link']]) {
+    ['/hub/sources', 'main', 'Connect a debrid account', 'sheet'], ['/hub/sources', 'main', 'Add a source by link'], ['/hub/home', 'dialog.sheet[open]', 'Add a list by link']]) {
     await at(hash); await sheets[label]?.();
     const part = sample.locator(within), button = part.getByRole('button', {name: `+ ${label}`, exact: true}); await button.waitFor();
     assert.deepEqual(await button.evaluate(node => [node.className, getComputedStyle(node).borderTopStyle, node.getAttribute('aria-expanded'), node.getAttribute('aria-haspopup')]),
       ['ghost wide add-row', 'dashed', ...opens === 'sheet' ? [null, 'dialog'] : ['false', null]], label);
     await button.click();
+    const form = sample.getByRole('form', {name: label}); await form.waitFor(); assert.equal(await form.getByRole('button', {name: 'Cancel'}).count(), 0, `${label}: no Cancel`);
     if (opens === 'sheet') {
-      const sheet = sample.getByRole('dialog', {name: label}); await sheet.getByRole('form', {name: label}).getByRole('button', {name: 'Cancel'}).click(); await sheet.waitFor({state: 'detached'});
-      assert.equal(await part.getByRole('form', {name: label}).count(), 0, 'not in place');
-    } else {const form = part.getByRole('form', {name: label}); await form.getByRole('button', {name: 'Cancel'}).click(); await form.waitFor({state: 'detached'});}
+      const sheet = sample.getByRole('dialog', {name: label}); assert.equal(await sheet.getByRole('form', {name: label}).count(), 1, `${label}: in its sheet`);
+      await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'}); assert.equal(await part.getByRole('form', {name: label}).count(), 0, 'not in place');
+    } else {
+      // Empty, leaving it closes it: a Tab to what comes next (focus stays there), or a tap away (focus back on the button). A circle's
+      // opens on its list of people, its search first; that closes by the list's own rules (its Escape), checked with the circle.
+      if (label !== 'Add or invite from the hub') {
+        await part.getByRole('form', {name: label}).waitFor(); await sample.keyboard.press('Tab'); for (let tabs = 0; await form.count() && tabs < 12; tabs++) await sample.keyboard.press('Tab');
+        assert.equal(await form.count(), 0, `${label}: empty, Tabbed out of, it closes`); assert.notEqual(await sample.evaluate(() => document.activeElement?.textContent), `+ ${label}`, `${label}: focus stays where it went`);
+        await button.click(); await form.waitFor(); await (within.startsWith('dialog') ? part.locator('header h2') : sample.locator('main').locator('h1, h2').first()).click(); await form.waitFor({state: 'detached'});
+        assert.equal(await sample.evaluate(() => document.activeElement?.textContent), `+ ${label}`, `${label}: tapped away, focus back on the button`);
+        await button.click(); await form.waitFor();
+      }
+      await sample.keyboard.press('Escape'); await form.waitFor({state: 'detached'});
+    }
     await button.waitFor(); assert.equal(await sample.evaluate(() => document.activeElement?.textContent), `+ ${label}`, `${label}: focus back on the button`);
     if (within.startsWith('dialog')) {await sample.keyboard.press('Escape'); await part.waitFor({state: 'detached'});}
   }

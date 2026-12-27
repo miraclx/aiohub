@@ -24,11 +24,16 @@ Newest first. Dates are the commit dates on `main`.
   Disconnect on a line under it, to the right, where its notes were squeezed into a narrow column beside them.
 - **One way to add to a list.** Every list you add to now ends in the same dashed **+** button that opens its form right where it
   is: **+ New group** and **+ New circle** on People, **+ Add a pack source** under Avatar packs, **+ Add a server** under each server
-  list, **+ Add a source by link** under Stream sources and **+ Add a list by link** in Add a row. Cancel or Escape closes it. If something
-  can’t be added, the form stays open and says why. learned:D-UI-6.
+  list, **+ Add a source by link** under Stream sources and **+ Add a list by link** in Add a row. If something can’t be added, the
+  form stays open and says why. learned:D-UI-6.
 - The same **+** now connects another debrid account under **Hub → Sources** (**+ Connect a debrid account**), and adds or invites
   people from the hub inside a circle (**+ Add or invite from the hub**), each opening right there. **+ New circle** on People opens
   in a sheet again, as you tick people in it: a short form opens in place, one where you pick people opens a sheet. learned:D-UI-6.
+- **Adds close by themselves.** No add has a Cancel button any more. **+ New group** and **+ Connect a debrid account** now open in a
+  sheet, as **+ New circle** does, since each has choices to make; the sheet’s × closes it. A form that opens in place closes with
+  Escape, or when you tap or Tab away with nothing typed in it; once you’ve typed something, it stays open. In a circle, **+ Add or
+  invite from the hub** opens straight onto the people to pick, and **Add now** and **Send invite** show once you’ve picked someone;
+  with nobody picked, Escape or a tap away gives you the button back. learned:D-UI-6.
 - Three more lists end in the same dashed **+** button: **+ Add a passkey** under your passkeys, which asks your device at once;
   **+ Add a row** at the end of a Home’s rows, opening the same Add a row sheet as before; and **+ Add someone to Family** at the end of
   each group’s people on People, in place of the round **+** tile, opening the same Add someone sheet. learned:D-UI-6.

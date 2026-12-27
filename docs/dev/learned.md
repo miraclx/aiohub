@@ -3683,11 +3683,16 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   "+ New circle", "+ Add a pack source", "+ Add a server", "+ Add a source by link", "+ Add a list by link", "+ Connect a debrid
   account", "+ Add or invite from the hub", "+ Add someone to Family", "+ Add a row", "+ Add a passkey"). That button is the rule. Where
   its form opens follows what the form needs, case by case, and is not part of it. Most open AddRow's form (src/ui.tsx): the form's
-  name, what the add needs (the hint the page had), its fields, Cancel and its submit. As the adds are today, a short one (a field or
-  two and its button) opens where the button is, and + New circle on People, whose people to tick make it tall, in a sheet named as the
-  button is (`sheet`), the button staying where it was. A circle's own "+ Add or invite from the hub", in its sheet, opens in place
-  there (a sheet over a sheet would be one too many). Cancel or Escape closes the form and puts focus back on the button (Escape closes
-  the innermost thing open: a people pick's list inside the form alone, a form in place in a sheet without the sheet). Added, it closes;
+  name, what the add needs (the hint the page had), its fields and its submit, with no Cancel. Where it opens (mine, see Amended below):
+  one thing to type opens where the button is (+ Add a server, + Add a list by link, + Add a source by link, + Add a pack source); a
+  form with choices to make opens in a sheet named as the button is (`sheet`), the button staying where it was (+ New group: a name and
+  what it starts from; + Connect a debrid account: a service, its key and where to get one; + New circle: people to tick). A circle's own
+  "+ Add or invite from the hub", in its sheet, opens in place there (a sheet over a sheet would be one too many), straight onto its
+  list of people, its finish (Add now, Send invite) showing only once someone is picked, inside the pick; with nobody picked, the list
+  closed (Escape, a tap away) or the last chip taken off, it is the button again. A sheet closes by its × or Escape. A form in place
+  closes by Escape, or when focus leaves it while it is empty (a tap or a Tab elsewhere); with something typed in it, it stays open, so
+  nothing is lost. Closed, focus goes back to the button, unless it went on to something else (Escape closes the innermost thing open: a
+  people pick's list inside the form alone, a form in place in a sheet without the sheet). Added, it closes;
   refused, it stays open with the refusal in its own words under the fields, never in a toast. A form with two ways to finish has the
   second beside its submit (`also`: a circle's Send invite beside Add now, which is the hub manager's alone, learned:D-PE-8). Where an
   add can't be made, the button is not drawn: at the most avatar sources a hub can have, the line that says so stands in its place; a
@@ -3715,8 +3720,20 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   passkey" drawn its own way and asking what else was: the rule is the button, and no form moves for its sake. People's "+ Add someone
   to …" avatar tile, Home's "+ Add row" (a primary button in its heading) and the Add a passkey row with its own Add are now the dashed
   button ("+ Add someone to Family", "+ Add a row", "+ Add a passkey"), each opening what it opened before.
-- Code: `src/ui.tsx` (AddRow, AddButton), `src/pages.tsx` (Passkeys, CirclesAdmin, useNewCircle, CircleSheet, PeoplePage, AvatarPacks,
-  ServerList), `src/settings.tsx` (SourcesEditor), `src/home.tsx` (HomeEditor), `src/styles.css` (.add-form), `tests/browser.mjs`
+- Amended 27 Dec, on two questions of the owner's, the calls left to me. Of a circle's add: "there's a cancel there, what value is
+  there to returning to the old view? if tapped, why cancel and return to the add?"; and of where adds open: "some of these add type
+  things that open in line, is in line better or the old modal-y? like new person, new group". What follows is mine, not the owner's
+  rule (theirs is the consistent dashed button alone). Cancel is gone from every add form: all it did was go back to the button, which
+  Escape, a sheet's × and leaving an empty form do already. Where a form opens follows its shape: one thing to type, in place; choices to
+  make, a sheet. So + New group and + Connect a debrid account moved to sheets, as + New circle is; Add someone keeps its own sheet. A
+  circle's + Add or invite from the hub opens straight onto its people, the extra step of pressing the pick gone; Add now and Send invite
+  (Send invite alone for a circle manager who doesn't run the hub) show once someone is picked, held inside the pick (Picker's
+  `actions`), so pressing one doesn't fold the list and move the button under the finger. Unticking the last person while the list is
+  still open keeps the list (a pick still being made); it is the button again once the list closes with nobody picked (Picker's
+  `onIdle`).
+- Code: `src/ui.tsx` (AddRow, AddButton), `src/activity.tsx` (Picker, PeoplePick), `src/pages.tsx` (Passkeys, CirclesAdmin,
+  useNewCircle, CircleSheet, PeoplePage, AvatarPacks, ServerList), `src/settings.tsx` (SourcesEditor), `src/home.tsx` (HomeEditor),
+  `src/styles.css` (.add-form), `tests/browser.mjs`
 - Home: [features.md](features.md).
 
 ## The source graph

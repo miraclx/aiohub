@@ -306,9 +306,9 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
             some other way. Said in the list, with the add closed under it as on every list (learned:D-UI-6). */}
         {!hub.services.length && <li><p>No debrid account is connected, so nothing plays. Connect one below.</p></li>}
       </ul>
-      {/* The shared add, opened in place (learned:D-UI-6): the services not connected yet, and the key. With every one connected there
-          is nothing to add, so no button. A refusal is said in the form. */}
-      {!!free.length && (picked => <AddRow label="Connect a debrid account" hint="Pick the service and paste the API key from your account there." submit="Connect" busyLabel="Connecting…" ready={!!key.trim()}
+      {/* The shared add, in a sheet as a form with choices is (learned:D-UI-6): the services not connected yet, the key, and where to
+          get an account. With every one connected there is nothing to add, so no button. A refusal is said in the form. */}
+      {!!free.length && (picked => <AddRow sheet label="Connect a debrid account" hint="Pick the service and paste the API key from your account there." submit="Connect" busyLabel="Connecting…" ready={!!key.trim()}
         onClose={() => {setKey(''); setService('');}} onAdd={() => live.call('PUT', `/api/services/${encodeURIComponent(picked)}`, {key: key.trim()}).then(() => {toast(`${picked} connected`); live.apps(); return live.reload();})}>
         <label htmlFor="debrid-service">Service</label><select id="debrid-service" value={picked} onChange={event => setService(event.target.value)}>{free.map(item => <option key={item}>{item}</option>)}</select>
         <label htmlFor="debrid-key">API key</label><input id="debrid-key" type="password" placeholder="API key" autoComplete="off" value={key} onChange={event => setKey(event.target.value)}/>
