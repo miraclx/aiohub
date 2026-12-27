@@ -62,8 +62,8 @@ and you manage all of them. **Open** shows a circle’s login and who is in it, 
 **+ New circle** makes one of your own, with its people chosen from the start. A circle you make needs no manager of its own: it
 stays yours.
 
-To put someone in a circle, open it, turn to **People**, and press **+ Add or invite from the hub**. **Add now** puts them in at
-once, which only you can do. **Send invite** asks them first, as a circle’s own managers do.
+To put someone in a circle, open it, turn to **People**, press **+ Add or invite from the hub**, and pick them. **Add now** puts
+them in at once, which only you can do. **Send invite** asks them first, as a circle’s own managers do.
 
 Each person’s **Connect** shows their circles and their **Profile PIN**. You can set or remove their PIN, and never see it, and they
 are told when you change it. When wrong tries have made their PIN wait, **Clear it**, beside the circle, ends the wait.
