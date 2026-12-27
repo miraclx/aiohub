@@ -1943,7 +1943,7 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
   const start = Date.parse(`${new Date(now).toISOString().slice(0, 10)}T${String(jobs.forYouHour).padStart(2, '0')}:00:00Z`), picked = jobs.picked ?? 0, everyone = jobs.everyone ?? 0;
   // `picked`: the Homes with nothing left to pick (worker/foryou.ts, homesOf), so some may wait at any hour: someone's rows were changed.
   const done = picked >= everyone, waiting = !done;
-  return {name: 'Daily rows', line: 'Picks your daily rows each day, after reading all you’ve watched, and keeps each day’s picks 60 days to tune them.', every: waits, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
+  return {name: 'Daily rows', line: 'Picks your daily rows each day, after reading all you’ve watched, and keeps each day’s recommendations 60 days to tune them.', every: waits, last: `${ran(jobs.pickedAt ?? null)}${!everyone ? '' : waiting ? ` · ${farOf(jobs)}` : now >= start ? ` · ${everyone} of ${everyone} picked today` : ''}`,
     next: waiting ? 'under way' : jobs.syncing ? 'updating apps' : `next run ${day(done || now >= start ? start + DAY_MS : start)}`, busy: waiting};
 }
 /* Hub, Status (owner, 9 Dec: learned:D-ST-1): what needs a look first (people and servers, one card), then Today (what the hub used
@@ -2004,7 +2004,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
         look: !!notice?.at && !!notice.result && notice.result !== 'ok'};
     })(jobs.notice ?? null),
     // What Activity noted of anyone's watching (worker/forget.ts): for every hub at once.
-    {name: 'Clearing old activity', line: 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old, the log of each day’s picks after 60 days, the record of notifications sent and what was known of each stream offered after 30 days, each day’s request counts after a week, and TV sign-in codes once they end.', every: 'Once a day.', last: ran(jobs.forgotAt ?? null)},
+    {name: 'Clearing old activity', line: 'Deletes what Activity noted of what was watched, downloaded or saved once it is half a year old, the log of each day’s recommendations after 60 days, the record of notifications sent and what was known of each stream offered after 30 days, each day’s request counts after a week, and TV sign-in codes once they end.', every: 'Once a day.', last: ran(jobs.forgotAt ?? null)},
     // The setups left on a server the hub moved away from (worker/native.ts, leaving): only once there were any.
     ...(jobs.leftDue === undefined ? [] : [{name: 'Leaving old servers', line: 'Removes the setups left on a server the hub moved away from.', every: 'Once a day for each, for up to 30 days. A person’s own waits until their history is on the new server, and their 30 days start then.', last: ran(jobs.leftAt ?? null),
       next: jobs.leftDue ? `${jobs.leftDue} to remove · ${soon}` : 'after a move'}]),

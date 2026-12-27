@@ -532,7 +532,7 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
       {/* The name shown on Home and in the apps; what fills the row stays the same. */}
       {/* What the row is and how it is put together, for the rows that follow a person's accounts (aboutRow, data.ts). */}
       {strip(folder)}
-      {(held => held?.now ? <div className="sheet-lead story"><p>This row takes one of each person’s best picks of the day. Of what’s going on in film, {held.now.each ? <>now it’s “{held.now.name}”, where each person watches.</> : <>now it’s “{held.now.name}”.</>}</p>{!held.now.each && whyOf(held.now, false) && <p className="muted">{whyOf(held.now, false)}</p>}
+      {(held => held?.now ? <div className="sheet-lead story"><p>This row takes one of each person’s best recommendations of the day. Of what’s going on in film, {held.now.each ? <>now it’s “{held.now.name}”, where each person watches.</> : <>now it’s “{held.now.name}”.</>}</p>{!held.now.each && whyOf(held.now, false) && <p className="muted">{whyOf(held.now, false)}</p>}
           <p className="muted">Someone’s own picks can come first: a release on their watchlist, a series they’ve seen some of, what they watched lately. Their own content limit and kinds of pick count.</p></div>
         : held ? <p className="muted sheet-lead">{heldLine(held)}.</p> : null)(nows?.[folder.id]) ?? (aboutRow(folder, mine, limit) ? <p className="muted sheet-lead about-row">{aboutRow(folder, mine, limit)}</p>
         : <p className="muted sheet-lead">{placeHeld(folder, level) || isPlace(folder.id) ? placeWait(folder)?.said ?? laterOf(folder) : lineOf(folder, limit, pill?.(folder))}</p>)}
@@ -568,7 +568,7 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
       {/* Top to bottom: what the row does and holds today, why, when it picks again or that it is kept (and keeping it), what else
           there is today, what there isn't and why, and less like it. */}
       <div className="sheet-lead story">
-        <p>This row takes one of the day’s best picks for {mine ? 'you' : 'them'}, from what {mine ? 'you' : 'they'} watch and what’s going on in film. Today it’s “{place.title}”{now && reasonOf(now, mine) ? `: ${reasonOf(now, mine)}` : ''}.</p>
+        <p>This row takes one of the day’s best recommendations for {mine ? 'you' : 'them'}, from what {mine ? 'you' : 'they'} watch and what’s going on in film. Today it’s “{place.title}”{now && reasonOf(now, mine) ? `: ${reasonOf(now, mine)}` : ''}.</p>
         {reason && <p className="muted">{reason}</p>}
         <p className="muted">{now?.keep ? `Kept: it stays “${place.title}” until you let it change.` : againOf(mine, times)}</p>
         {/* Kept, the place holds this pick at the daily pick until let go; a kind switched off or a content limit still lets it go. */}

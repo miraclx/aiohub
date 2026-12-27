@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-27
 
+- **Recommendations, said as such.** A daily row’s sheet now reads “This row takes one of the day’s best recommendations for you”, and
+  **Background work** speaks of each day’s recommendations and of the daily rows being worked out.
 - **Plainer words.** Each playable file an app lists is a **stream**; the servers are the **Home server** and the **Stream server**;
   a shared TV’s set of profiles is a **circle**; and the person who runs the hub is **the manager** in every message. learned:D-UI-1.
 - **See at a glance which stream sources carry your hub.** On **Hub → Sources**, each source that’s on is now a card that fills from

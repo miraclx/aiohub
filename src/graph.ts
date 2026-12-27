@@ -53,7 +53,7 @@ export const NODES: Record<NodeId, Node> = {
   seen: {scope: 'person', inputs: ['their activity', 'their Trakt history'], edges: [{on: 'played', remakes: 'clock'}, {on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'clock'}], age: DAY, by: 'run', outputs: ['picks', 'recs'], calls: 0},
   // What is going on in film (worker/moments.ts): two runs a day per hub, an hour before the day's pick, which reads it.
   moments: {scope: 'hub', inputs: ['outside answers'], edges: [], clock: {before: 'picks'}, outputs: ['picks'], calls: 34,
-    waits: 'Waits for {hour} each day, an hour before the day’s picks. From public pages.'},
+    waits: 'Waits for {hour} each day, an hour before the daily rows are worked out. From public pages.'},
   // The Services and Genres folders (worker/services.ts): a few folders a run; a genre's TMDB part weekly.
   services: {scope: 'hub', inputs: ['outside answers', 'the Top 10 charts', 'lists'], edges: [], clock: {hour: 1}, outputs: ['setups'], calls: 36,
     waits: 'Waits for {hour} each day, then a few folders at a time, from public pages. A genre’s TMDB part waits a week.'},
@@ -79,7 +79,7 @@ export const NODES: Record<NodeId, Node> = {
     edges: [{on: 'finished', remakes: 'all', most: 3, mark: true}, {on: 'rows', remakes: 'all', unless: 'what their picks depend on is as it was', mark: true},
       {on: 'watchlist', remakes: 'clock'}, {on: 'moments', remakes: 'clock'}, {on: 'played', remakes: 'clock'}, {on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'clock'}],
     clock: {hour: 5, env: 'FORYOU_HOUR'}, outputs: ['setups', 'kept'], calls: 22,
-    waits: 'Waits for {hour} each day. A finished watch works someone’s daily rows out again right away (3 a day). Through the day, Home is laid out again when something becoming more or less timely changes the order, at most once an hour; a change to someone’s rows, kinds of pick or limit picks all of theirs. A watchlist change or something new going on waits for the day’s picks.'},
+    waits: 'Waits for {hour} each day. A finished watch works someone’s daily rows out again right away (3 a day). Through the day, Home is laid out again when something becoming more or less timely changes the order, at most once an hour; a change to someone’s rows, kinds of pick or limit picks all of theirs. A watchlist change or something new going on waits for the daily rows to be worked out.'},
   // The ratings a content limit waits for (worker/limit.ts): twenty a run while a title waits.
   ratings: {scope: 'person', inputs: ['titles a Kids or Teens row is waiting on'], edges: [{on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'all'}], outputs: ['kept'], calls: 20,
     waits: 'Waits for a title a Kids or Teens row can’t show yet. Looked up when nothing else is due, and every half hour on a busy day.'},
