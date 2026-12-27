@@ -23,7 +23,7 @@ const MEMBER = ['docs/first-day.md', 'docs/shared-screen.md', 'docs/who-sees-wha
 const PAUSE_PAGE = 'docs/running-your-hub.md';
 // Where the hosting company may be named: whole pages, and sections of others (a setup step, a legal statement, or the README's line
 // that it runs on Cloudflare's free plan, which the owner chose to name it in, 27 Dec).
-const HOSTED = new Set(['docs/setup.md', 'docs/configuration.md']), HOSTED_IN = {'PRIVACY.md': ['Where it lives'], 'README.md': ['Free, one click', 'What you need', 'Run your own', 'Good to know']};
+const HOSTED = new Set(['docs/setup.md', 'docs/configuration.md']), HOSTED_IN = {'PRIVACY.md': ['Where it lives'], 'docs/keep-it-running.md': ['Updating'], 'README.md': ['Free, one click', 'What you need', 'Run your own', 'Good to know']};
 const HOST = /cloudflare/i;
 // Where code may name a docs page.
 const CODE = ['worker', 'src', 'tests', 'scripts'], CODE_TEXT = /\.(ts|tsx|mjs|js|css|sh|json)$/;
@@ -140,6 +140,8 @@ export function check(root, {rewritten = REWRITTEN} = {}) {
       if (anchor && path.endsWith('.md') && !anchorsAt(path).has(anchor)) problems.push(`${page}: ${target} has no such heading`);
     }
   }
+  // The landing (site/index.html) uses docs pictures too: the light Home beside the dark one, which no docs page shows.
+  if (has('site/index.html')) for (const [, path] of read('site/index.html').matchAll(/["(]\.\.\/(docs\/images\/[^"')\s]+)/g)) used.add(path);
   for (const picture of walk(root, join('docs', 'images'), /\.(png|jpe?g|gif|svg|webp)$/i)) if (!used.has(picture)) problems.push(`${picture} is used by no page`);
   // A docs page the code names is there (or still to come).
   for (const file of CODE.flatMap(dir => walk(root, dir, CODE_TEXT))) {

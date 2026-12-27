@@ -144,37 +144,7 @@ includes it.
 
 ## Keep it up to date
 
-New versions come with a release note on [Releases](https://github.com/miraclx/aiohub/releases). To hear of each one, press
-**Watch** on the repository’s GitHub page, then **Custom** and **Releases**. Every change in detail is in
-[CHANGELOG.md](../CHANGELOG.md). Updating never asks anyone to sign in again, and the deploy adds any new
-database tables itself.
-
-**If you set it up from a terminal:**
-
-```sh
-git pull
-npm install
-npm run build
-npm run deploy
-```
-
-The setup script wrote your database’s id into `wrangler.jsonc`. If `git pull` stops because of that file, run `git stash`, pull,
-then `git stash pop`.
-
-**If you used the button:** it made a repository of your own, and Cloudflare rebuilds your site each time that repository changes.
-Bring this repository’s changes into yours:
-
-```sh
-git clone https://github.com/<you>/<your repository>
-cd <your repository>
-git remote add upstream https://github.com/miraclx/aiohub
-git pull upstream main
-git push
-```
-
-Cloudflare then builds and deploys by itself. Next time, only the last two lines are needed.
-
-**To check it worked,** open **Hub → Status → Background work**. Every job should show a recent run within ten minutes of the deploy.
+Updating, and hearing of each new version, is in [Keep it running](keep-it-running.md#updating).
 
 ## What it costs
 

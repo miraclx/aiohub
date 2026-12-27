@@ -259,7 +259,7 @@ Problems that put themselves right never go there, such as Trakt or MDBList not 
 **Background work**, under **Hub → Status**, reports those instead. When all is well it shows a single summary (“All 20 jobs on time ·
 last ran at 12:04”). Behind **Show jobs** is every job, with when it ran, when it runs next and how far it has got (“4 of 11 Homes”).
 
-<img src="images/notifications.png" width="300" align="right" alt="The Notifications card on a phone, turned on, with the Recent list below it">
+<img src="images/notifications.png" width="300" align="right" alt="The Notifications card on a phone, turned on here, with a switch for each kind">
 
 **Notifications**, under **Hub → Status**, are off until you turn them on, device by device, with nothing to install. On an iPhone or
 iPad, add the hub to your Home Screen first and open it from there. A notification is titled **Switched Servers** when the hub acted
@@ -281,7 +281,7 @@ a Recent list of their own, which only they can read.
 
 - **Download a backup**, under **Hub → General**: the whole hub in one file, locked with a passphrase only you know. After 7 days
   without one, Needs a look reminds you. A new site can start from it, with everyone’s sync turned off.
-- **Update** when there’s a new version: [Keep it up to date](setup.md#keep-it-up-to-date). Nobody has to sign in again.
+- **Update** when there’s a new version: [Updating](keep-it-running.md#updating). Nobody has to sign in again.
 - **Servers:** add a backup to each list, and the hub keeps everyone set up there, ready to take over.
   [Servers and failover](servers.md).
 - **Name**, under **Hub → General**: what apps and Trakt call your hub. It’s the same for everyone, because apps read it before

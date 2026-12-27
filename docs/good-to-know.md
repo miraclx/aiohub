@@ -13,8 +13,9 @@ If the only stream names a reason, it’s [today’s limit](#limit-reached) or [
 playing right now. Try again later.”, or nothing plays on any title, tell your manager.
 
 ### A row is gone
-A row with nothing in it for you right now stays off your apps until it has something, and your page shows what fills it. Gone from
-**Home** on your page too? Ask your manager. [Worth a row](daily-rows.md#worth-a-row)
+A row with nothing in it for you right now stays off your apps until it has something. Your page keeps it in its place and says
+what fills it, like “Needs Trakt or MDBList” or “No pick today, picks again tomorrow at 6:00 AM”. Gone from **Home** on your page
+too? Ask your manager. [Worth a row](daily-rows.md#worth-a-row)
 
 ### Today’s limit
 It starts again at midnight UTC, and your page says how long until then. Only your manager can add to today, so tell them if it
@@ -38,15 +39,8 @@ Nuvio, with a link to set up automatic refresh if your hub offers one. [Nuvio](a
 Make a circle under **Connect** and sign the TV in with it once. Everyone in it picks their own profile.
 [A screen you share](shared-screen.md)
 
-### Where did a row go?
-A row with nothing in it for you yet stays off your apps until it has something. Your page keeps it in its place and says what fills
-it, like “Needs Trakt or MDBList” or “No pick today, picks again tomorrow at 6:00 AM”. [Worth a row](daily-rows.md#worth-a-row)
-
 ### Does a download count as watched?
 No. It shapes your daily rows, and it’s never marked watched or sent to Trakt. [What counts as watched](watching.md#what-counts-as-watched)
-
-### When does today’s limit start again?
-At midnight UTC. Your page says how long until then, never a clock time. [Limits](watching.md#limits)
 
 ### How do I get notifications on an iPhone?
 Open the hub in Safari, tap Share, then Add to Home Screen, and turn notifications on from there. Apple allows them only that way.
@@ -98,7 +92,7 @@ You can, by raising `MAX_HUBS`. Their debrid keys, accounts and history then sit
 Trakt app. For anyone you don’t know well, send them the Deploy button instead. [Hosting for others](dev/limits.md#hosting-for-others)
 
 ### Does updating sign anyone out?
-No. Every app stays signed in, and the update adds any new database tables itself. [Keep it up to date](setup.md#keep-it-up-to-date)
+No. Every app stays signed in, and the update adds any new database tables itself. [Updating](keep-it-running.md#updating)
 
 ## What a message means
 
@@ -138,40 +132,50 @@ Your daily limit, or the whole hub’s, is used up for today. Browsing still wor
 Someone else’s play leads your watch session. Play the same title, or leave the session.
 [Another title meanwhile](watching-together.md#another-title-meanwhile)
 
+<a id="app-no-progress"></a>
 ### Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.
 That app (the message names it) plays without telling your hub how far you got, so what you watch there isn’t marked. Update the
 app.
 [Your apps](apps.md)
 
+<a id="trakt-sign-in-again"></a>
 ### Trakt needs you to sign in again.
 Open **Accounts → Trakt** and sign in again. What goes to Trakt waits until you do.
 
+<a id="trakt-locked"></a>
 ### Trakt isn’t taking your plays: your Trakt account is locked.
 Trakt itself is turning your plays away, so sort it out on trakt.tv. If the message says “Trakt isn’t taking your plays: a list or
 your watchlist is full on Trakt.”, make room there. Your hub keeps whatever it couldn’t send until Trakt takes it.
 
+<a id="history-not-back"></a>
 ### Some of your history isn’t back in your apps yet. It keeps trying by itself.
 Your hub has moved to another server, and a little of your history is still on its way. There’s nothing you need to do.
 
+<a id="device-no-notifications"></a>
 ### This device no longer takes notifications. Turn them on again.
 Under **You**, turn notifications on again on this device.
 
+<a id="their-apps-cant-sign-in"></a>
 ### Their apps can’t sign in. Check their debrid account and their setup.
 For the manager: one person’s apps have failed to sign in for half an hour. Check their debrid account under
 **Hub → Sources**, and their setup under **Hub → General → Advanced**. The message goes away the next time they sign in
 successfully.
 
+<a id="mdblist-refused-key"></a>
 ### MDBList refused this key. A new key from MDBList puts it right.
 Get a new key from [MDBList](https://mdblist.com/preferences/) and paste it where the old one was.
 
+<a id="trakt-app-refused"></a>
 ### Trakt is refusing the hub’s Trakt app. Check its keys on trakt.tv.
 For the manager: Trakt has turned down the hub’s own Trakt app for half an hour. Check that the app still exists on trakt.tv
 and that its client ID is the one your site was given. [Turn on Trakt](setup.md#turn-on-trakt)
 
+<a id="aiostreams-not-taking-setups"></a>
 ### AIOStreams is not taking new setups right now. Try again in an hour.
 That AIOStreams server is too busy to take on a new setup. Try again in an hour, or use another server on the Stream server list.
 [Servers and failover](servers.md)
 
+<a id="no-backup"></a>
 ### No backup downloaded in 7 days.
 Download one under **Hub → General**. [Backup and upkeep](running-your-hub.md#backup-and-upkeep)
 

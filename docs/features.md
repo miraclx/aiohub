@@ -75,7 +75,7 @@ Every feature, in brief. Each name links to the page that explains it, and every
 - **[A backup kept ready](servers.md#two-lists).** Add a backup server, and everyone is set up there before it’s needed.
 - **[Servers picked for you](setup.md#choose-your-servers).** At setup, Pick for me chooses two healthy public servers of each kind at
   random, one in use and one as the backup, so new hubs spread across the volunteers who run them.
-- **[Updates sign nobody out](setup.md#keep-it-up-to-date).** Every app stays signed in.
+- **[Updates sign nobody out](keep-it-running.md#updating).** Every app stays signed in.
 
 ## Everyone their own
 

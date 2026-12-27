@@ -129,11 +129,27 @@ function render(page) {
   const theirs = headingsOf(text).map(heading => heading.id);
   if (theirs.join('\n') !== ids.join('\n')) problems.push(`${page}: its headings' ids differ from tests/docs.mjs's (scripts/anchors.mjs): ${theirs.filter(id => !ids.includes(id)).concat(ids.filter(id => !theirs.includes(id))).join(', ')}`);
   html = withPictures(page, html);
+  html = symptomTables(html);
   html = html.replace(/\bhref="([^"]*)"/g, (_, target) => `href="${esc(linkFor(page, unesc(target)))}"`);
   if (!title) problems.push(`${page}: no # heading to be its title`);
   return {html, title, description: clip(description), sections};
 }
 const plain = html => unesc(html.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
+/* A "Something's wrong?" table (its first column "What you see"): each row's first cell its row's header, and every other cell
+   carrying its column's name, so on a phone site/docs.css can stack each row under what was seen. The roles keep it a table for a
+   screen reader once the CSS has made its parts blocks (a browser may drop a table's meaning with display: block). */
+function symptomTables(html) {
+  return html.replace(/<table>([\s\S]*?)<\/table>/g, (whole, inner) => {
+    const heads = [...inner.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map(([, words]) => plain(words));
+    if (heads[0] !== 'What you see') return whole;
+    const body = inner
+      .replace(/<thead>/, '<thead role="rowgroup">').replace(/<tbody>/, '<tbody role="rowgroup">').replace(/<tr>/g, '<tr role="row">')
+      .replace(/<th>/g, '<th role="columnheader">')
+      .replace(/<tr role="row">\s*<td>([\s\S]*?)<\/td>/g, (_, cell) => `<tr role="row">\n<th scope="row" role="rowheader">${cell}</th>`)
+      .replace(/<tr role="row">([\s\S]*?)<\/tr>/g, (row, cells) => {let n = 0; return `<tr role="row">${cells.replace(/<td>/g, () => `<td role="cell" data-label="${esc(heads[++n] ?? '')}">`)}</tr>`;});
+    return `<table class="symptoms" role="table">${body}</table>`;
+  });
+}
 // A description of at most about 160 characters, cut at a word.
 const clip = text => text.length <= 160 ? text : `${text.slice(0, 157).replace(/\s+\S*$/, '')}…`;
 

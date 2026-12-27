@@ -66,7 +66,7 @@ export const SHOTS = [
   {name: 'limits', steps: open('/group/family/settings'), crop: page => page.locator('main .setting', {has: page.locator('h3', {hasText: 'Daily limit'})}).first(), above: 0, below: 0, size: 'desktop'},
   {name: 'today', steps: then(open('/hub/status'), click('Show everyone, apps and the budget')), crop: '.card.today', to: page => page.locator('.card.today h4', {hasText: 'By person'}).locator('xpath=following-sibling::ul[1]'), above: 12, below: 12, size: 'desktop'},
   {name: 'needs-a-look', steps: open('/'), ready: '.card.needs', crop: '.card.needs', above: 12, below: 12, size: 'desktop'},
-  {name: 'notifications', steps: then(open('/hub/status'), click('Change', 'section.notifications')), crop: 'section.notifications', above: 12, size: 'phone'},
+  {name: 'notifications', steps: then(open('/hub/status'), click('Change', 'section.notifications')), crop: 'section.notifications', to: page => page.locator('section.notifications [role=switch]').last(), above: 12, below: 8, size: 'phone'},
   {name: 'invite', steps: open('/person/priya/settings'), ready: '.qr canvas, .qr svg', crop: page => page.locator('.card', {has: page.locator('.qr')}).first(), from: page => page.locator('main :is(h2, h3)', {hasText: /^Invite$/}).first(), above: 12, size: 'phone'},
   {name: 'setup', steps: async page => {
     await at(page, '/account'); await page.getByRole('button', {name: 'Delete', exact: true}).click(); await page.getByRole('dialog').getByLabel('Password').fill('anything');

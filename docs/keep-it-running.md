@@ -9,6 +9,7 @@ and Sam, who runs the hub, reads **Switched Servers** on their phone and puts it
 | What you see | What it means | What to do |
 |---|---|---|
 | **Switched Servers** on your phone | The Home server in use stopped answering, and the hub moved everyone to the backup. | Nothing. When you trust the old server again, drag it back to the top. [Servers and the backup](#servers-and-the-backup) |
+| Posters or ticks missing for a few minutes | The hub is moving everyone to the backup. | Nothing. It passes when the move is done. |
 | “No other Home server answered, so everyone is still on …” | The Home server in use is down, and no other one on the list passed its check. | Add another server to the list. [Servers and the backup](#servers-and-the-backup) |
 | Nothing plays, for anyone | Every Stream server is failing, or the debrid account is, or the hub reached today’s budget. | **Needs a look** says when it’s the servers or the budget. When it says neither, check the debrid account under **Hub → Sources**. [Needs a look](#needs-a-look) |
 | “Their apps can’t sign in. Check their debrid account and their setup.” | One person’s apps have failed to sign in for half an hour. | Check their debrid account under **Hub → Sources**, then their setup under **Hub → General → Advanced**. [Advanced](#advanced) |
@@ -23,11 +24,7 @@ Someone in your hub has a problem of their own? [Good to know](good-to-know.md#s
 
 ## Servers and the backup
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/servers.png">
-  <source media="(prefers-color-scheme: light)" srcset="images/servers-light.png">
-  <img src="images/servers.png" width="640" alt="Servers: the Home server list with the server in use and its backup Ready, and the Stream server list below">
-</picture>
+<img src="images/servers.png" width="640" alt="Servers: the Home server list with the server in use and its backup Ready, and the Stream server list below">
 
 Your hub stands on two outside services. The **Home server** (AIOMetadata) gives everyone their Home, posters, title pages and
 search. The **Stream server** (AIOStreams) finds what plays. Volunteers run many public ones, and each of them goes down sometimes.
@@ -39,37 +36,37 @@ Under **Hub → Status → Servers**, each has a list:
 - The rest stand by, with nothing set up on them until one becomes the backup.
 
 The hub checks every listed server once an hour. One that fails twice in a row says “Not answering” and sinks below the first one
-under it that passes. Nothing climbs back up by itself.
+under it that passes. A server moves back up only when you drag it.
 
 **+ Add a server**, under each list, offers the public servers with their uptime over the last 30 days, and takes any address. The
 hub checks a server before it adds it. **Remove**, in a server’s details, asks first.
 
 ### When the Home server stops
 
-The hub moves everyone to the backup when all three of these hold:
+About three minutes after the first failures, everyone is on the backup. Apps stay signed in, because the address they use never
+changes. Over the next few minutes each person’s history follows: from the old server if it still answers, or from the copy the
+hub keeps, which is at most about half an hour behind.
+
+Meanwhile Home opens from the copy the hub saved, and plays carry on. A poster or a tick can fail until the move is done. Nobody but
+you is told. The old server drops down the list with everyone’s setup kept, so you can drag it back to the top when you trust it
+again. Dragging it asks first, with **Move everyone now**.
+
+The hub moves only when it’s sure:
 
 1. The apps of at least two people fail to reach the Home server. On a hub of one, that person’s apps are enough. When nobody has
    used the hub for 20 minutes, the hub’s own check is enough.
 2. The hub’s own check fails twice, a minute apart. If the hub can reach the server while the apps can’t, nothing moves.
 3. The backup passes its check. If it doesn’t, the hub tries the next one down.
 
-That takes about three minutes from the first failures. Apps stay signed in, because the address they use never changes. Over the
-next few minutes each person’s history follows: from the old server if it still answers, or from the copy the hub keeps, which is
-at most about half an hour behind.
-
-Meanwhile Home opens from the copy the hub saved, and plays carry on. A poster or a tick can fail until the move is done. Nobody but
-you is told. The old server drops down the list with everyone’s setup kept, so you can drag it back to the top when you trust it
-again. The hub asks first: **Move everyone now**.
-
 ### When a Stream server stops
 
-Nothing has to move. Each time an app asks for a title’s streams, the hub asks the Stream server in use, and if it fails, or says
+Each time an app asks for a title’s streams, the hub asks the Stream server in use, and if it fails, or says
 nothing for 6 seconds, the next one on the list too. The first good answer wins.
 
 ### Your debrid account
 
-No list covers the debrid account: every Stream server uses it, so if it fails, they all do. The cover is a second debrid service
-in your AIOStreams setup.
+Every Stream server uses your debrid account, so if it fails, they all do. A second debrid service in your AIOStreams setup covers
+it.
 
 [Servers and failover](servers.md) has the rest: where your keys are, and how old setups are removed.
 
@@ -86,7 +83,7 @@ What puts itself right, such as Trakt asking the hub to wait, stays off it. **Ba
 
 ## Your notifications
 
-<img src="images/notifications.png" width="300" align="right" alt="The Notifications card on a phone, turned on, with a switch for each kind and the Recent list below">
+<img src="images/notifications.png" width="300" align="right" alt="The Notifications card on a phone, turned on here, with a switch for each kind">
 
 Under **Hub → Status → Notifications**, press **Turn on notifications** on each device you want them on. On an iPhone or iPad, add
 the hub to your Home Screen first and open it from there.
@@ -131,8 +128,40 @@ removes your passkeys and signs you out everywhere else.
 
 ## Updating
 
-Updating signs nobody out, and adds any new database tables by itself. [Keep it up to date](setup.md#keep-it-up-to-date) has the
-steps. Afterwards, **Background work** shows a recent run within ten minutes.
+Updating signs nobody out, and the deploy adds any new database tables by itself. Each update comes with a release note on
+[Releases](https://github.com/miraclx/aiohub/releases). To hear of each one, press Watch on the repository’s GitHub page, then
+Custom and Releases. Every change in detail is in [CHANGELOG.md](../CHANGELOG.md).
+
+### If you set it up from a terminal
+
+```sh
+git pull
+npm install
+npm run build
+npm run deploy
+```
+
+The setup script wrote your database’s id into `wrangler.jsonc`. If `git pull` stops because of that file, run `git stash`, pull,
+then `git stash pop`.
+
+### If you used the button
+
+The button made a repository of your own, and Cloudflare rebuilds your site each time that repository changes. Bring this
+repository’s changes into yours:
+
+```sh
+git clone https://github.com/<you>/<your repository>
+cd <your repository>
+git remote add upstream https://github.com/miraclx/aiohub
+git pull upstream main
+git push
+```
+
+Cloudflare then builds and deploys by itself. Next time, only the last two lines are needed.
+
+### Check it worked
+
+Open **Hub → Status → Background work**. Within ten minutes of the deploy, every job shows a recent run.
 
 ## Advanced
 
