@@ -200,9 +200,10 @@ they and you can see. From 26 Dec to 10 Jan its ten titles fill their first dail
 notification about it, if they turned notifications on. Someone without Trakt connected gets the time since they joined.
 
 A person’s **Connect** tab has three parts. **Getting into the apps** is what they type into an app, including their app password, so
-you can help them set one up, then their own Quick Connect block and the apps for each screen. **Where they’re signed in** lists every
-app signed in as them, when it was last seen and roughly where, and each circle’s TVs under the circle’s name; you can rename an app or
-sign it out. Last come **their profile circles** and their profile PIN. If you open a device’s Quick Connect link in your browser, it
+you can help them set one up, then their own Quick Connect block and the apps for each screen. **Their profile circles** come next,
+each card with its TVs and whether one is on them now, then their profile PIN. Last, **their sign-ins** lists every app signed in with
+their own login, when it was last used and roughly where; those not used this week fold under one line. You can rename an app or sign
+it out. If you open a device’s Quick Connect link in your browser, it
 asks who the device is for and signs it in as them, never as you. It can start them in a profile circle they belong to, asking for
 their profile PIN on the site when one is set.
 

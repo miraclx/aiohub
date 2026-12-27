@@ -320,7 +320,7 @@ assert.equal(await owner.getByRole('switch', {name: 'Change playback'}).getAttri
 }
 await owner.goto(BASE + '/#/person/ada/connect'); await owner.getByRole('button', {name: 'Show'}).click();
 // No device yet, and still a way to retire the app password: it may be written down somewhere.
-await owner.getByText('No device yet.', {exact: true}).waitFor(); await owner.getByRole('button', {name: 'Rotate', exact: true}).waitFor();
+await owner.getByText('No app signed in with Ada’s own login yet.', {exact: true}).waitFor(); await owner.getByRole('button', {name: 'Rotate', exact: true}).waitFor();
 // The member's docs links are on her own page only, never on the manager's view of it (pages.tsx, Guides).
 assert.equal(await owner.getByRole('link', {name: 'Set up your app'}).count(), 0);
 await owner.getByLabel('Password', {exact: true}).filter({hasText: /^[a-z]+-[a-z]+-[a-z]+-\d\d$/}).waitFor(); const password = await owner.getByLabel('Password', {exact: true}).textContent(); await shot(owner, '4-devices');
@@ -3769,8 +3769,9 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await guest.getByRole('heading', {name: 'Your app login', exact: true}).waitFor(); await guest.getByText('Rotating it replaces the password and signs every app out.', {exact: false}).waitFor();
   await guest.getByRole('button', {name: 'Rotate', exact: true}).click(); const rotateAsk = guest.getByRole('dialog', {name: 'Rotate your app password?'}); await rotateAsk.waitFor();
   await rotateAsk.getByText('Every app signed in as you is signed out, and a circle’s TV on you now goes back to its profile picker. The old password stops working, and the username stays the same. Sign in again with the new password.', {exact: true}).waitFor(); await rotateAsk.getByRole('button', {name: 'Cancel'}).click();
-  // Three sections, in this order, each headed as a Hub tab's sections are: getting into the apps, where she's signed in, her circles.
-  assert.deepEqual(await guest.locator('.connect-page .section-head h2').allTextContents(), ['Getting into the apps', 'Where you’re signed in', 'Your profile circles']);
+  // Three sections, in this order, each headed as a Hub tab's sections are: getting into the apps, her circles, then her sign-ins last
+  // (the one list that grows).
+  assert.deepEqual(await guest.locator('.connect-page .section-head h2').allTextContents(), ['Getting into the apps', 'Your profile circles', 'Your sign-ins']);
   // In no circle yet, her PIN is one quiet line (it is asked only on a circle's TVs), and its link opens the PIN to type.
   const pinLine = guest.locator('.connect-page .pin-line'); await pinLine.getByText('A profile PIN keeps your profile closed on shared TVs.', {exact: false}).waitFor(); assert.equal(await guest.locator('.card.circles-pin').count(), 0);
   await pinLine.getByRole('button', {name: 'Set a PIN', exact: true}).click(); await guest.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Profile PIN'); assert.equal(await pinLine.count(), 0);
@@ -3831,10 +3832,12 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
       INSERT INTO circle_gates (id, hub, circle, device, app, name, expires, created, ref) VALUES ('browser-circle-tv2', '${famHub}', '${famId}', 'browser-circle-tv2', 'AIOStreams', 'Hall TV', unixepoch() + 3600, unixepoch(), 'browsertv0000002');
       INSERT OR REPLACE INTO attempts (key, count, reset, tv) VALUES ('${pinKey}', 7, unixepoch() + 86400, 'Lounge TV')`);
     await guest.reload(); await guest.getByRole('heading', {name: 'Getting into the apps', exact: true}).waitFor();
-    const lounge = guest.locator('.circle-tvs li', {hasText: 'Lounge TV'}); await lounge.getByText('AIOStreams · On you now', {exact: true}).waitFor();
-    assert.equal(await guest.locator('.feed:not(.circle-tvs) li', {hasText: 'Lounge TV'}).count(), 0, 'not among her own apps');
-    const hall = guest.locator('.circle-tvs li', {hasText: 'Hall TV'}); await hall.getByText('AIOStreams · Not on you yet', {exact: true}).waitFor();
-    assert.equal(await guest.locator('.circle-tvs .wasnt-you').count(), 0, 'not on a TV on her now, nor on one never on her');
+    // The circle's TVs are on its card (one circle, one place), never among her own sign-ins.
+    const famCard = guest.locator('.circle-cards > li', {hasText: 'Family TV'}), lounge = famCard.locator('.card-tvs li', {hasText: 'Lounge TV'}); await lounge.getByText('AIOStreams · On you now', {exact: true}).waitFor();
+    await lounge.getByRole('button', {name: 'Switch profile on Lounge TV', exact: true}).waitFor();
+    assert.equal(await guest.locator('.own-devices li', {hasText: 'Lounge TV'}).count(), 0, 'not among her own apps');
+    const hall = famCard.locator('.card-tvs li', {hasText: 'Hall TV'}); await hall.getByText('AIOStreams · Not on you yet', {exact: true}).waitFor();
+    assert.equal(await guest.locator('.card-tvs .wasnt-you').count(), 0, 'not on a TV on her now, nor on one never on her');
     // Her own Needs a look, at the top of her page (learned:D-NT-8): the same wait, under Your profile, with Clear it after it.
     const own = guest.locator('.card.needs.own-needs'); await own.getByRole('heading', {name: 'Needs a look', exact: true}).waitFor(); await own.locator('strong', {hasText: 'Your profile'}).waitFor();
     const ownLine = own.locator('li.with-action'); await ownLine.getByRole('link', {name: /^Your PIN is waiting [45] minutes on Lounge TV, after 7 wrong tries\.$/}).waitFor(); assert.equal(await ownLine.locator('button.ghost.small', {hasText: 'Clear it'}).count(), 1);
@@ -4119,16 +4122,21 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // (b) A person's Settings tab is the real one: no Advanced section. (e) Their devices are named by the apps that signed in.
   await at('/person/nora/settings'); await sample.getByRole('heading', {name: 'Profile'}).waitFor(); assert.equal(await sample.getByRole('heading', {name: 'Advanced'}).count(), 0); assert.equal(await sample.getByText('Open in AIOMetadata').count(), 0);
   await sample.locator('.share-text code').filter({hasText: '/?sample#/join/'}).waitFor();
-  await at('/person/nora/connect'); await sample.locator('.own-devices li').first().waitFor(); const apps = await sample.locator('.own-devices li small').evaluateAll(lines => lines.map(line => line.textContent.split(' · ')[0]));
-  // (And the shared laptop everyone signed in on.)
-  assert.deepEqual(apps, ['Strand', 'Streamyfin', 'Jellyfin Web']); await sample.getByRole('button', {name: 'Show'}).click(); await sample.getByLabel('Password', {exact: true}).filter({hasText: /^[a-z]+-[a-z]+-[a-z]+-\d\d$/}).waitFor(); await snap('person-devices');
+  // Nora's sign-ins (scripts/record-sample.mjs, NORA_MORE): the week's eight, the most recent first (the shared laptop everyone signed in
+  // on among them), and the other six folded under one row that opens in place, by last use.
+  await at('/person/nora/connect'); await sample.locator('.own-devices li').first().waitFor(); const apps = () => sample.locator('.own-devices li:not(.fold-row) small:first-of-type').evaluateAll(lines => lines.map(line => line.textContent.split(' · ')[0]));
+  assert.deepEqual(await apps(), ['Strand', 'Streamyfin', 'Jellyfin Web', 'Streamyfin', 'Jellyfin Web', 'Jellyfin Web', 'Swiftfin', 'Jellyfin Android TV']);
+  const fold = sample.locator('.own-devices .fold-row').getByRole('button'); assert.equal(await fold.textContent(), '6 more, not used this week'); assert.equal(await fold.getAttribute('aria-expanded'), 'false');
+  await fold.click(); assert.equal((await apps()).length, 14); assert.deepEqual(await sample.locator('.own-devices li:not(.fold-row) .quiet-name input').evaluateAll(inputs => inputs.slice(8).map(input => input.value)), ['Fire TV Stick', 'Holiday flat TV', 'Nora’s old iPhone', 'Steam Deck', 'Roku Express', 'Chrome']);
+  assert.equal(await fold.textContent(), 'Hide the 6 not used this week'); await fold.click(); assert.equal((await apps()).length, 8); await sample.getByRole('button', {name: 'Show'}).click(); await sample.getByLabel('Password', {exact: true}).filter({hasText: /^[a-z]+-[a-z]+-[a-z]+-\d\d$/}).waitFor(); await snap('person-devices');
   await at('/person/theo/connect'); await sample.getByText('This app only shows new rows after its libraries are refreshed.').waitFor();
   // The preview's circle, Living room (scripts/record-sample.mjs, circle): on Theo's Connect, the three sections in order, and the circle's
-  // TVs under its own heading: the one on Theo offers Switch profile, never Sign out (learned:D-UI-3), and it goes to choosing who's
-  // watching, as the circle's card then shows.
-  assert.deepEqual(await sample.locator('.connect-page .section-head h2').allTextContents(), ['Getting into the apps', 'Where Theo is signed in', 'Theo’s profile circles']);
-  await sample.locator('.connect-page h3.sub', {hasText: 'Living room’s login'}).waitFor();
-  const lounge = sample.locator('.circle-tvs li', {hasText: 'Lounge TV'}); await lounge.getByText('AIOStreams · On Theo now', {exact: true}).waitFor(); await sample.locator('.circle-tvs li', {hasText: 'Bedroom TV'}).getByText('AIOStreams · Not on Theo yet', {exact: true}).waitFor();
+  // TVs on its own card: the one on Theo offers Switch profile, never Sign out (learned:D-UI-3), and it goes to choosing who's watching,
+  // as the circle's sheet then shows. With all his sign-ins used this week, nothing is folded.
+  assert.deepEqual(await sample.locator('.connect-page .section-head h2').allTextContents(), ['Getting into the apps', 'Theo’s profile circles', 'Theo’s sign-ins']);
+  assert.equal(await sample.locator('.own-devices .fold-row').count(), 0); assert.equal(await sample.locator('.own-devices li', {hasText: 'Lounge TV'}).count(), 0);
+  const roomCard = sample.locator('.circle-cards > li', {hasText: 'Living room'});
+  const lounge = roomCard.locator('.card-tvs li', {hasText: 'Lounge TV'}); await lounge.getByText('AIOStreams · On Theo now', {exact: true}).waitFor(); await roomCard.locator('.card-tvs li', {hasText: 'Bedroom TV'}).getByText('AIOStreams · Not on Theo yet', {exact: true}).waitFor();
   assert.equal(await lounge.getByRole('button', {name: 'Sign out'}).count(), 0); await lounge.getByRole('button', {name: 'Switch profile on Lounge TV', exact: true}).click();
   const switching = sample.getByRole('dialog', {name: 'Switch profile on Lounge TV?'}); await switching.getByText('Theo is on it now. It goes to choosing who’s watching.', {exact: true}).waitFor();
   await switching.getByRole('button', {name: 'Switch profile', exact: true}).click(); await said('Lounge TV is choosing who’s watching'); await lounge.getByText('AIOStreams · Last on Theo just now', {exact: true}).waitFor();

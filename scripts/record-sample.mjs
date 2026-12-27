@@ -223,6 +223,13 @@ const DEVICES = {
   jonah: [{key: 'tv', app: 'Odin', name: 'Apple TV', where: AWAY}, {key: 'laptop', app: 'Jellyfin Web', name: 'Chrome', where: AWAY}],
   priya: [{key: 'phone', app: 'Strand', name: 'Priya’s iPhone', where: ABROAD}],
 };
+// Nora's other sign-ins, for Connect's list: key, app, the name it signs in as, and how long ago it was last used.
+const NORA_MORE = [
+  ['kitchen', 'Streamyfin', 'Kitchen iPad', 2 * 3600], ['office', 'Jellyfin Web', 'Safari', 5 * 3600 + 900], ['work', 'Jellyfin Web', 'Edge', 3 * 86400 + 4 * 3600],
+  ['ipad', 'Swiftfin', 'Nora’s iPad', 4 * 86400 + 2 * 3600], ['cast', 'Jellyfin Android TV', 'Chromecast', 6 * 86400 + 3 * 3600],
+  ['firetv', 'Jellyfin for Fire TV', 'Fire TV Stick', 15 * 86400], ['holiday', 'Infuse', 'Holiday flat TV', 23 * 86400], ['oldphone', 'Streamyfin', 'Nora’s old iPhone', 34 * 86400],
+  ['deck', 'Jellyfin Media Player', 'Steam Deck', 41 * 86400], ['roku', 'Jellyfin Roku', 'Roku Express', 48 * 86400], ['pc', 'Jellyfin Web', 'Chrome', 55 * 86400],
+];
 let code = '', lastRun = 0;
 const kept = {};
 const seats = {};
@@ -334,6 +341,16 @@ async function build() {
   const day = new Date().toISOString().slice(0, 10), time = Math.min(Math.max(Date.now(), Date.parse(`${day}T06:10:00Z`)), Date.parse(`${day}T22:00:00Z`));
   for (let run = 0; run < 16; run++) {await cron(lastRun = time + run * 5 * MIN * 1000); await pause(900);}
   await syncAll();
+  // Nora has signed in on many apps over the months, as someone who tries every one does: each signs in through the hub as an app
+  // does, then is dated (when it signed in, when it was last used: some this week, some weeks back), as Connect's sign-ins list shows them
+  // (the week's first, the rest folded). Signed in weeks ago, so Activity's week has no line of them.
+  for (const [key, app, name, used] of NORA_MORE) {
+    const seat = {key, app, name, person: 'nora', where: HOME}, password = (await ok(owner, 'GET', '/api/people/nora/signin')).password;
+    const signed = await (await fetch(`${BASE}/h/${code}/Users/AuthenticateByName`, {method: 'POST', headers: head(seat), body: JSON.stringify({Username: 'Nora', Pw: password})})).json();
+    if (!signed.AccessToken) throw new Error(`${app} could not sign in as nora`);
+    const at = Math.floor(Date.now() / 1000) - used;
+    sql(`UPDATE devices SET seen = ${at}, created = ${Math.min(at, Math.floor(Date.now() / 1000) - 9 * DAY - used)} WHERE hub = '${hubId}' AND device = 'sample-nora-${key}'`);
+  }
   // Devices were last used at different times.
   sql(`UPDATE devices SET seen = seen - 97200 WHERE name = 'Nora’s iPhone'; UPDATE devices SET seen = seen - 9000 WHERE name = 'Theo’s tablet'; UPDATE devices SET seen = seen - 4200 WHERE name = 'Jonah’s laptop'; UPDATE devices SET seen = seen - 3 * 86400 WHERE name = 'Priya’s iPhone';`);
   await servers(); await notifications();

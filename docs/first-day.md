@@ -28,7 +28,7 @@ Your page has a few tabs:
 
 - **Home**: the rows your apps show, in order. More on this [below](#your-home).
 - **Playback**: how titles play for you, if whoever runs your hub lets you change it. [More under Playback](watching.md#more-under-playback).
-- **Connect**: in three parts. **Getting into the apps**: your login for any app, Quick Connect for a TV, and which app to get for each screen. **Where you’re signed in**: every app signed in as you, and every shared TV your profile can be picked on. **Your profile circles**, with your profile PIN.
+- **Connect**: in three parts. **Getting into the apps**: your login for any app, Quick Connect for a TV, and which app to get for each screen. **Your profile circles**: each circle with its shared TVs on its card, then your profile PIN. **Your sign-ins**: every app signed in with your own login, the ones used this week first.
 - **Accounts**: Trakt and MDBList, if you use them.
 - **Activity**: what you’ve watched, on which device and how far.
 - **You**: your name, password and passkeys, and your daily limit if you have one. It also holds watching together,
@@ -104,7 +104,7 @@ says so beside Living room, with **Clear it**, which ends the wait at once. Sett
 clear it from Theo’s page. At the ninth wrong PIN in a row Theo gets a notification. Nothing ever locks for good: the longest wait is an
 hour.
 
-**Theo sees the TVs.** Under **Connect → Where you’re signed in**, after Theo’s own apps, **Living room’s login** lists each TV signed in
+**Theo sees the TVs.** Under **Connect → Your profile circles**, the Living room card lists, under its people, each TV signed in
 with the circle’s login: “On you now”, “Last on you 2 days ago” or “Not on you yet”: Theo sees whether a TV is on Theo, and Nora, who
 manages the circle, sees who each is on. If a TV was on Theo when Theo wasn’t there, **Wasn’t you? Set a PIN** under it (or **Change
 your PIN**, with one set) opens Theo’s PIN. **Switch profile** beside a TV that is on Theo sends it to choosing who’s watching, still

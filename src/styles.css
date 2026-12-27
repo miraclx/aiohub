@@ -1098,7 +1098,7 @@ label.sheet-sub { display: block; }
 .connect-page .sub { margin-top: 24px; }
 .connect-page .sub.first { margin-top: 0; }
 .connect-page .none-yet { margin: 0 2px; }
-.circle-tvs-lead { margin: -4px 2px 10px; }
+.fold-row .link { font-size: 14px; font-weight: 500; }
 .pin-line { margin: 14px 2px 0; }
 .pin-line .link { font-size: inherit; }
 .connect-page .creds { margin: 0; }
@@ -1234,7 +1234,14 @@ label.sheet-sub { display: block; }
 .settings .picture-url input:not([type=range]) { flex: 1 1 0; min-width: 0; width: auto; max-width: none; }
 .picture-url .ghost { flex: none; }
 @media (max-width: 480px) { .picture-now { flex-wrap: wrap; } }
-/* A circle's TVs on Connect (learned:D-PE-10): the quiet way to their PIN under a line last on them; a wait on their PIN beside a circle (learned:D-PE-9). */
-.circle-tvs .wasnt-you { justify-self: start; text-align: left; font-size: 13px; font-weight: 500; margin-top: 2px; }
+/* A circle's TVs on Connect (learned:D-PE-10), across the foot of its card under its people: the quiet way to their PIN under a line
+   last on them; a wait on their PIN beside a circle (learned:D-PE-9). */
+.accounts li.with-tvs { flex-wrap: wrap; }
+.with-tvs > div:first-child { flex: 1 1 0; min-width: 0; }
+.with-tvs > .card-tvs { flex: 1 0 100%; list-style: none; margin: -2px 0 0; padding: 0; border-top: 1px solid var(--line); }
+.accounts .card-tvs li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0 0; border: 0; }
+.card-tvs li > div { display: grid; gap: 2px; min-width: 0; }
+.card-tvs small { color: var(--muted); font-size: 13px; }
+.card-tvs .wasnt-you { justify-self: start; text-align: left; font-size: 13px; font-weight: 500; margin-top: 2px; }
 .accounts .pin-wait { margin-top: 4px; }
 .accounts .pin-wait .link { font-size: inherit; }

@@ -494,15 +494,17 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   copy (sign in with the password, then add it again). Ten at most for each person and for the manager.
 - **Connect.** Three sections, each headed as a Hub tab's are (a heading and a lead line), in this order. **Getting into the apps**:
   their app login (server, username, app password with Rotate), Quick Connect, Where to watch (folded shut until opened), and on their
-  own page the two docs links. **Where you’re signed in** ("Where Ada is signed in" for the manager): under "Your own login" ("Ada’s
-  own login"), every app signed in as them, with its name, when it was last seen and roughly where, to rename or sign out; then, for
-  each circle they are in that has TVs, "<circle>’s login" with the line "Shared TVs, where anyone in <circle> picks who’s watching."
-  and its TVs (learned:D-PE-10): one on them offers **Switch profile** ("Switch profile on Den TV?", "It goes to choosing who’s
-  watching.", or for the manager "Ada is on it now. It goes to choosing who’s watching."; then "Den TV is choosing who’s watching"),
-  through their own sign-out of it (`DELETE /api/people/:id/devices/:ref`; learned:D-PE-11, D-UI-3). **Your profile circles**
-  ("Ada’s profile circles"): each circle (Open shows its card), + New circle and Join with a code, then the Profile PIN card; someone
-  in no circle sees the PIN as one line ("A profile PIN keeps your profile closed on shared TVs. Set a PIN", or "Your profile PIN is
-  set. It’s asked only on a circle’s TVs. Change it") that opens the card. Rotating the password signs every app out and replaces the
+  own page the two docs links. **Your profile circles** ("Ada’s profile circles"): each circle's card (Open shows its sheet) with,
+  under its people, its TVs as they stand for them (learned:D-PE-10): "On you now", "Last on you 20 hours ago" (with "Wasn’t you? Set
+  a PIN" on their own page) or "Not on you yet". One on them offers **Switch profile** ("Switch profile on Den TV?", "It goes to
+  choosing who’s watching.", or for the manager "Ada is on it now. It goes to choosing who’s watching."; then "Den TV is choosing who’s
+  watching"), through their own sign-out of it (`DELETE /api/people/:id/devices/:ref`; learned:D-PE-11, D-UI-3). Then + New circle
+  and Join with a code, then the Profile PIN card; someone in no circle sees the PIN as one line ("A profile PIN keeps your profile
+  closed on shared TVs. Set a PIN", or "Your profile PIN is set. It’s asked only on a circle’s TVs. Change it") that opens the card.
+  **Your sign-ins** ("Ada’s sign-ins"), last: every app signed in with their own login (never a circle's TV), with its name, when it
+  was last used and roughly where, to rename or sign out, the most recently used first. Those used in the last 7 days show; the rest
+  fold under one row ("6 more, not used this week") that opens in place, still by last use. With none older, or none recent, nothing
+  folds. Rotating the password signs every app out and replaces the
   app password. The old Devices address opens Connect; the Circles address is gone.
 - **One line per sign-in** (learned:D-PE-4). An app that signs in again with the device id it sent before replaces its line, as
   Jellyfin does. When another person in the same hub has a line with that device id (Nuvio sends one id from every install), the new

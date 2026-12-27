@@ -394,12 +394,14 @@ function QuickConnect({page, person, own = false, circle}: {page: PageProps; per
     <div className="field-row"><input id={codeId} aria-label="Quick Connect code" inputMode="numeric" placeholder="6-digit code" maxLength={6} value={code} autoComplete="off" onChange={event => setCode(event.target.value.replace(/\D/g, ''))}/><button className="primary" disabled={busy || code.length !== 6 || !targetId}>Approve</button></div>
   </form>;
 }
-function CircleRow({circle, onOpen, showManage = true, under}: {circle: Circle; onOpen: () => void; showManage?: boolean; under?: ReactNode}) {
+/* `tvs`: the circle's TVs as they stand for the person whose Connect it is, under its people across the whole card (one circle, one place). */
+function CircleRow({circle, onOpen, showManage = true, under, tvs}: {circle: Circle; onOpen: () => void; showManage?: boolean; under?: ReactNode; tvs?: ReactNode}) {
   const names = circle.members.map(member => member.name).join(', ');
   const count = `${circle.members.length} ${circle.members.length === 1 ? 'person' : 'people'}`;
-  return <li>
+  return <li className={tvs ? 'with-tvs' : undefined}>
     <div><h3>{circle.name}{showManage && circle.canManage && <em className="tag">You manage this</em>}</h3><p>{count}{names ? `: ${names}` : ''}</p>{under}</div>
     <button type="button" className="ghost small" aria-label={`Open ${circle.name}`} onClick={onOpen}>Open</button>
+    {tvs}
   </li>;
 }
 function NewCircleSheet({page, manager, initialMembers = [], onClose, onMade}: {page: PageProps; manager: boolean; initialMembers?: string[]; onClose: () => void; onMade: (id: string) => void}) {
@@ -803,10 +805,13 @@ function AppGuide({hub, toast}: {hub: Hub; toast: Toast}) {
 }
 /* A wait on a profile PIN (worker/front.ts, pinOpens; learned:D-PE-9), as Connect says what is left of it (src/data.ts, waitSaid). */
 const waitLeft = (until: number) => waitSaid(until - Date.now() / 1000);
+/* How many whole days ago a device was last used, read from what the hub says of it (worker/api.ts, ago: "Now", "5 min ago", "3 h ago",
+   "Yesterday", "9 days ago"): 0 under a day, 1 for yesterday. */
+const daysOld = (seen: string) => /^(\d+) days ago$/.test(seen) ? Number(/^(\d+)/.exec(seen)![1]) : seen === 'Yesterday' ? 1 : 0;
 /* Connect is three sections, each headed as a Hub tab's sections are (section-head, h2 and a lead line), so a section's heading sits clearly
-   above its cards: getting into the apps (what a newcomer needs first, the apps guide among it), where they're signed in (their own
-   login's devices and each circle's TVs, in one place, told apart by their group headings), and their profile circles, with the PIN last
-   (it is asked only inside a circle, so with no circle it is one quiet line). Taking someone off a circle TV is Switch profile here, as
+   above its cards: getting into the apps (what a newcomer needs first, the apps guide among it); their profile circles, each card with its
+   TVs (one circle, one place), then the PIN (asked only inside a circle, so with no circle it is one quiet line); and last their own
+   login's sign-ins, the one list that grows (owner, 27 Dec). Taking someone off a circle TV is Switch profile here, as
    on the circle's card and the TV itself (learned:D-UI-3). */
 function Connect({page, person, mine}: {page: PageProps; person: Person; mine: boolean}) {
   const {hub, toast, live} = page;
@@ -821,15 +826,23 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
   const copy = (text: string) => copyText(text, toast);
   const rotate = () => {setBusy(true); void live.call('POST', `${at}/rotate`, {}).then(async () => {await live.reload(); refresh(); toast(person.devices.length ? 'New app password made. Every app is signed out.' : 'New app password made.');}, fail(toast)).finally(() => setBusy(false));};
   const who = mine ? 'you' : person.name, whose = mine ? 'your' : `${person.name}’s`, Whose = mine ? 'Your' : `${person.name}’s`;
-  // Their own sign-ins, apart from the TVs signed in with a circle's login (learned:D-PE-10): those are listed under each circle they're in,
-  // whether or not the TV is on them now, so they can see everywhere their profile can be opened.
-  const own = person.devices.filter(device => !device.circle), shared = circles.filter(item => item.members.some(member => member.id === person.id) && item.tvs?.length);
+  // Their own sign-ins, apart from the TVs signed in with a circle's login (learned:D-PE-10): those are on each circle's card, whether or not
+  // the TV is on them now, so they can see everywhere their profile can be opened. Those used this week show; the rest fold under one row
+  // (owner, 27 Dec: a long list of sign-ins pushed their circles far down the page).
+  const own = person.devices.filter(device => !device.circle), [olderOpen, setOlderOpen] = useState(false);
+  const recent = own.filter(device => daysOld(device.seen) < 7), folded = recent.length ? own.length - recent.length : 0, shown = olderOpen || !folded ? own : recent;
   // The PIN is asked only when someone is picked inside a circle: in none, it is one quiet line until they open it.
   const [pinOpen, setPinOpen] = useState(false), pinCard = circles.length > 0 || pinOpen;
   const openPin = () => {setPinOpen(true); setPinAsked(n => n + 1);};
   // Taking themselves off a circle TV on them: Switch profile, the one name for it (learned:D-UI-3). It is their own sign-out of that TV
   // (worker/api.ts, signedOut), so it is theirs, or whoever runs the hub's, whether or not they manage the circle (learned:D-PE-11).
   const switchProfile = (tv: CircleTv) => setAsk({title: `Switch profile on ${tv.name}?`, body: mine ? 'It goes to choosing who’s watching.' : `${person.name} is on it now. It goes to choosing who’s watching.`, action: 'Switch profile', yes: () => act(live.call('DELETE', `${at}/devices/${tv.id}`), `${tv.name} is choosing who’s watching`)});
+  // A circle's TVs on its card, each as it stands for them: on them now, with Switch profile (it goes to the circle's profile picker, still
+  // signed in to the circle: worker/api.ts, signedOut, learned:D-PE-11); last on them, with a quiet way to their PIN on their own page if
+  // that wasn't them (owner, 25 Dec: learned:D-PE-10); or not yet.
+  const circleTvs = (tvs: CircleTv[]) => <ul className="card-tvs">{tvs.map(tv => {const on = tv.on === person.id, last = tv.last?.[person.id]; return <li key={tv.id}><div><strong>{tv.name}</strong><small>{tv.app} · {on ? `On ${who} now` : last ? `Last on ${who} ${agoSaid(last)}` : `Not on ${who} yet`}</small>
+      {mine && !on && !!last && <button type="button" className="link small wasnt-you" onClick={openPin}>{person.pin ? 'Wasn’t you? Change your PIN' : 'Wasn’t you? Set a PIN'}</button>}</div>
+    {on && <button type="button" className="ghost small" disabled={busy} aria-label={`Switch profile on ${tv.name}`} onClick={() => switchProfile(tv)}>Switch profile</button>}</li>;})}</ul>;
   return <div className="connect-page">
     {!person.ready && <div className="notice"><span>{mine ? 'Your' : `${person.name}’s`} profile can’t sign in to a player app yet. {mine && !hub.manager ? 'It’s still being set up. If this lasts, let whoever runs the hub know.' : 'It is being set up on the streaming server; if this stays, check that a debrid account is connected under Hub, Sources.'}</span></div>}
     <section className="connect-apps">
@@ -848,26 +861,11 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
       </details>
       {mine && <Guides/>}
     </section>
-    <section className="connect-signed">
-      <div className="section-head"><div><h2>{mine ? 'Where you’re signed in' : `Where ${person.name} is signed in`}</h2><p className="muted">{shared.length ? `Every app signed in as ${who}, then the shared TVs ${mine ? 'your' : 'their'} profile can be picked on.` : `Every app signed in as ${who}, with when each was last used.`}</p></div></div>
-      <h3 className="sub first">{mine ? 'Your own login' : `${person.name}’s own login`}</h3>
-      {own.length ? <ul className="feed own-devices">{own.map(device => <li key={device.id}><div className="quiet-name"><NameField label={`Name of ${device.name}`} value={device.name} onSave={value => act(live.call('PUT', `${at}/devices/${device.id}`, {name: value}), 'Renamed')}/><small>{device.app} · {device.seen === 'Now' ? 'active now' : `last used ${device.seen.toLowerCase()}`}{seenAt(device)}</small>{KEEPS_ROWS.some(app => device.app.toLowerCase().includes(app.toLowerCase())) && <small className="keeps-rows">This app only shows new rows after its libraries are refreshed.{hub.setupPage?.startsWith('https://') && <> <a className="link" href={hub.setupPage} target="_blank" rel="noopener noreferrer">Set up automatic refresh</a></>}</small>}</div><button type="button" className="ghost small" disabled={busy} onClick={() => setAsk({title: `Sign out ${device.name}?`, body: `The app on ${device.name} has to sign in again before it plays anything. Nothing else changes.`, action: 'Sign out', yes: () => act(live.call('DELETE', `${at}/devices/${device.id}`), `${device.name} signed out`)})}>Sign out</button></li>)}</ul>
-        : <p className="muted small none-yet">{shared.length ? `No app signed in as ${who} yet.` : 'No device yet.'}</p>}
-      {/* Each circle's TVs, each with when it is or was last on them. One on them now offers Switch profile: it goes to the circle's
-          profile picker, still signed in to the circle (worker/api.ts, signedOut: learned:D-PE-11). */}
-      {shared.map(item => <Fragment key={item.id}>
-        <h3 className="sub circle-tvs-head">{item.name}’s login</h3>
-        <p className="muted small circle-tvs-lead">Shared TVs, where anyone in {item.name} picks who’s watching.</p>
-        <ul className="feed circle-tvs">{item.tvs!.map(tv => {const on = tv.on === person.id, last = tv.last?.[person.id]; return <li key={tv.id}><div className="quiet-name"><strong>{tv.name}</strong><small>{tv.app} · {on ? `On ${who} now` : last ? `Last on ${who} ${agoSaid(last)}` : `Not on ${who} yet`}</small>
-            {/* Only where it was on them, not now: a quiet way to their PIN, if that wasn't them (owner, 25 Dec: learned:D-PE-10). */}
-            {mine && !on && !!last && <button type="button" className="link small wasnt-you" onClick={openPin}>{person.pin ? 'Wasn’t you? Change your PIN' : 'Wasn’t you? Set a PIN'}</button>}</div>
-          {on && <button type="button" className="ghost small" disabled={busy} aria-label={`Switch profile on ${tv.name}`} onClick={() => switchProfile(tv)}>Switch profile</button>}</li>;})}</ul>
-      </Fragment>)}
-    </section>
     <section className="connect-circles">
       <div className="section-head"><div><h2>{mine ? 'Your profile circles' : `${person.name}’s profile circles`}</h2><p className="muted">{mine ? 'A circle shares one app login among people who watch on the same TV. Each of you still picks your own profile, with your own Home.' : `A circle shares one app login among people who watch on the same TV. ${person.name} still picks their own profile in each.`}</p></div></div>
-      {circles.length ? <ul className="accounts">{circles.map(item => {const until = item.pinWaits?.[person.id]; return <CircleRow key={item.id} circle={item} showManage={mine} onOpen={() => setOpenId(item.id)}
-        under={until ? <p className="warn small pin-wait">{mine ? 'After wrong PINs on your profile here' : `After wrong PINs on ${person.name}’s profile here`}, its TVs wait {waitLeft(until)} before the next try. <button type="button" className="link" disabled={busy} onClick={() => act(live.call('DELETE', `${at}/pin-tries/${encodeURIComponent(item.id)}`), mine ? 'Wait cleared. Your PIN opens your profile again.' : `Wait cleared. ${person.name}’s PIN opens their profile again.`)}>Clear it</button></p> : undefined}/>;})}</ul>
+      {circles.length ? <ul className="accounts circle-cards">{circles.map(item => {const until = item.pinWaits?.[person.id]; return <CircleRow key={item.id} circle={item} showManage={mine} onOpen={() => setOpenId(item.id)}
+        under={until ? <p className="warn small pin-wait">{mine ? 'After wrong PINs on your profile here' : `After wrong PINs on ${person.name}’s profile here`}, its TVs wait {waitLeft(until)} before the next try. <button type="button" className="link" disabled={busy} onClick={() => act(live.call('DELETE', `${at}/pin-tries/${encodeURIComponent(item.id)}`), mine ? 'Wait cleared. Your PIN opens your profile again.' : `Wait cleared. ${person.name}’s PIN opens their profile again.`)}>Clear it</button></p> : undefined}
+        tvs={item.tvs?.length && item.members.some(member => member.id === person.id) ? circleTvs(item.tvs) : undefined}/>;})}</ul>
         : <p className="muted small circles-none">{mine ? 'No circle yet. Make one for people who share a TV or app sign-in, or join one with a code.' : `${person.name} isn’t in any profile circle.`}</p>}
       <div className="circle-action-row">
         <div className="circle-split" role="group" aria-label="Profile circles">
@@ -882,6 +880,13 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
       </div>
       {pinCard ? <div className="card settings circles-pin"><ProfilePin page={page} person={person} mine={mine} asked={pinAsked}/></div>
         : <p className="muted small pin-line">{person.pin ? `${Whose} profile PIN is set. It’s asked only on a circle’s TVs.` : `A profile PIN keeps ${mine ? 'your' : 'their'} profile closed on shared TVs.`} <button type="button" className="link" onClick={openPin}>{person.pin ? 'Change it' : 'Set a PIN'}</button></p>}
+    </section>
+    {/* Last, as the one list that grows: their own login's apps, those used this week first and the rest folded under one row. */}
+    <section className="connect-signed">
+      <div className="section-head"><div><h2>{mine ? 'Your sign-ins' : `${person.name}’s sign-ins`}</h2><p className="muted">{`Every app signed in with ${mine ? 'your' : 'their'} own login, the most recently used first.`}</p></div></div>
+      {own.length ? <ul className="feed own-devices">{shown.map(device => <li key={device.id}><div className="quiet-name"><NameField label={`Name of ${device.name}`} value={device.name} onSave={value => act(live.call('PUT', `${at}/devices/${device.id}`, {name: value}), 'Renamed')}/><small>{device.app} · {device.seen === 'Now' ? 'active now' : `last used ${device.seen.toLowerCase()}`}{seenAt(device)}</small>{KEEPS_ROWS.some(app => device.app.toLowerCase().includes(app.toLowerCase())) && <small className="keeps-rows">This app only shows new rows after its libraries are refreshed.{hub.setupPage?.startsWith('https://') && <> <a className="link" href={hub.setupPage} target="_blank" rel="noopener noreferrer">Set up automatic refresh</a></>}</small>}</div><button type="button" className="ghost small" disabled={busy} onClick={() => setAsk({title: `Sign out ${device.name}?`, body: `The app on ${device.name} has to sign in again before it plays anything. Nothing else changes.`, action: 'Sign out', yes: () => act(live.call('DELETE', `${at}/devices/${device.id}`), `${device.name} signed out`)})}>Sign out</button></li>)}
+        {folded > 0 && <li className="fold-row"><button type="button" className="link" aria-expanded={olderOpen} onClick={() => setOlderOpen(!olderOpen)}>{olderOpen ? `Hide the ${folded} not used this week` : `${folded} more, not used this week`}</button></li>}</ul>
+        : <p className="muted small none-yet">{`No app signed in with ${whose} own login yet.`}</p>}
     </section>
     {open && <CircleSheet key={open.id} page={page} circle={open} person={person} own={mine} manager={!mine} onClose={() => setOpenId(null)}/>}
     {making && <NewCircleSheet page={page} manager={!mine} initialMembers={mine ? [] : [person.id]} onClose={() => setMaking(false)} onMade={id => {setMaking(false); setOpenId(id);}}/>}

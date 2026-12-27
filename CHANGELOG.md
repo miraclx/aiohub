@@ -5,11 +5,12 @@ Newest first. Dates are the commit dates on `main`.
 ## 2026-12-27
 
 - **Connect, rearranged.** Your Connect tab now has three parts, each with a clear heading: **Getting into the apps** (your login,
-  Quick Connect and which app to get for each screen, so a newcomer finds them first), **Where you’re signed in** (your own apps, then
-  each circle’s shared TVs under the circle’s name, all in one place), and **Your profile circles**, with your profile PIN at the end.
-  If you’re in no circle, the PIN is one short line until you need it. Taking yourself off a shared TV is now **Switch profile**, as
+  Quick Connect and which app to get for each screen, so a newcomer finds them first), **Your profile circles** (each circle’s card
+  shows its shared TVs and whether one is on you, then your profile PIN), and **Your sign-ins**, last: the apps you’ve used this week
+  first, the rest folded under one line you can open. If you’re in no circle, the PIN is one short line until you need it. Taking yourself off a shared TV is now **Switch profile**, as
   it is on the circle’s card and on the TV itself. learned:D-UI-3.
-- The preview has a profile circle now, Living room, with two TVs, so you can try every circle screen there.
+- The preview has a profile circle now, Living room, with two TVs, so you can try every circle screen there, and Nora has a long
+  list of sign-ins, so you can see the fold.
 
 ## 2026-12-26
 

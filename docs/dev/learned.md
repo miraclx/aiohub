@@ -1421,10 +1421,11 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   that person chose ("On Ada now · Used 2 hours ago", "On you now" when it is on them), or "At the profile picker": they look after its
   TVs, and to switch the profile on one (learned:D-PE-11) they need to know whose it is. A member who does not manage it is still given
   only their own: whether one is on them, never who else.
-- Amended 27 Dec, by the owner (Connect rearranged): the group is under "Where you’re signed in", after "Your own login", headed
-  "Den’s login" with the line "Shared TVs, where anyone in Den picks who’s watching.", in place of the circle's name tagged Circle login
-  under Signed in: the two kinds are told apart by their headings, in one section, and the circle's own card stays under "Your profile
-  circles". The line on them now offers Switch profile (learned:D-UI-3).
+- Amended 27 Dec, by the owner (Connect rearranged): the TVs are on the circle's own card under "Your profile circles", under its
+  people, in place of the circle's name tagged Circle login under Signed in: one circle, one place. The sign-ins section, now last
+  ("Your sign-ins"), lists only their own login's apps, those used in the last 7 days shown and the rest folded under one row ("6 more,
+  not used this week"), so a long list of sign-ins no longer pushes their circles far down the page. The line on them now offers
+  Switch profile (learned:D-UI-3).
 - Home: [features.md](features.md), Profile circles; [PRIVACY.md](../../PRIVACY.md), What a hub keeps.
 
 ### D-PE-11 A member's own sign-outs reach only them; signing a circle TV out is whoever manages it
