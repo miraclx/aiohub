@@ -23,7 +23,7 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), DIST = join(ROOT, 'dist'), OUT = join(ROOT, 'docs', 'images');
-const HUB = 'https://aiohub.miraclx.workers.dev', POSTERS = join(tmpdir(), 'aiohub-shot-posters'), POSTER_HOSTS = new Set(['btttr.cc', 'image.tmdb.org']), FILE_MOST = 500_000, ALL_MOST = 8_000_000, FONT = '.SF NS';
+const HUB = 'https://hub.example.com', POSTERS = join(tmpdir(), 'aiohub-shot-posters'), POSTER_HOSTS = new Set(['btttr.cc', 'image.tmdb.org']), FILE_MOST = 500_000, ALL_MOST = 8_000_000, FONT = '.SF NS';
 // Also allowed: Menlo, the site's monospace face on a Mac (src/styles.css, code), and the faces macOS itself draws a glyph SF lacks with, as
 // on every Mac: ⋯ (Activity's details) from PingFang's UI face, ✕ (a sheet's Close) from Zapf Dingbats.
 const ALSO = new Set(['Menlo', '.蘋方 UI-簡', 'Zapf Dingbats']);
