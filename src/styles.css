@@ -89,6 +89,10 @@ main { display: block; }
 .circle-pick p { color: var(--muted); font-size: 14px; margin-top: 2px; }
 .circle-pick .show-pick { width: 100%; }
 .circle-pick-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.show-pick .show-actions { flex: 1 0 100%; display: flex; gap: 8px; }
+/* The pick's own action (Picker, actions) looks as a primary button does elsewhere, not as the pick's small buttons. */
+.show-pick .show-actions button.primary { height: auto; min-height: var(--tap); padding: 0 18px; border-radius: 12px; font-size: 16px; font-weight: 650; background: var(--accent); color: var(--accent-ink); }
+.show-pick .show-actions button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.07); }
 .background .levels ul, .card.today ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .background .levels .level-head, .card.today .level-head { display: flex; justify-content: space-between; gap: 12px; }
 .card.today { margin-top: 14px; }
@@ -531,10 +535,16 @@ button.from.own:hover { text-decoration: underline; }
 
 /* devices */
 .creds { margin: 0; }
-.creds > div { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+/* Sign-in details, on every screen: each item two short rows, its label small on top and its value with its buttons on one row below
+   (the value wraps, if it must, beside them). Anything that changes the login (Rotate) is a link in the note under the card. */
+.creds > div { display: grid; gap: 4px; padding: 10px 16px 12px; }
 .creds > div + div { border-top: 1px solid var(--line); }
-.creds dt { width: 84px; color: var(--muted); font-size: 14px; flex-shrink: 0; }
-.creds dd { margin: 0; flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.creds dt { color: var(--muted); font-size: 12px; font-weight: 500; }
+.creds dd { margin: 0; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.creds dd > code { flex: 1 1 0; }
+.creds code.address { overflow-wrap: normal; }
+.creds code.address span { white-space: nowrap; }
+.creds dd button { flex: none; }
 /* A value someone types by hand (a server address, a username, a password once shown, a link or code to share) is shown whole at
    every width, wrapping where it must, never cut off with an ellipsis: a cut address can't be typed into a TV (learned:D-UI-2). */
 .creds code, .secret code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
@@ -655,7 +665,7 @@ button.from.own:hover { text-decoration: underline; }
 .show-panel .show-who small { font-size: 12px; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .show-chip.fixed { height: 34px; padding: 0 12px; border-radius: 10px; font-size: 14px; font-weight: 550; }
 /* In a sheet (Watched with…), the list opens in place, under the chips, and the sheet scrolls. */
-.sheet .show-panel { position: static; width: 100%; max-height: none; margin-top: 4px; box-shadow: none; }
+.sheet .show-panel, .circle-add .show-panel { position: static; width: 100%; max-height: none; margin-top: 4px; box-shadow: none; }
 .watched-with-hint { margin: 12px 0 0; }
 .show-panel small { color: var(--muted); font-size: 13px; }
 .show-panel label.within { cursor: default; opacity: .55; }
@@ -710,16 +720,6 @@ button.from.own:hover { text-decoration: underline; }
 @media (max-width: 420px) { .top nav a { padding: 7px 10px; } .brand { font-size: 16px; } }
 .sheet-sub.first { margin-top: 0; }
 .note { margin-top: 8px; }
-/* Sign-in details on a phone: label above, the value whole across the card, its buttons at the right edge under it. */
-@media (max-width: 560px) {
-  .creds > div { flex-direction: column; align-items: stretch; gap: 6px; }
-  .creds dt { width: auto; }
-  .creds dd { flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; }
-  .creds dd > .secret { display: contents; }
-  /* The password too (`.creds .secret code` above would otherwise keep it in a narrow column beside its buttons). */
-  .creds dd code, .creds dd .secret code { flex: 1 1 100%; }
-  .creds dd .rotate-app, .creds dd button { flex: none; }
-}
 /* The invite card keeps its shape while the link is being fetched. */
 .qr { min-width: 112px; min-height: 112px; box-sizing: content-box; }
 .qr.wait { background: var(--line); animation: wait 1.2s ease-in-out infinite alternate; }
@@ -1103,7 +1103,7 @@ label.sheet-sub { display: block; }
 .pin-line .link { font-size: inherit; }
 .connect-page .creds { margin: 0; }
 .connect-note { margin: 10px 2px 0; }
-.creds dd .rotate-app { flex: none; }
+.connect-note .link { font-size: inherit; }
 .connect-page .quick { margin-top: 14px; }
 .quick h3 { font-size: 15px; }
 .app-guide { margin-bottom: 4px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1238,10 +1238,17 @@ label.sheet-sub { display: block; }
    last on them; a wait on their PIN beside a circle (learned:D-PE-9). */
 .accounts li.with-tvs { flex-wrap: wrap; }
 .with-tvs > div:first-child { flex: 1 1 0; min-width: 0; }
-.with-tvs > .card-tvs { flex: 1 0 100%; list-style: none; margin: -2px 0 0; padding: 0; border-top: 1px solid var(--line); }
-.accounts .card-tvs li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0 0; border: 0; }
-.card-tvs li > div { display: grid; gap: 2px; min-width: 0; }
-.card-tvs small { color: var(--muted); font-size: 13px; }
-.card-tvs .wasnt-you { justify-self: start; text-align: left; font-size: 13px; font-weight: 500; margin-top: 2px; }
+.with-tvs > .card-tvs { flex: 1 0 100%; margin: 0; padding: 8px 12px 6px; border-radius: 10px; background: color-mix(in srgb, var(--bg) 55%, var(--surface)); }
+.accounts .card-tvs-cap { margin: 0 0 2px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.card-tvs ul { list-style: none; margin: 0; padding: 0; }
+.accounts .card-tvs li { display: flex; align-items: center; justify-content: flex-start; gap: 10px; padding: 6px 0; border: 0; }
+/* A device's kind (DeviceIcon), quiet beside its name, on a circle's devices and their own sign-ins alike. */
+.device-icon { flex: none; display: flex; align-self: flex-start; margin-top: 2px; color: var(--muted); opacity: .85; }
+.own-devices .device-icon { margin-top: 8px; }
+.card-tvs .tv-line { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.card-tvs .tv-name { font-size: 14px; font-weight: 400; }
+.card-tvs .tv-line small { color: var(--muted); font-size: 13px; }
+.card-tvs .wasnt-you { flex-basis: 100%; text-align: left; font-size: 13px; font-weight: 500; }
+.card-tvs li > button { flex: none; }
 .accounts .pin-wait { margin-top: 4px; }
 .accounts .pin-wait .link { font-size: inherit; }

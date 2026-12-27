@@ -201,7 +201,7 @@ notification about it, if they turned notifications on. Someone without Trakt co
 
 A person’s **Connect** tab has three parts. **Getting into the apps** is what they type into an app, including their app password, so
 you can help them set one up, then their own Quick Connect block and the apps for each screen. **Their profile circles** come next,
-each card with its TVs and whether one is on them now, then their profile PIN. Last, **their sign-ins** lists every app signed in with
+each card with the devices signed in with its login and whether one is on them now, then their profile PIN. Last, **their sign-ins** lists every app signed in with
 their own login, when it was last used and roughly where; those not used this week fold under one line. You can rename an app or sign
 it out. If you open a device’s Quick Connect link in your browser, it
 asks who the device is for and signs it in as them, never as you. It can start them in a profile circle they belong to, asking for
@@ -209,12 +209,12 @@ their profile PIN on the site when one is set.
 
 **Profile circles** give a shared TV one login and a profile picker ([A TV the family
 shares](first-day.md#a-tv-the-family-shares)). You manage every circle under **People**, and you alone can add someone to one
-without an invitation. When you remove someone from the hub, the circle TVs on them go back to the profile picker. A circle they
+without an invitation. When you remove someone from the hub, the circle devices on them go back to the profile picker. A circle they
 managed keeps its other managers; one you made stays yours, with only their role gone; one a member made passes to whoever has been in
-it longest, who gets a notification, or goes if nobody is left. A person’s Connect lists each circle’s TVs apart from their own apps,
-with when each is or was on them; **Switch profile** there sends a TV on them to choosing who’s watching. The circle’s card shows you, and whoever
-manages the circle, who each TV is on now; **Switch profile** there sends one to choosing who’s watching the same way, and
-**Sign out** signs a TV out of the circle. You see whether someone has a profile PIN and can set, replace or remove it, but never see the PIN itself.
+it longest, who gets a notification, or goes if nobody is left. A person’s Connect lists each circle’s devices apart from their own apps,
+with when each is or was on them; **Switch profile** there sends one on them to choosing who’s watching. The circle’s card shows you, and whoever
+manages the circle, who each device is on now; **Switch profile** there sends one to choosing who’s watching the same way, and
+**Sign out** signs a device out of the circle. You see whether someone has a profile PIN and can set, replace or remove it, but never see the PIN itself.
 When wrong PINs have put their profile in a wait, their Connect says so beside the circle, and **Clear it** ends it. A
 person’s chosen display name shows only to them, and beside their name for you.
 

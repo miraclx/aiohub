@@ -185,7 +185,10 @@ const offDevices = (tv: Any) => {if (!tv.on) return; const who = now().hub.peopl
 function circleReply(method: string, id: string | undefined, action: string | undefined, rest: string | undefined, body: Any, as: string): Any {
   const s = now(), hub = s.hub, all: Any[] = hub.circles ??= [];
   const member = (circle: Any, who: string) => circle.members.some((one: Any) => one.id === who);
-  const join = (circle: Any, who: string) => {if (!member(circle, who)) circle.members.push({id: who, name: shownName(who), manager: false}); circle.invites = (circle.invites ?? []).filter((one: Any) => one.person !== who);};
+  // Coming in under a name someone in it goes by is refused, in the Worker's words (worker/api.ts, namesFreeIn: learned:D-PE-17).
+  const same = (a: string, b: string) => a.trim().localeCompare(b.trim(), 'en', {sensitivity: 'base'}) === 0;
+  const nameFree = (circle: Any, who: string) => {const taken = circle.members.find((one: Any) => one.id !== who && same(nameOf(one.id), nameOf(who))); if (taken) bad(409, `Someone in ${circle.name} is called ${nameOf(taken.id)} already. Pick another name, so the two can be told apart.`);};
+  const join = (circle: Any, who: string) => {nameFree(circle, who); if (!member(circle, who)) circle.members.push({id: who, name: shownName(who), manager: false}); circle.invites = (circle.invites ?? []).filter((one: Any) => one.person !== who);};
   const drop = (circle: Any) => {for (const tv of circle.tvs ?? []) offDevices(tv); hub.circles = all.filter(one => one !== circle);};
   // Out of a circle (leaving, or taken out): their TVs there back to its picker, and when they were last on its TVs forgotten. The last
   // one out of a circle a member made takes it with them; one the hub made stays (learned:D-PE-12).
@@ -219,7 +222,7 @@ function circleReply(method: string, id: string | undefined, action: string | un
   }
   const circle = all.find(one => one.id === id) ?? bad(404, 'That circle is gone.'), manages = !as || circle.members.some((one: Any) => one.id === as && one.manager);
   const managing = (said: string) => {if (!manages) bad(403, `Only whoever manages this circle can ${said}.`);};
-  const tv = () => (circle.tvs ?? []).find((one: Any) => one.id === rest) ?? bad(404, 'That TV is signed out of this circle already.');
+  const tv = () => (circle.tvs ?? []).find((one: Any) => one.id === rest) ?? bad(404, 'That device is signed out of this circle already.');
   switch (`${method} ${action ?? ''}${rest ? ' :id' : ''}`) {
     case 'GET credentials': if (!manages && !member(circle, as)) bad(403, 'Only people in this circle can see its app sign-in.'); return {username: circle.username, password: keysOf(circle.id).password};
     case 'GET link': managing('share this circle'); return linkOf(circle.id);
@@ -251,8 +254,8 @@ function circleReply(method: string, id: string | undefined, action: string | un
     }
     case 'POST order': {managing('reorder its people'); const order = (body.members ?? []) as string[], rank = (who: string) => {const n = order.indexOf(who); return n < 0 ? order.length : n;}; circle.members.sort((a: Any, b: Any) => rank(a.id) - rank(b.id)); return {};}
     // Signed out of the circle altogether; or Switch profile from its card: back to choosing who's watching (learned:D-PE-11).
-    case 'DELETE tvs :id': {managing('sign its TVs out'); const one = tv(); offDevices(one); circle.tvs = circle.tvs.filter((item: Any) => item !== one); return {};}
-    case 'POST picker :id': {managing('switch the profile on its TVs'); const one = tv(); if (!one.on) bad(409, 'That TV is at the profile picker already.'); toPicker(one); return {};}
+    case 'DELETE tvs :id': {managing('sign its devices out'); const one = tv(); offDevices(one); circle.tvs = circle.tvs.filter((item: Any) => item !== one); return {};}
+    case 'POST picker :id': {managing('switch the profile on its devices'); const one = tv(); if (!one.on) bad(409, 'That device is at the profile picker already.'); toPicker(one); return {};}
     case 'POST rotate': managing('rotate this circle’s credentials'); for (const one of circle.tvs ?? []) offDevices(one); delete circle.tvs; keysOf(circle.id).password = password(`circle ${circle.id} ${s.n++}`); return {username: circle.username, password: keysOf(circle.id).password};
     case 'PUT ': {
       managing('rename this circle'); const name = String(body.name ?? '').trim() || bad(400, 'Give the circle a name');

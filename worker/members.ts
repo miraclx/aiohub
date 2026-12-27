@@ -88,7 +88,7 @@ export const signedInNote = (app: string, device: string, clock: string) => ({ti
   body: `${app || 'An app'}${device ? ` on ${device}` : ''} signed in as you at ${clock}. Not you? Rotate your app password under Connect.`, open: '#/me/connect'});
 export const PIN_NOTES = {
   set: {title: 'Profile PIN Changed', body: 'Your profile PIN was changed. Whoever runs the hub set a new PIN on your profile; ask them for it, or set your own under Connect.', open: '#/me/connect'},
-  removed: {title: 'Profile PIN Removed', body: 'Your profile PIN was removed. Whoever runs the hub took the PIN off your profile, so anyone at a shared TV can now open it. Set a new one under Connect.', open: '#/me/connect'},
+  removed: {title: 'Profile PIN Removed', body: 'Your profile PIN was removed. Whoever runs the hub took the PIN off your profile, so anyone at a shared device can now open it. Set a new one under Connect.', open: '#/me/connect'},
 } as const;
 /* - circle-out: they were taken out of a profile circle by someone else (api.ts, a circle's members): never when they left it themselves.
      Who did it by name, or "Whoever runs the hub". What it means in plain words: their profile is no longer offered on its devices.
@@ -108,7 +108,7 @@ export const pinTriesNote = (tv: string, wrong: number) => ({title: 'Someone Got
 export const openedNote = (tv: string, circle: string, pin: boolean) => ({title: 'Your Profile Was Opened',
   body: `On ${tv || 'a TV'}, in ${circle}. Wasn’t you? ${pin ? 'Change your PIN' : 'Set a PIN'} in Connect.`, open: '#/me/connect'});
 export const managerNote = (circle: string, by: string | null) => ({title: 'Circle Manager',
-  body: by === null ? `You manage ${circle} now. Its last manager is no longer in the hub, and you’ve been in the circle longest, so it passed to you. Open it under Connect to invite people or sign its TVs out.`
-    : `${by || 'Whoever runs the hub'} made you a manager of ${circle}. Open it under Connect to invite people or sign its TVs out.`, open: '#/me/connect'});
+  body: by === null ? `You manage ${circle} now. Its last manager is no longer in the hub, and you’ve been in the circle longest, so it passed to you. Open it under Connect to invite people or sign its devices out.`
+    : `${by || 'Whoever runs the hub'} made you a manager of ${circle}. Open it under Connect to invite people or sign its devices out.`, open: '#/me/connect'});
 export const circleOutNote = (circle: string, by: string) => ({title: 'Removed From a Circle', body: `You’re no longer in ${circle}. ${by || 'Whoever runs the hub'} removed you from the circle, so your profile isn’t offered on its devices any more.`, open: '#/me/connect'});
 export const circleInNote = (name: string, circle: string, invited: boolean) => ({title: 'New in Your Circle', body: invited ? `${name} joined ${circle}. ${name} accepted the invitation and can now pick their profile on the circle’s devices.` : `${name} was added to ${circle}.`, open: '#/me/connect'});

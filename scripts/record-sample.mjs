@@ -399,6 +399,8 @@ async function circle(site, hubId) {
   const id = made.circle.id, time = Math.floor(Date.now() / 1000);
   sql(`UPDATE circle_seen SET at = ${time - 3 * HOUR} WHERE hub = '${hubId}' AND circle = '${id}' AND person = 'nora'; UPDATE circle_seen SET at = ${time - 20 * HOUR} WHERE hub = '${hubId}' AND circle = '${id}' AND person = 'priya';
     UPDATE devices SET created = ${time - 6 * HOUR}, seen = ${time - 25 * MIN} WHERE hub = '${hubId}' AND circle = '${id}'; UPDATE circle_gates SET created = ${time - 22 * HOUR} WHERE hub = '${hubId}' AND circle = '${id}';`);
+  // A second circle, made by whoever runs the hub with Priya in it, so someone's page has a circle to Add them to.
+  await ok(owner, 'POST', '/api/circles', {name: 'Den', members: ['priya']});
 }
 /* The manager's notifications: on in this browser and on their phone, and sent to an ntfy topic too (the code the hub sends there, typed
    back). Each device is made up, at a push service the hub knows: what is sent to it reaches the stand-in (NOTIFY_VIA). */

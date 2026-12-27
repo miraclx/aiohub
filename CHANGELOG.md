@@ -6,11 +6,18 @@ Newest first. Dates are the commit dates on `main`.
 
 - **Connect, rearranged.** Your Connect tab now has three parts, each with a clear heading: **Getting into the apps** (your login,
   Quick Connect and which app to get for each screen, so a newcomer finds them first), **Your profile circles** (each circle’s card
-  shows its shared TVs and whether one is on you, then your profile PIN), and **Your sign-ins**, last: the apps you’ve used this week
-  first, the rest folded under one line you can open. If you’re in no circle, the PIN is one short line until you need it. Taking yourself off a shared TV is now **Switch profile**, as
-  it is on the circle’s card and on the TV itself. learned:D-UI-3.
+  shows its shared devices and whether one is on you, then your profile PIN), and **Your sign-ins**, last: the apps you’ve used this
+  week first, the rest folded under one line you can open. If you’re in no circle, the PIN is one short line until you need it.
+  The devices signed in with each circle’s login sit on a quieter strip of its card, one compact line each, so they don’t read as
+  more circles. They’re called devices now, not TVs, since a phone or a computer can use a circle’s login too, and every device, in a
+  circle or your own, shows an icon for its kind: TV, phone, tablet, laptop or browser. Taking yourself off a shared device is now
+  **Switch profile**, as it is on the circle’s card and on the device itself. learned:D-UI-3.
+- **The app login reads better on a phone.** Each item is a small label over its value and buttons, the server address wraps only
+  where it reads naturally, and Rotate is a link in the line under the card, on Connect and on a circle’s login alike.
+- **Add someone to a circle from their page.** Whoever runs the hub now has **Add to a circle** under a person’s circles, beside
+  **New circle with** them.
 - The preview has a profile circle now, Living room, with two TVs, so you can try every circle screen there, and Nora has a long
-  list of sign-ins, so you can see the fold.
+  list of sign-ins, so you can see the fold. A second circle, Den, lets you try Add to a circle.
 
 ## 2026-12-26
 

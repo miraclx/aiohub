@@ -2678,7 +2678,7 @@ test('a member is told of their account and circles: a new app sign-in as them (
     assert.equal((await owner('DELETE', '/api/people/ada/pin')).status, 200); assert.deepEqual(saidTo(from, phone, '/ada-safety-phone'), [], 'her own, and nothing to take off');
     assert.equal((await owner('PUT', '/api/people/ada/pin', {pin: '1357'})).status, 200); assert.equal((await owner('PUT', '/api/people/ada/pin', {pin: '9753'})).status, 200); assert.equal((await owner('DELETE', '/api/people/ada/pin')).status, 200);
     const changed = {title: 'Profile PIN Changed', body: 'Your profile PIN was changed. Whoever runs the hub set a new PIN on your profile; ask them for it, or set your own under Connect.', open: '#/me/connect'};
-    assert.deepEqual(saidTo(from, phone, '/ada-safety-phone'), [changed, changed, {title: 'Profile PIN Removed', body: 'Your profile PIN was removed. Whoever runs the hub took the PIN off your profile, so anyone at a shared TV can now open it. Set a new one under Connect.', open: '#/me/connect'}]);
+    assert.deepEqual(saidTo(from, phone, '/ada-safety-phone'), [changed, changed, {title: 'Profile PIN Removed', body: 'Your profile PIN was removed. Whoever runs the hub took the PIN off your profile, so anyone at a shared device can now open it. Set a new one under Connect.', open: '#/me/connect'}]);
     assert.deepEqual(kept('pin').map(one => [one.person, one.key, one.delivered, one.failed]), [['ada', 'pin set', 1, 0], ['ada', 'pin set', 1, 0], ['ada', 'pin removed', 1, 0]]);
     // A new sign-in as her: told with the app, the device's name and when (the hub's time zone; none known here: UTC); the same device again
     // while still signed in, nothing; signed out and back, told again.
@@ -4186,7 +4186,7 @@ test('circle PINs: five wrong ones free, then waits longer each time, counted ac
     // runs the hub, is told once and may.
     assert.equal((await ben.ask('DELETE', `/api/circles/${den.id}/tvs/${ref2}`)).status, 403);
     from = pushed().length; assert.equal((await owner('POST', `/api/circles/${den.id}/managers`, {person: 'ada'})).status, 200); assert.equal((await owner('POST', `/api/circles/${den.id}/managers`, {person: 'ada'})).status, 200);
-    assert.deepEqual(saidTo(from, 'Circle Manager'), [{title: 'Circle Manager', body: 'Whoever runs the hub made you a manager of Den. Open it under Connect to invite people or sign its TVs out.', open: '#/me/connect'}], 'once');
+    assert.deepEqual(saidTo(from, 'Circle Manager'), [{title: 'Circle Manager', body: 'Whoever runs the hub made you a manager of Den. Open it under Connect to invite people or sign its devices out.', open: '#/me/connect'}], 'once');
     assert.deepEqual(shape((await denOf(guest)).tvs), [{id: ref2, name: 'Attic TV', app: 'AIOStreams', on: 'ben', onName: 'Benny', last: ['ada'], seen: 'yes'}, {id: ref1, name: 'Den TV', app: 'AIOStreams', on: 'ada', onName: 'Ada L', last: ['ada'], seen: 'yes'}], 'managing: when each was used, and who is on each now, by their chosen name');
     assert.ok(!JSON.stringify((await denOf(ben.ask)).tvs).includes('ada'), 'a member still never sees who else is on a TV');
     // Switch profile on a circle TV (learned:D-PE-11): whoever manages the circle, or whoever runs the hub, sends it back to its picker, as
@@ -4228,7 +4228,7 @@ test('circle PINs: five wrong ones free, then waits longer each time, counted ac
     assert.deepEqual(sql(`SELECT owner FROM circles WHERE hub = '${hubId}' AND id = '${porch.id}'`), [{owner: '#hub'}]); assert.deepEqual(sql(`SELECT person FROM circle_managers WHERE hub = '${hubId}' AND circle = '${porch.id}'`), []);
     assert.deepEqual(sql("SELECT circle, ref FROM circle_gates WHERE id = 'tvs-dee-token'"), [{circle: porch.id, ref: 'tvsdee0000000001'}]); assert.deepEqual(line('tvs-dee'), []);
     assert.deepEqual(sql(`SELECT owner FROM circles WHERE hub = '${hubId}' AND id = '${loft}'`), [{owner: 'ada'}]); assert.deepEqual(sql(`SELECT person FROM circle_managers WHERE hub = '${hubId}' AND circle = '${loft}'`), [{person: 'ada'}]);
-    assert.deepEqual(saidTo(from, 'Circle Manager'), [{title: 'Circle Manager', body: 'You manage Loft now. Its last manager is no longer in the hub, and you’ve been in the circle longest, so it passed to you. Open it under Connect to invite people or sign its TVs out.', open: '#/me/connect'}]);
+    assert.deepEqual(saidTo(from, 'Circle Manager'), [{title: 'Circle Manager', body: 'You manage Loft now. Its last manager is no longer in the hub, and you’ve been in the circle longest, so it passed to you. Open it under Connect to invite people or sign its devices out.', open: '#/me/connect'}]);
     // The hub's circle with nobody left in it stays too.
     assert.equal((await owner('DELETE', `/api/circles/${porch.id}/members/eli`)).status, 200); assert.deepEqual(sql(`SELECT count(*) AS n FROM circles WHERE hub = '${hubId}' AND id = '${porch.id}'`), [{n: 1}]);
   } finally {

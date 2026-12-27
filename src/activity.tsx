@@ -366,9 +366,11 @@ const andOf = (names: string[]) => names.length > 1 ? `${names.slice(0, -1).join
    press or tap anywhere but its panel and its own buttons (the empty space beside them is outside), the keyboard leaving, or Escape,
    which puts focus back on + Add (on a phone, the count). A tick never closes it: each is a pick of several. A chip with no `remove`
    is picked and stays so (Watched with's people who said yes). Activity's Show, watching together's pick (src/together.tsx), Watched
-   with's and a circle's add-people pick are this one control. */
-export function Picker({label, none, search, chips, onClear, children}: {label: string; none: string; search: string; chips: {key: string; name: string; remove?: () => void}[]; onClear: () => void; children: (match: (name: string) => boolean) => ReactNode}) {
-  const [open, setOpen] = useState(false), [find, setFind] = useState(''), box = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement | null>(null);
+   with's, a circle's add-people pick and Connect's Add to a circle are this one control. `opened`: open from the start, for a pick
+   shown because someone just asked for it (Add to a circle). `actions`: buttons under it that act on the pick, inside it, so pressing
+   one is no press outside: the list stays as it is until they act, and nothing moves under the finger (Add to a circle). */
+export function Picker({label, none, search, chips, onClear, children, opened = false, actions}: {label: string; none: string; search: string; chips: {key: string; name: string; remove?: () => void}[]; onClear: () => void; children: (match: (name: string) => boolean) => ReactNode; opened?: boolean; actions?: ReactNode}) {
+  const [open, setOpen] = useState(opened), [find, setFind] = useState(''), box = useRef<HTMLDivElement>(null), panel = useRef<HTMLDivElement>(null), opener = useRef<HTMLButtonElement | null>(null);
   // Back to the button it was opened with, or, when that one is gone or hidden now (a first pick shows + Add), the one showing.
   const back = () => [opener.current, ...box.current?.querySelectorAll<HTMLButtonElement>('.show-add, .show-open') ?? []].find(button => button?.isConnected && button.getClientRects().length);
   useDismiss(open, setOpen, node => !!panel.current?.contains(node) || (!!box.current?.contains(node) && !!(node as Element).closest?.('button')), back);
@@ -387,6 +389,7 @@ export function Picker({label, none, search, chips, onClear, children}: {label: 
       <input type="search" autoFocus placeholder={`${search}…`} aria-label={search} value={find} onChange={event => setFind(event.target.value)}/>
       {listed ?? <p className="muted small">Nothing matches “{find.trim()}”.</p>}
     </div>}
+    {actions && <div className="show-actions">{actions}</div>}
   </div>;
 }
 /* Activity's Show control (Picker). Open: the groups (how many are in each) and the people, under their group's name in the hub's order

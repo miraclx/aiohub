@@ -52,8 +52,8 @@ Any Jellyfin app works, on a phone, a tablet, a laptop or a TV. Under **Connect*
 - **Password**: your app password.
 
 The app password is not the one you chose for this site. It’s made for you, only for apps, so a password saved in an app can never
-open your page. Whoever runs your hub can see it too, so they can help you set up a device. **Connect → Rotate password**, in the app
-login card, signs out every app and gives you a new app password.
+open your page. Whoever runs your hub can see it too, so they can help you set up a device. **Rotate the password**, in the line under
+your app login on Connect, signs out every app and gives you a new app password.
 
 Then see [Your apps](apps.md) for the settings that work best in Odin, Strand, Nuvio and others.
 
@@ -98,18 +98,19 @@ protect their profile with a PIN of four or more digits, at the end of **Connect
 them inside a circle and never anywhere else. Nora drags the people in the circle into the order the picker shows.
 
 **A PIN typed wrong.** Five wrong PINs go by: a TV remote makes mistakes easy. After that, each wrong one makes the next try wait,
-longer each time: a minute, then 5 minutes, then 15, then an hour, on every TV in the circle, and the TV says how long. The right PIN
+longer each time: a minute, then 5 minutes, then 15, then an hour, on every device in the circle, and the TV says how long. The right PIN
 ends it, and so does a day with no wrong one. If Theo’s profile ends up waiting because someone else kept guessing, Theo’s **Connect**
 says so beside Living room, with **Clear it**, which ends the wait at once. Setting a new PIN clears it too, and whoever runs the hub can
 clear it from Theo’s page. At the ninth wrong PIN in a row Theo gets a notification. Nothing ever locks for good: the longest wait is an
 hour.
 
-**Theo sees the TVs.** Under **Connect → Your profile circles**, the Living room card lists, under its people, each TV signed in
-with the circle’s login: “On you now”, “Last on you 2 days ago” or “Not on you yet”: Theo sees whether a TV is on Theo, and Nora, who
-manages the circle, sees who each is on. If a TV was on Theo when Theo wasn’t there, **Wasn’t you? Set a PIN** under it (or **Change
-your PIN**, with one set) opens Theo’s PIN. **Switch profile** beside a TV that is on Theo sends it to choosing who’s watching, still
+**Theo sees the devices.** Under **Connect → Your profile circles**, the Living room card lists, under its people, each device signed
+in with the circle’s login (a TV, a phone, a computer), each with an icon for its kind: “On you now”, “Last on you 2 days ago” or “Not
+on you yet”. Theo sees whether one is on Theo, and Nora, who manages the circle, sees who each is on. If one was on Theo when Theo
+wasn’t there, **Wasn’t you? Set a PIN** under it (or **Change
+your PIN**, with one set) opens Theo’s PIN. **Switch profile** beside one that is on Theo sends it to choosing who’s watching, still
 signed in to the circle, so the next person just picks their profile. Theo signing out everywhere, or getting a new app password, does
-the same to a circle TV on Theo, and leaves a TV on anyone else as it is.
+the same to a circle device on Theo, and leaves one on anyone else as it is.
 
 **Nora invites Priya.** Nora shares the circle’s link, its QR code or its 6-digit join code, and Priya joins from their own page
 (**Connect → Your profile circles → Join with a code** for the code). A code works for 10 minutes, as often as needed; **New code** and
@@ -129,12 +130,12 @@ profile** beside it, just as if Nora were at the TV. The TV goes to choosing who
 person just picks their profile, and Priya stays signed in on their own devices. It’s quiet: nobody gets a notification.
 
 **Nora cuts a device off.** On the circle’s card, under **Signed in**, **Sign out** beside a TV signs it out of the circle; it can
-sign in again with the circle’s login. **Rotate** gives the circle a new password and signs out every device signed in through it. The
+sign in again with the circle’s login. **Rotate the password**, under its login, gives the circle a new password and signs out every device signed in through it. The
 username stays, so each TV only needs the new password. **Delete** signs out those devices too and ends the circle’s login and
 link; its people stay in the hub.
 
 **Nora renames the circle.** Living room becomes Den, and its username becomes `circle-den` to match, so the login always says the
-circle’s name. TVs already signed in stay signed in. A TV signing in afresh uses `circle-den`, which the circle’s card shows; the
+circle’s name. Devices already signed in stay signed in. A device signing in afresh uses `circle-den`, which the circle’s card shows; the
 old username stops working straight away.
 
 ## Notifications

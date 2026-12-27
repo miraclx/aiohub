@@ -119,6 +119,21 @@ export interface Settings {
 }
 export type Overrides = Partial<Settings>;
 /* `circle`: signed in with a circle's login (a shared TV on them now), listed under that circle on Connect, apart from their own sign-ins. */
+/* What kind of device a sign-in is on, for its icon (Connect's sign-ins and a circle's devices: owner, 27 Dec), read from the app's name
+   and the device's as the app sends them (worker/front.ts, clientOf: Client and Device), e.g. "AIOStreams Android TV", "Jellyfin Web" on
+   "Chrome", Streamyfin on "Nora’s iPhone". A TV first (any "TV", Roku, Chromecast, tvOS), then a tablet, a phone (Android that isn't a TV,
+   iPhone, iOS), a browser (a web app, or a browser's own name), a computer (a desktop app, Mac, Windows); anything else is a screen.
+   Apps on more than one kind (Swiftfin, Strand, Nuvio) go by the device's name, else a screen. */
+export type DeviceKind = 'tv' | 'tablet' | 'phone' | 'browser' | 'laptop' | 'screen';
+export function deviceKind(app: string, name = ''): DeviceKind {
+  const said = `${app} ${name}`;
+  if (/\bTV\b|tvOS|Roku|Chromecast|\bShield\b/i.test(said)) return 'tv';
+  if (/iPad|tablet/i.test(said)) return 'tablet';
+  if (/iPhone|\biOS\b|Android|\bphone\b/i.test(said)) return 'phone';
+  if (/\bWeb\b|Chrome|Firefox|Safari|\bEdge\b|Opera|Brave|browser/i.test(said)) return 'browser';
+  if (/Desktop|\bMac\b|macOS|MacBook|Windows|Linux|Media Player|Steam Deck|laptop|\bPC\b/i.test(said)) return 'laptop';
+  return 'screen';
+}
 /* `seen`: when it was last used, as the page says it ("3 h ago": worker/api.ts, ago); `used`: the same moment in unix seconds, for
    sorting and for Connect's fold of those not used this week. */
 export interface Device {id: string; app: string; name: string; seen: string; used: number; place?: string; net?: string; circle?: string}
@@ -291,7 +306,7 @@ export const MEMBER_KINDS: readonly {id: string; title: string; optIn?: true}[] 
   {id: 'pin-tries', title: 'Someone got your PIN wrong'},
   // Their profile picked on a circle's TV, or switched to there (worker/front.ts, circleToken; owner, 25 Dec: learned:D-NT-4), off until
   // they turn it on.
-  {id: 'opened', title: 'Your profile opened on a circle TV', optIn: true},
+  {id: 'opened', title: 'Your profile opened on a circle device', optIn: true},
   // Profile circles (worker/api.ts, a circle's members; owner, 25 Dec: learned:D-NT-4): taken out of one by someone else; and, for its
   // managers, someone in it now, by an invitation they accepted or added by whoever runs the hub; and made a manager of one, or handed
   // one whose last manager is no longer in the hub.

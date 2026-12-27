@@ -1131,7 +1131,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     making (FIRST_QUIET: that is them setting up; the owner's "moments after they created their profile", taken as a day).
   - Your PIN changed by whoever runs the hub (`pin`): set or changed, "Your profile PIN was changed. Whoever runs the hub set a new PIN on
     your profile; ask them for it, or set your own under Connect."; taken off (only when there was one), "Your profile PIN was removed.
-    Whoever runs the hub took the PIN off your profile, so anyone at a shared TV can now open it. Set a new one under Connect." Never their
+    Whoever runs the hub took the PIN off your profile, so anyone at a shared device can now open it. Set a new one under Connect." Never their
     own change. "Under Connect", where the PIN is (Profile circles), not the owner's draft "under Profile", which no page is called.
   - Removed from a circle (`circle-out`): taken out by someone else, never leaving it themselves: "You’re no longer in Living Room. Ada
     removed you from the circle, so your profile isn’t offered on its devices any more.", or "Whoever runs the hub removed you ...". Not
@@ -1144,13 +1144,13 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     begins (learned:D-PE-9): title "Someone Got Your PIN Wrong", "9 wrong tries on Attic TV, so it waits an hour between tries now. Was it
     you? Clear it in Connect." The TV's name as Connect lists it; it opens Connect, where Clear it is. No blame: it may have been them at
     the remote.
-  - Your profile opened on a circle TV (`opened`), off on every device until turned on there (kept on the device as `+opened` among its
+  - Your profile opened on a circle device (`opened`; "circle TV" until 27 Dec), off on every device until turned on there (kept on the device as `+opened` among its
     kinds; the switch says "Off until you turn it on"): their profile picked on a circle's TV, from its picker or switched to there
     (front.ts, circleToken), "Your Profile Was Opened": "On Living room TV, in Our home. Wasn’t you? Change your PIN in Connect.", or "Set a
     PIN in Connect." with none set. Once a pick (its key: the TV and the pick's moment); never for their own devices, nor when the TV was
     on them already. Who picked it cannot be told, so it goes whoever it was. Every other kind stays on by default.
   - Made a circle manager (`circle-manager`): made one by someone, "Ada made you a manager of Den. Open it under Connect to invite people
-    or sign its TVs out." ("Whoever runs the hub made you ..." when it was them), once, never when they managed it already; or handed
+    or sign its devices out." ("Whoever runs the hub made you ..." when it was them), once, never when they managed it already; or handed
     one whose last manager was removed from the hub, as the member in it longest (learned:D-PE-12): "You manage Loft now. Its last
     manager is no longer in the hub, and you’ve been in the circle longest, so it passed to you. Open it under Connect ...". A circle the
     hub made is never handed down, so nobody is told.
@@ -1373,6 +1373,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   refused (403) and told to send an invitation; the person joins once they accept it on their page. The site offers Add now only to
   the hub manager, and Send invite to every circle manager.
 - Code: `worker/api.ts` (circleAction), `src/pages.tsx` (CircleSheet), `tests/api.test.mjs`
+- Amended 27 Dec, by the owner (asking whether adding someone to a circle had to start from the circle): the same direct add is also
+  on a person's own Connect, as whoever runs the hub sees it, as Add to a circle beside New circle with them: a pick of the hub's
+  circles they're not in, the same call and name check (learned:D-PE-17), shown only while there is such a circle.
 - Home: [features.md](features.md), Profile circles.
 
 ### D-PE-9 Wrong profile PINs wait longer each time, never a lock, and the person can clear the wait
@@ -1387,7 +1390,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   While a wait stands nothing is checked, the right PIN included (or the wait means nothing): the TV answers "Too many wrong PINs. Try
   again in 5 minutes." (whole minutes, rounded up, or "an hour"), and the wrong one that starts a wait answers "That PIN isn’t right. Try
   again in a minute.". The count clears on the right PIN, after a day with no wrong one, when the PIN is changed or taken off, or with
-  Clear it: while a wait stands, their own Connect says so beside that circle ("After wrong PINs on your profile here, its TVs wait 15
+  Clear it: while a wait stands, their own Connect says so beside that circle ("After wrong PINs on your profile here, its devices wait 15
   minutes before the next try.") and at the top of their own page (learned:D-NT-8) with Clear it, which ends the wait at once (signed in to the site as themselves with their own
   password or passkey, that is proof enough); whoever runs the hub sees the same on that person's Connect and can clear it, and no other
   member can. At the 9th wrong one running they are told once (learned:D-NT-4). The address's own fence (40 wrong guesses of any kind in
@@ -3557,6 +3560,33 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   doesn't manage the circle may use it on a TV on them), and the card's is whoever manages it.
 - Code: `src/pages.tsx` (Connect, CircleSheet), `src/sample/fake.ts` (toPicker), `tests/browser.mjs`
 - Home: [features.md](features.md), Connect and Profile circles.
+
+### D-UI-4 A login card is a label over each value and its copy; what changes the login is a link under it
+- Decided: 27 Dec, by the owner (asking why the server, username and password each took three rows on a phone).
+- Seen: on a phone the card stacked each item as its label, its value, then its buttons, each on a row of its own, and the password's
+  Rotate sat among Show and Copy. The server address broke wherever it ran out of room, the last character of the hub's code alone on
+  a line.
+- Confidence: told by the owner; seen in the preview at 390 px.
+- Rule: on every screen, each item of a login card (Connect's app login, a circle's login, Advanced's keys) is two short rows: its label
+  small on top, then its value with its Copy (the password: dots, Show, Copy) on one row. Rotate is a link in the note under the card
+  ("Rotate the password to sign every app out.", or for a circle "…every device on this login out."), with the same confirm. The server
+  address wraps only where it reads naturally: before "/h/" and its code, else after "https://" or before a dot of the host, never
+  inside a word or the code (Address); a prod-length address fits on one line on a computer and in two on a phone.
+- Code: `src/pages.tsx` (Address, Connect, CircleSheet), `src/styles.css` (.creds), `tests/browser.mjs` (credsShown)
+- Home: [features.md](features.md), Connect.
+
+### D-UI-5 A circle's login is used by devices, not only TVs; each device shows an icon for its kind
+- Decided: 27 Dec, by the owner (asking "are they only TVs?").
+- Seen: on prod, the five devices signed in with a circle's login were two Android TVs, an Android phone, a desktop app and a browser
+  (AIOStreams' own apps), while every line about them said TV.
+- Confidence: told by the owner; counted on prod by the coordinator.
+- Rule: every line about what is signed in with a circle's login says device ("Devices signed in with its login", "It’s asked only on a
+  circle’s devices", "sign every device on this login out", the PIN wait, the Worker's refusals, the notification "Your profile opened on
+  a circle device"). TV stays where it is literally one: a device's own name (Lounge TV), Quick Connect's "(TV, phone or computer)", an
+  app's name. Each device on Connect, on a circle's card and among their own sign-ins alike, has a quiet icon for its kind (deviceKind,
+  read from its app's and device's names: TV, tablet, phone, browser, laptop, else a plain screen).
+- Code: `src/data.ts` (deviceKind), `src/pages.tsx` (DeviceIcon, Connect, CircleSheet), `tests/browser.mjs` (deviceKind on real names)
+- Home: [features.md](features.md), Connect.
 
 ## The source graph
 

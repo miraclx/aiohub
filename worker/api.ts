@@ -910,19 +910,19 @@ async function circleAction(request: Request, env: Env, who: Who, id: string | u
   // Signing one of the circle's TVs out of it altogether (learned:D-PE-11): whoever manages it, or whoever runs the hub. Its app signs in to
   // the circle again with the circle's login; Rotate is how to keep it out.
   if (action === 'tvs' && rest && method === 'DELETE') {
-    if (!canManage) bad(403, 'Only whoever manages this circle can sign its TVs out.');
+    if (!canManage) bad(403, 'Only whoever manages this circle can sign its devices out.');
     const done = await env.DB.batch([env.DB.prepare('DELETE FROM devices WHERE hub = ? AND circle = ? AND ref = ?').bind(hub, id, rest), env.DB.prepare('DELETE FROM circle_gates WHERE hub = ? AND circle = ? AND ref = ?').bind(hub, id, rest),
       env.DB.prepare('DELETE FROM circle_seen WHERE hub = ? AND circle = ? AND tv = ?').bind(hub, id, rest)]);
-    if (!done[0].meta.changes && !done[1].meta.changes) bad(404, 'That TV is signed out of this circle already.');
+    if (!done[0].meta.changes && !done[1].meta.changes) bad(404, 'That device is signed out of this circle already.');
     return {};
   }
   /* Switch profile on one of the circle's TVs, from its card: it goes back to its profile picker, choosing who's watching (owner, 26 Dec:
      learned:D-PE-11): whoever manages it, or whoever runs the hub. It is what their own Sign out on it does (keepCirclePicker): the TV stays signed in to the circle, and they stay signed in
      everywhere else. They are not told: it is someone at the TV pressing Switch profile, from the card instead. */
   if (action === 'picker' && rest && method === 'POST') {
-    if (!canManage) bad(403, 'Only whoever manages this circle can switch the profile on its TVs.');
+    if (!canManage) bad(403, 'Only whoever manages this circle can switch the profile on its devices.');
     const on = await env.DB.prepare("SELECT person FROM devices WHERE hub = ? AND circle = ? AND ref = ? AND person <> ''").bind(hub, id, rest).first<{person: string}>();
-    if (!on) return await env.DB.prepare('SELECT 1 FROM circle_gates WHERE hub = ? AND circle = ? AND ref = ? AND expires > ?').bind(hub, id, rest, now()).first() ? bad(409, 'That TV is at the profile picker already.') : bad(404, 'That TV is signed out of this circle already.');
+    if (!on) return await env.DB.prepare('SELECT 1 FROM circle_gates WHERE hub = ? AND circle = ? AND ref = ? AND expires > ?').bind(hub, id, rest, now()).first() ? bad(409, 'That device is at the profile picker already.') : bad(404, 'That device is signed out of this circle already.');
     await env.DB.batch(await keepCirclePicker(env, hub, on.person, {circle: id, ref: rest}));
     return {};
   }
