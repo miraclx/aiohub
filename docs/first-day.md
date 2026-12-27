@@ -57,7 +57,7 @@ A screen that several people share, like the living-room TV, signs in once for a
 
 Your page holds everything of yours in the hub, in tabs:
 
-- **Home**: the rows your apps show, in their order. [Your Home](your-home.md) has the rest.
+- **Home**: the rows your apps show, in their order. [Your Home](your-home.md#rows) has the rest.
 - **Playback**: how titles play for you, when your manager lets you set it.
 - **Connect**: what you type into your apps.
 - **Accounts**: Trakt and MDBList, if you use them. [Trakt and MDBList](trakt-and-mdblist.md)

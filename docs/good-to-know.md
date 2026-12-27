@@ -19,7 +19,7 @@ If the only stream names a reason, it’s [today’s limit](#limit-reached) or [
 
 A row with nothing in it for you right now stays off your apps until it has something. Your page keeps it in its place and says
 what fills it, like “Needs Trakt or MDBList” or “No pick today, picks again tomorrow at 6:00 AM”. Gone from **Home** on your page
-too? Ask your manager.
+too? Ask your manager. [Rows](your-home.md#rows)
 
 ### Today’s limit
 
@@ -30,7 +30,7 @@ can’t wait. [When a limit applies](playing.md#when-a-limit-applies)
 
 ### For everyone
 
-- [Why does a title start in the wrong language?](apps.md) Your app’s own audio or subtitle setting wins over the site’s.
+- [Why does a title start in the wrong language?](apps.md#strand) Your app’s own audio or subtitle setting wins over the site’s.
 - [Why does Strand play a dub?](apps.md#strand) Its “Original” plays the file’s default track, which is often a dub.
 - [Why don’t new rows show in Nuvio?](apps.md#nuvio) Nuvio shows them after it refreshes its libraries.
 - [How do a few of us share a TV and keep our own profiles?](shared-screen.md) Make a circle, and sign the TV in with it once.
@@ -41,6 +41,12 @@ can’t wait. [When a limit applies](playing.md#when-a-limit-applies)
   Trakt sign-in.
 - [Why is a row of mine different today?](your-home.md#daily-rows-and-why-each-is-there) Daily rows are picked each day, and again
   after you finish something.
+- [How do I keep a daily row I like?](your-home.md#keep-swap-or-less-like-this) Tap it on your **Home** tab and press **Keep**.
+- [What do ⚡, ⏳ and ☁️ mean on a stream?](playing.md#streams-their-labels-and-skip-buttons) ⚡ plays at once, ⏳ once it has
+  downloaded, ☁️ at once from your library.
+- [Someone watched with me on my profile. Can it count for them?](watching-together.md#watched-with-afterwards) Yes: name them
+  afterwards, and it counts once they say yes.
+- [Where’s my year?](your-home.md#your-year) On your page from 26 December, with its ten titles in your first daily row.
 
 ### For the manager
 
@@ -96,7 +102,7 @@ Nothing new plays for you for the moment, and browsing still works. Your manager
 <a id="someone-leading"></a>
 ### Another screen is leading your watch session.
 Someone else’s play leads your watch session. Play the same title, or leave the session.
-[Handing over](watching-together.md#handing-over)
+[What counts](watching-together.md#what-counts)
 
 <a id="app-no-progress"></a>
 ### Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.

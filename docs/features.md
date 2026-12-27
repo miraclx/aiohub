@@ -29,7 +29,7 @@ Every feature in one line, grouped as the pages are, each linked to where it’s
 
 - [Daily rows, for each person](your-home.md#daily-rows-and-why-each-is-there): picked every day from what you watch and what’s on in film, each saying why.
 - [Fresh after a finish](your-home.md#daily-rows-and-why-each-is-there): finish something, and your apps have new rows within seconds.
-- [Keep, Other options, Less](your-home.md#keep-other-options-less): keep a row, swap in another of the day’s options, or see less like it.
+- [Keep, swap, or less like this](your-home.md#keep-swap-or-less-like-this): keep a row, swap in another of the day’s options, or see less like it.
 - [Kinds of pick](your-home.md#kinds-of-pick): you put what your daily rows may hold in your own order.
 - [Your year](your-home.md#your-year): from 26 Dec, your year in review, its ten titles in your first daily row until 10 Jan.
 - [Search that understands you](your-home.md#search): typos, years, people, studios, services, even “like Arrival”.

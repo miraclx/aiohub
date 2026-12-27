@@ -58,6 +58,7 @@ apps, in notifications and here.
 ## I
 
 - [In use](keep-it-running.md#servers-and-the-backup): the server at the top of its list, the one everyone is on.
+- [Instant stream](playing.md#streams-their-labels-and-skip-buttons): one marked ⚡, which your debrid service can play at once.
 
 ## J
 
@@ -65,12 +66,12 @@ apps, in notifications and here.
 
 ## K
 
-- [Keep](your-home.md#keep-other-options-less): holds a daily row in place until you let it change.
+- [Keep](your-home.md#keep-swap-or-less-like-this): holds a daily row in place until you let it change.
 - [Kinds of pick](your-home.md#kinds-of-pick): what your daily rows may hold, in your order.
 
 ## L
 
-- [Less](your-home.md#keep-other-options-less): moves a kind of daily row one step down your order.
+- [Less](your-home.md#keep-swap-or-less-like-this): moves a kind of daily row one step down your order.
 - [Levels](shape-home.md#levels-following-and-changed): the hub, a group and a person. Each follows the one above until it’s
   changed.
 - [Login](first-day.md#signing-in-your-apps): your username in your apps, your name in lower case.
@@ -86,11 +87,8 @@ apps, in notifications and here.
 
 - [Needs a look](keep-it-running.md#needs-a-look): what’s yours to put right, at the top of the page, only when there’s something.
 - [Next Up](your-home.md#rows): the next episode of what you’re watching.
+- [Not me](watching-together.md#not-me): takes a play someone shared with you back off your history, if you weren’t watching.
 - [Notifications](first-day.md#notifications): what your hub tells you on your phone or computer, each kind with its own switch.
-
-## O
-
-- [Other options](your-home.md#keep-other-options-less): the day’s other rows that can take a daily row’s place.
 
 ## P
 
@@ -115,6 +113,8 @@ apps, in notifications and here.
 - [Setup](what-it-is.md#how-it-fits-together): the settings a server keeps for one person, made by the hub to match the site.
 - [Stand-in](dev/how-home-is-made.md#stand-ins): a second way to make a row, for when its usual source fails.
 - [Stream](playing.md#streams-their-labels-and-skip-buttons): one playable file your app lists for a title.
+- [Stream marks](playing.md#streams-their-labels-and-skip-buttons): ⚡ plays at once, ⏳ once it has downloaded, ☁️ at once from
+  your library.
 - [Stream server](keep-it-running.md#servers-and-the-backup): the AIOStreams server that finds what plays.
 - [Stream source](sources.md#stream-sources-and-their-counts): where the Stream server looks for streams. Add one by its link.
 - [SubSource](sources.md#subtitles): a source of subtitles beside OpenSubtitles.
@@ -125,6 +125,7 @@ apps, in notifications and here.
 
 - [TMDB](what-it-is.md#what-you-need-and-what-it-costs): the film database the hub learns about titles from.
 - [Today](keep-it-running.md#background-work-and-today): what the hub has used so far today, by app and by person.
+- [Today’s other options](your-home.md#keep-swap-or-less-like-this): the day’s other rows that can take a daily row’s place.
 - [Trakt](trakt-and-mdblist.md): a service that keeps what you watched, if you use it.
 
 ## W
@@ -133,6 +134,7 @@ apps, in notifications and here.
   each of them.
 - [Watched with](watching-together.md#watched-with-afterwards): name who watched with you, afterwards, and it counts for each who
   says yes.
+- [Where to watch](apps.md): the part of **Connect** that names an app for each of your screens.
 - [Who’s watching](shared-screen.md#whos-watching-and-switching): a shared TV’s question. Each person picks their own profile.
 
 ## Y

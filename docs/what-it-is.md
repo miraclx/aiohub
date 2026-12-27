@@ -42,7 +42,8 @@ The people in a hub need only an app. To run one, you need:
 
 - A debrid account: a paid service that fetches films and shows and streams them to your apps. TorBox, Real-Debrid, AllDebrid,
   Premiumize, Debrid-Link or EasyDebrid.
-- A free Cloudflare account, where your hub runs, and a GitHub account, which keeps your copy of its code.
+- A free Cloudflare account, where your hub runs, and a GitHub or GitLab account, which keeps your copy
+  of its code.
 - A free TMDB key, for what the hub knows about titles.
 - A Home server and a Stream server: public ones that volunteers run, or your own. You choose them as you set up.
 

@@ -136,6 +136,9 @@ function render(page) {
   if (theirs.join('\n') !== ids.join('\n')) problems.push(`${page}: its headings' ids differ from tests/docs.mjs's (scripts/anchors.mjs): ${theirs.filter(id => !ids.includes(id)).concat(ids.filter(id => !theirs.includes(id))).join(', ')}`);
   html = withPictures(page, html);
   html = symptomTables(html);
+  // A <br clear="right"> (GitHub's way to end a picture beside the words) clears the float here with no blank line of its own: a
+  // heading after it clears anyway, and the empty paragraph marked wraps it in left a gap.
+  html = html.replace(/<p>\s*<br\s+clear="[a-z]+"\s*\/?>\s*<\/p>|<br\s+clear="[a-z]+"\s*\/?>/gi, '<div class="clear"></div>');
   if (page === 'docs/README.md') html = doors(html);
   html = html.replace(/\bhref="([^"]*)"/g, (_, target) => `href="${esc(linkFor(page, unesc(target)))}"`);
   if (!title) problems.push(`${page}: no # heading to be its title`);

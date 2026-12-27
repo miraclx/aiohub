@@ -109,7 +109,7 @@
 @media (min-width: 640px) {
   .prose a.shot.right { float: right; max-width: 44%; margin: 0.3em 0 1em 24px; }
 }
-.prose h2 { clear: both; }
+.prose h2, .prose .clear { clear: both; }
 
 /* The docs home's two doors (scripts/site.mjs, doors): cards, side by side where there is room. Each card's first link is its way in. */
 .prose .doors { display: grid; gap: 12px; margin: 0 0 1.4em; }
