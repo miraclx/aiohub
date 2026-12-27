@@ -575,7 +575,19 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
             : <p className="muted small">No one is in this circle yet.</p>}
           {reorder && <p className="muted small under">Drag people into the order you want them in the app’s profile picker. The top one is first. Use the Manager pill to add or remove a manager.</p>}
           {canManage && <>
-            <h3 className="sheet-sub">Invite people</h3>
+            {/* The shared add, opened in place in this sheet (learned:D-UI-6), right under Members, where whoever it adds lands; the
+                invitations it sends wait beside it. The link and code, for people to join on their own, come after. Add now is the hub manager's alone (worker/api.ts, circle
+                members): a circle manager asks with an invitation. Everyone in the hub in it already: nothing to add, so no button. */}
+            {candidates.length > 0 && <AddRow label={manager ? 'Add or invite from the hub' : 'Invite from the hub'} hint={manager ? 'Pick people already in the hub. Add puts them in the circle now; Send invite asks them first.' : 'Pick people already in the hub. They join once they accept the invitation on their page.'}
+              submit={manager ? 'Add now' : 'Send invite'} also={manager ? {label: 'Send invite', onAdd: () => addOrInvite(true)} : undefined} ready={!!chosen.length} onAdd={() => addOrInvite(!manager)} onClose={() => setPicked([])}>
+              <PeoplePick people={choices} picked={chosen} onChange={setPicked} label={manager ? 'People to add or invite' : 'People to invite'} none="Pick people"/>
+            </AddRow>}
+            {invites.length > 0 && <div className="card settings">
+              {invites.map(waiting => <Setting key={waiting.id} title={waiting.name} hint="Invitation waiting on their page.">
+                <button type="button" className="ghost small" disabled={busy} aria-label={`Cancel invitation for ${waiting.name}`} onClick={() => cancelInvite(waiting)}>Cancel</button>
+              </Setting>)}
+            </div>}
+            <h3 className="sheet-sub">Share a link or code</h3>
             <div className="card share">
               <div className={`qr${link ? '' : ' wait'}`}>{link && <QRCodeSVG value={link} size={112} bgColor="#ffffff" fgColor="#111111" marginSize={2}/>}</div>
               <div className="share-text">
@@ -597,17 +609,6 @@ function CircleSheet({page, circle, person, own = false, manager = false, onClos
                 </div>}
               </div>
             </div>
-            {/* The shared add, opened in place in this sheet (learned:D-UI-6). Add now is the hub manager's alone (worker/api.ts, circle
-                members): a circle manager asks with an invitation. Everyone in the hub in it already: nothing to add, so no button. */}
-            {candidates.length > 0 && <AddRow label={manager ? 'Add or invite from the hub' : 'Invite from the hub'} hint={manager ? 'Pick people already in the hub. Add puts them in the circle now; Send invite asks them first.' : 'Pick people already in the hub. They join once they accept the invitation on their page.'}
-              submit={manager ? 'Add now' : 'Send invite'} also={manager ? {label: 'Send invite', onAdd: () => addOrInvite(true)} : undefined} ready={!!chosen.length} onAdd={() => addOrInvite(!manager)} onClose={() => setPicked([])}>
-              <PeoplePick people={choices} picked={chosen} onChange={setPicked} label={manager ? 'People to add or invite' : 'People to invite'} none="Pick people"/>
-            </AddRow>}
-            {invites.length > 0 && <div className="card settings">
-              {invites.map(waiting => <Setting key={waiting.id} title={waiting.name} hint="Invitation waiting on their page.">
-                <button type="button" className="ghost small" disabled={busy} aria-label={`Cancel invitation for ${waiting.name}`} onClick={() => cancelInvite(waiting)}>Cancel</button>
-              </Setting>)}
-            </div>}
           </>}
         </>}
       </div>

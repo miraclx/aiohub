@@ -3685,6 +3685,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 ## The source graph
 - Placed: where what it adds lands (mine, from the owner's note on Add a row, 27 Dec). A list that adds at its end has its add at
   the end; Home adds a row at the top, so its add is above the rows.
+- A circle's **+ Add or invite from the hub** (27 Dec, the owner: "why there?") sits right under Members, with the invitations it
+  sends beside it; **Share a link or code**, for people to join on their own, comes after. It had been filed under the link card as
+  a third way to invite.
 
 ### D-GR-1 An input reaches a node directly or by a tick, and the graph says which
 - Decided: 13 Dec, by the owner, on a read of the graph against "ticker(changed input)": an input reaches a part DIRECT (the change
