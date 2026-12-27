@@ -69,7 +69,8 @@ When no app has used the hub for 20 minutes, there are no apps to go by, so the 
 
 That takes about three minutes from the first failures. Apps stay signed in, because the address they use never changes. Everyone’s
 history follows within minutes. It comes from the old server if that answers, or from the copy of everyone’s history that the hub
-keeps.
+keeps. That copy is brought up to date about half an hour after each thing someone watches, so at most the last half hour is
+missing, and it comes back once the old server answers again.
 
 **Why it leans towards moving.** Moving when it didn’t need to costs a minute and loses nothing. Failing to move costs an evening.
 The rule comes from a server that had a good month (98.2% up), then failed every evening for a week. So the hub moves on clear

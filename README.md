@@ -58,7 +58,8 @@
 - **If a Stream server fails, the next one is asked on the same request.** Your people never notice.
 - **Press play and it plays,** even if the server behind it restarts that second.
 - **If the Home server dies, nobody is stuck.** Within about three minutes, the hub moves everyone to the backup server,
-  history included, and nobody has to sign in again. You get a notification on your phone saying what happened.
+  where their setups are already waiting, and nobody has to sign in again. Their history follows a few minutes later. You get
+  a notification on your phone saying what happened.
 - **Home opens instantly.** The hub saves the last Home each person’s apps were shown, and opens that at once. It still opens while
   the Home server is down, from a saved Home up to three days old.
 - **No single source can empty a row.** The hub makes Trending, Top Rated and Popular itself, and each has a second source to fall

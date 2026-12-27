@@ -58,7 +58,7 @@ Every feature, in brief. Each name links to the page that explains it, and every
 
 - **[Streams switch per request](servers.md#streams-switch-per-request).** A server that fails is passed over on the same request.
 - **[Home moves by itself](servers.md#home-moves-by-itself).** If the Home server stops answering, the hub moves everyone to the backup
-  within about three minutes, history included, and nobody signs in again.
+  within about three minutes, and nobody signs in again. Their history follows a few minutes later.
 - **[Plays through a restart](watching.md#press-play-and-it-plays).** Press play and it plays, even if the server behind it restarts
   that second.
 - **[Home opens at once](how-home-is-made.md#saved-copies-instant-and-up-while-a-server-is-down).** From the last Home the hub saved,
