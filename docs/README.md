@@ -19,7 +19,7 @@ In a hub:
 
 - [How do I sign in a TV?](first-day.md#a-tv-of-your-own-with-a-code) In some apps, with a code you approve from your phone.
 - [How do we share one TV?](shared-screen.md) Make a circle, and the TV asks who’s watching.
-- [Can my manager see what I watch?](who-sees-what.md) Yes, but never your page’s password.
+- [Can my manager see what I watch?](who-sees-what.md) Yes. Your page’s password stays yours.
 
 Running one:
 

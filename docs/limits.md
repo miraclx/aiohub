@@ -23,8 +23,8 @@ Theo’s Kids limit was set on Theo’s own **Playback**. Someone may change the
 ![A group’s Daily limit: a slider at 40%, following Everyone, as each person’s share of the hub’s daily budget](images/limits.png)
 
 **Daily limit**, in a person’s or a group’s **Settings**, is how much each person may play in a day: a share of the hub’s daily
-budget, from 5% to 100% or **No limit**, said as watching time, such as “40% · about 4 hours of watching a day”. Each person in a group gets that
-share of their own, so shares may add up to more than 100%. A new hub gives everyone 40%.
+budget, from 5% to 100% or **No limit**, said as watching time, such as “40% · enough to watch all day”. Each person in a group gets
+that share of their own, so shares may add up to more than 100%. A new hub gives everyone 40%.
 
 - At 80% of it, they get a notification, if they turned them on.
 - Past it, they can still browse, and each title says how long until they can play again. The day starts again at midnight UTC.
