@@ -73,7 +73,7 @@ hub can tell you when it needs you ([Your notifications](keep-it-running.md#your
 
 - Lost the claim code before the hub was made? From a terminal, it’s in `.instance.json`. With the button, set a new `CLAIM_CODE`
   secret under your Worker’s Settings, Variables and Secrets.
-- Moving from another site? Press **Start from a backup** on the first step. Everyone comes back, with their syncs off.
+- Moving from another site? Press **Start from a backup** on the first step. Everyone comes back with their syncs off, and their apps sign in again.
 
 ## Invite your first person
 
@@ -125,7 +125,7 @@ One hub of 18 people, from 8 to 27 December, each day:
 So a hub that size fits the Free plan on most days, and as a hub grows, the database reads run out first.
 
 The hub warns you before either runs out. Past 60% of the day’s requests, a bar on **People** says so and you get a notification.
-Past 70% of the day’s reads, **Needs a look** says so. **Hub → Status → Today** shows how much of both is used so far. If either
+Past 70% of the day’s reads, **Needs a look** says so. **Hub → Status → Today** shows how much is used so far. If either
 runs out, the apps and the site stop until the day starts again at midnight UTC, and everything already saved stays.
 
 The requests warning needs your plan’s requests a day. The terminal setup asks for it; with the button, add the secret

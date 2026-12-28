@@ -12,7 +12,7 @@ Sam’s **Needs a look** says so, with **Add 10% today** beside it, and Theo see
 - **Everything**: no limit.
 
 Rows, folders and search then show only what fits, in every app. A title’s rating is read from the person’s own country first, then
-the US, then where the title is from. Just after you set a limit, someone’s rows can look short for up to an hour while ratings are
+the US, then where the title is from. Just after you set a limit, someone’s rows can look short for a while as ratings are
 looked up.
 
 Theo’s Kids limit was set on Theo’s own **Playback**. Someone may change their own limit only with **Change their content limit**
@@ -23,7 +23,7 @@ Theo’s Kids limit was set on Theo’s own **Playback**. Someone may change the
 ![A group’s Daily limit: a slider at 40%, following Everyone, as each person’s share of the hub’s daily budget](images/limits.png)
 
 **Daily limit**, in a person’s or a group’s **Settings**, is how much each person may play in a day: a share of the hub’s daily
-budget, from 5% to 100%, said as watching time, such as “40% · about 4 hours of watching a day”. Each person in a group gets that
+budget, from 5% to 100% or **No limit**, said as watching time, such as “40% · about 4 hours of watching a day”. Each person in a group gets that
 share of their own, so shares may add up to more than 100%. A new hub gives everyone 40%.
 
 - At 80% of it, they get a notification, if they turned them on.

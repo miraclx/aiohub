@@ -41,8 +41,8 @@ The people in a hub need only an app. To run one, you need:
 
 - A debrid account: a paid service that fetches films and shows and streams them to your apps. TorBox, Real-Debrid, AllDebrid,
   Premiumize, Debrid-Link or EasyDebrid.
-- A free Cloudflare account, where your hub runs, and a GitHub or GitLab account, which keeps your copy
-  of its code.
+- A free Cloudflare account, where your hub runs, and for the one-click setup, a GitHub or GitLab account, which keeps your
+  copy of its code.
 - A free TMDB key, for what the hub knows about titles.
 - A Home server and a Stream server: public ones that volunteers run, or your own. You choose them as you set up.
 
@@ -61,8 +61,8 @@ Behind the hub stand two servers:
   person and keeps it matching what is chosen on the site.
 - The Stream server (AIOStreams) finds what plays, through your debrid account.
 
-Video goes straight from the debrid service to the app, never through the hub. Trakt and MDBList belong to each person, and are
-connected only if they want. [Who sees what](who-sees-what.md) says what the manager can see.
+Video goes straight from the debrid service to the app, never through the hub. Trakt and MDBList belong to each person, and sync
+only once they turn it on. [Who sees what](who-sees-what.md) says what the manager can see.
 
 ---
 

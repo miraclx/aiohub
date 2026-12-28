@@ -34,8 +34,8 @@
 
 - **Daily rows, for each person, every day.** “Before Dune: Part Three”. “Miyazaki, director of Spirited Away”. “Top 10 shows
   on Disney+ in the UK”. “Because you watched Percy Jackson”. Each row says why it’s there, and nobody writes them in by hand.
-- **Picked again the moment you finish.** Finish a film or an episode, and your daily rows are picked again from what you just
-  watched. Your apps have the new rows within seconds.
+- **Picked again when you finish.** Finish a film or an episode, and your daily rows are picked again, up to three times in any
+  24 hours, and what you just watched can take the top place.
 - **Search that understands you.** It copes with typos and years, finds people, studios and streaming services, and even
   understands “like Arrival”.
 - **A folder for every streaming service and genre,** ready-made rows, and any Trakt, MDBList or Letterboxd list, added by its link.
@@ -45,9 +45,9 @@
 ## Plays right, first time
 
 - **Your language, and the subtitles that go with it.** Japanese audio starts with English subtitles for every line, and an
-  English dub starts with none. A “Full” subtitle track is told apart from a “Signs” one, so anime never loses a line.
+  English dub with only the signs and songs, or none. A “Full” subtitle track is told apart from a “Signs” one, so anime never loses a line.
 - **The right file on top,** so auto-play is safe. When you ask for Dark, the files for Home Before Dark sink below Dark’s. So do
-  samples, files from the wrong year, files with two episodes in one, and fakes of a film still in cinemas.
+  samples, files with two episodes in one, and fakes of a film still in cinemas.
 - **Your place follows the last screen you used.** Stop on the TV and carry on in bed: the paused TV can’t pull your place
   back.
 
@@ -90,9 +90,9 @@
 
 - **Watching now.** The whole hub at a glance: who is watching what, how far in, and on which device.
 - **One Home, changed only where it matters.** Set it for the hub, then change it for a group or for one person.
-- **Kids and Teens limits,** and daily limits counted in hours of watching.
+- **Kids and Teens limits,** and daily limits shown as hours of watching.
 - **A debrid account for any group or person.** Nobody else sees the keys.
-- **Told only when you can act,** on the site and on your phone.
+- **Told when it matters,** on the site and on your phone.
 
 [Your people](docs/people.md) · [Shape Home](docs/shape-home.md) · [Limits](docs/limits.md) · [Keep it running](docs/keep-it-running.md)
 
@@ -124,7 +124,7 @@ It runs comfortably on Cloudflare’s free plan, and one click sets it up.
 - A free [TMDB](https://www.themoviedb.org/settings/api) key. A free [MDBList](https://mdblist.com/preferences/) key is optional,
   and fills the rows by streaming service and by genre.
 - A Stream server (AIOStreams) and a Home server (AIOMetadata). You choose them when you create your hub: public ones that
-  volunteers run, your own, or two healthy ones the hub picks for you at random.
+  volunteers run, your own, or healthy ones the hub picks for you at random, each with a backup.
 
 ## Run your own
 

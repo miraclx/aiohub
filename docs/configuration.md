@@ -26,7 +26,7 @@ Each says what happens when it’s left unset.
 
 - `DAILY_REQUESTS`: how many requests a day your plan allows, for every hub on the site together, counted again from midnight
   UTC. Set it to `100000` on the Free plan. Past 60% of it, the manager sees a bar on **People** and gets a notification. Up to
-  `100000`, **Today** also shows the day’s database reads against the Free plan’s 5,000,000, and **Needs a look** warns past
+  `100000`, **Today** can also show the day’s database reads against the Free plan’s 5,000,000, and **Needs a look** warns past
   70%. It is each hub’s most for a day too, unless the hub sets a smaller **Daily budget**. `0` turns the warnings off. Unset,
   the hub warns at 60% of `100000`.
 - `RUN_EVERY_MINUTE`: `on` runs the background work every minute, so a hub with more people keeps up, and reads more of the
@@ -49,10 +49,11 @@ Each says what happens when it’s left unset.
   copied, and **Background work** says so.
 - `WEB_PLAYER`: where **Watch in a browser**, under **Connect**, goes. Unset, it’s AIOStreams’ web player at
   web.aiostreams.org. Any Jellyfin web player works. `off` hides the button.
-- `SERVER_UPTIME`: `off` lists no public servers under **+ Add a server**, and the uptime tracker at uptime.ibbylabs.dev is
-  never asked. Unset, it is asked with a plain request that says nothing about the hub, at most once a day for each hub.
-- `SITE_ORIGIN`: the site’s public address, for a site reached at more than one. The apps are always given this one, and
-  notifications name it to the push services as the site’s contact. Unset, it’s the address the site was opened on.
+- `SERVER_UPTIME`: `off` lists no public servers under **+ Add a server**, offers no **Pick for me**, and the uptime tracker at
+  uptime.ibbylabs.dev is never asked. Unset, it is asked with a plain request that says nothing about the hub, about once a day.
+- `SITE_ORIGIN`: the site’s public address, for a site reached at more than one. The addresses of rows and their pictures in each
+  person’s setup use it, and notifications name it to the push services as the site’s contact. Unset, it’s the address the site
+  was opened on.
 - `FORYOU_HOUR`: the hour, in UTC, each day’s daily rows start being picked, `5` unset.
 - `RECS_HOUR`: the hour, in UTC, each day’s Recommended rows start being worked out, `4` unset.
 

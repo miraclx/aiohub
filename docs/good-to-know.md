@@ -41,7 +41,7 @@ can’t wait. [When a limit applies](playing.md#when-a-limit-applies)
   Trakt sign-in.
 - [Why is a row of mine different today?](your-home.md#daily-rows-and-why-each-is-there) Daily rows are picked each day, and again
   after you finish something.
-- [How do I keep a daily row I like?](your-home.md#keep-swap-or-less-like-this) Tap it on your **Home** tab and press **Keep**.
+- [How do I keep a daily row I like?](your-home.md#keep-swap-or-less-like-this) Tap it on your **Home** tab and press its **Keep “…”**.
 - [What do ⚡, ⏳ and ☁️ mean on a stream?](playing.md#streams-their-labels-and-skip-buttons) ⚡ plays at once, ⏳ once it has
   downloaded, ☁️ at once from your library.
 - [Someone watched with me on my profile. Can it count for them?](watching-together.md#watched-with-afterwards) Yes: name them
@@ -80,7 +80,7 @@ Your hub is still setting up your login. Try again in a few minutes, and tell yo
 
 <a id="too-many-tries"></a>
 ### Too many tries. Wait ten minutes.
-Too many wrong passwords in a row. Wait ten minutes, then use the app password from **Connect**.
+Too many wrong passwords. Wait up to ten minutes, then use the app password from **Connect**.
 [Signing in your apps](first-day.md#signing-in-your-apps)
 
 <a id="cant-sign-in-now"></a>

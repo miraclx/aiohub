@@ -9,7 +9,7 @@ A watch session marks what you play as watched for everyone in it, each on their
 
 <img alt="The Watch together card on a phone: Pick people, then Start" src="images/together.png" width="300" align="right">
 
-The **Watch together** card is at the top of **You**. Press **Pick people**, choose who you’re watching with, and press **Start**.
+The **Watch together** card is on **You**. Press **Pick people**, choose who you’re watching with, and press **Start**.
 
 Everyone in a circle with you is always there to pick. Anyone else in the hub is there once they turn on **Let anyone in the hub
 find me**, under **You**. Priya and Jonah share Den, Priya’s circle, so Jonah can pick Priya straight away. Under each name are the

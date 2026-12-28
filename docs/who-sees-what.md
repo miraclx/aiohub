@@ -21,7 +21,7 @@ seven days, and the manager can read that log.
 
 Other people in your hub see your display name and picture only if they share a circle with you, or once you turn on **You → Let
 anyone in the hub find me**. Nothing else of yours reaches them unless you watch together or share a list. In a watch session, the others are told what you play, and each play you share shows on their Activity. A list you
-share shows them its name and its titles.
+share shows them its name, its titles and your name.
 
 [Privacy](../PRIVACY.md) has the detail: everything a hub keeps, why, and for how long.
 

@@ -74,7 +74,7 @@ apps, in notifications and here.
 - [Less](your-home.md#keep-swap-or-less-like-this): moves a kind of daily row one step down your order.
 - [Levels](shape-home.md#levels-following-and-changed): the hub, a group and a person. Each follows the one above until it’s
   changed.
-- [Login](first-day.md#signing-in-your-apps): your username in your apps, your name in lower case.
+- [Login](first-day.md#signing-in-your-apps): your username in your apps, made from your name.
 
 ## M
 

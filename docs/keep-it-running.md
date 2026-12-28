@@ -33,7 +33,7 @@ Under **Hub → Status → Servers**, each has a list:
 - The top one is in use.
 - The first working one below it is the backup. The hub keeps everyone set up there, and the row says how far it has got:
   “Backup · Getting ready: 3 of 5”, then “Backup · Ready”.
-- The rest stand by, with nothing set up on them until one becomes the backup.
+- The rest stand by.
 
 The hub checks every listed server once an hour. One that fails twice in a row says “Not answering” and sinks below the first one
 under it that passes. A server moves back up only when you drag it.
@@ -87,7 +87,8 @@ Under **Hub → Status → Notifications**, press **Turn on notifications** on e
 the hub to your Home Screen first and open it from there.
 
 A notification is titled **Switched Servers** when the hub acted by itself, and **Needs a Look** when it needs you. Each kind has
-its own switch on each device. The same line is sent at most once in six hours, and none says what anyone watches.
+its own switch on each device. A server’s line is sent at most once in six hours, any other once while it lasts, and none says what
+anyone watches.
 
 **Also send them to ntfy, Discord, Slack or another address** adds one more place, confirmed with a six-digit code. **Recent**,
 below, keeps what the hub sent you in the last 30 days, and says when one reached none of your devices.
@@ -151,7 +152,7 @@ Cloudflare then builds and deploys by itself. Next time, only the last two lines
 
 ### Check it worked
 
-Open **Hub → Status → Background work**. Within ten minutes of the deploy, every job shows a recent run.
+Open **Hub → Status → Background work**. Within ten minutes of the deploy, the jobs that run every few minutes show a recent run.
 
 ## Advanced
 

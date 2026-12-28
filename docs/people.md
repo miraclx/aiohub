@@ -12,7 +12,7 @@ them their own invite link. By the evening each of them has a Home of their own,
 
 To add someone, press “+ Add someone to Friends” at the end of the group, and type their name. Under **Start from**, choose the
 group’s Home and playback, or a copy of someone’s setup: their Home, playback and permissions, never their accounts, devices or
-history. **Add and get link** opens their Invite card, with their link and a code to scan. Send either one: they choose a password
+history. **Add and get link** opens their **Settings**, where their Invite card has their link and a code to scan. Send either one: they choose a password
 only they know, and [Your first day](first-day.md) takes them from there.
 
 - For a child, or a page you set up for someone: press **Open link** and choose the password yourself.
@@ -103,7 +103,7 @@ you get a notification, and **Needs a look** offers two buttons beside their nam
 - **Remove**: their Home, connections, sign-in and devices are deleted, with their history and **Activity**. Their own Trakt and
   MDBList stay as they are.
 
-Nothing happens by itself either way. You can also remove anyone, with **Remove** at the foot of their **Settings**.
+Nothing happens by itself either way. You can also remove anyone from the foot of their **Settings**, such as **Remove Theo**.
 
 A circle TV on someone you remove goes back to asking who’s watching.
 

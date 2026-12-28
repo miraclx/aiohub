@@ -16,7 +16,7 @@ Press it, and that part follows the level above again. A change reaches every Ho
 one that has.
 
 To drop every change at one level at once, use the link at the top of its Home: **Back to the starting Home** on the hub’s, or
-“Reset to the hub’s Home” on a group’s or a person’s. It asks first.
+“Reset to …”, naming the Home above it, on a group’s or a person’s. It asks first.
 
 **Playback** and **Sources** follow the same way, setting by setting: [Where it plays from](sources.md).
 
@@ -36,10 +36,10 @@ To drop every change at one level at once, use the link at the top of its Home: 
 - **Ready-made rows**: in season, film series, countries and languages, studios and channels, acclaimed and new, and rows for
   children.
 
-Some ready-made rows come from a single list. **Background work** names any whose list has gone or is nearly empty: switch that row
+Some ready-made rows come from a single list. With an MDBList key, **Background work** names any whose list has gone or is nearly empty: switch that row
 off, or add another.
 
-A row added at a level has **Remove** in its sheet. A row from the level above has only its switch.
+A row added at a level has **Remove** in its sheet. A row from the level above can’t be removed there, only switched off.
 
 Continue Watching, Next Up and Upcoming come first in every app, and are each person’s own. On someone’s Home here, open them to see
 what they hold.

@@ -1,7 +1,7 @@
 # Your Home
 
-Monday lunchtime, Nora finishes Arrival, and within seconds a new row on Nora’s Home says “Because you watched Arrival”. Nora
-likes it, opens it on their page and presses **Keep**, so it stays.
+Monday lunchtime, Nora finishes Arrival, and soon a new row on Nora’s Home says “Because you watched Arrival”. Nora likes it,
+opens it on their page and presses **Keep “Because you watched Arrival”**, so it stays.
 
 Your Home is the rows your apps open on, made for you alone. A few of them are new each day, and each one says why it’s there.
 
@@ -34,8 +34,8 @@ A daily row is picked for you each morning, from what you watch and what’s goi
 watched part of Percy Jackson and the Olympians today”. It has to be about you or about now: a film you finished lately, a series
 you started, your watchlist, a release days away, Christmas week. On a day with nothing good enough, the row stays off Home.
 
-Finish a film or an episode and your daily rows are picked again within seconds, up to three times a day, with the rows from what
-you just finished first.
+Finish a film or an episode and your daily rows are picked again, up to three times in any 24 hours, and the rows from what you
+just finished can take the top place.
 
 These are the kinds of row it can be, in the order a hub starts with:
 
@@ -47,7 +47,7 @@ These are the kinds of row it can be, in the order a hub starts with:
 - **More with an actor** and **More from a director**, from what you watched lately.
 - **New to stream** where you watch, and the **Top 10** on a streaming service there.
 - **Your genres**, the one you watch most, and **Something different**, one you haven’t been watching.
-- **Someone in the news**: off unless your manager turns it on.
+- **Someone in the news**: off until you or your manager turns it on.
 
 ## Keep, swap, or less like this
 
@@ -55,12 +55,12 @@ These are the kinds of row it can be, in the order a hub starts with:
 
 Tap a daily row on your **Home** tab and it opens. It says what the row holds today and why, then offers:
 
-- **Keep**: the row stays as it is until you let it change.
+- **Keep “Because you watched Arrival”**: the row stays as it is until you let it change.
 - **Today’s other options**, best first. Tap one and it takes the row at once.
-- **Less like this**: “Not from Arrival again” stops anything more coming from that title or person. **Less** moves its kind one
-  step down **Kinds of pick**.
+- **Less like this**: “Not from Arrival again” stops anything more coming from that title or person. **Less “Because you
+  watched”** moves its kind one step down **Kinds of pick**.
 
-Your apps get the change the next time they open Home.
+Your apps have the change in a few minutes.
 
 <br clear="right">
 

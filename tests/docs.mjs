@@ -38,8 +38,8 @@ export const REWRITTEN = ['docs/README.md', 'docs/what-it-is.md', 'docs/why.md',
   'docs/features.md', 'docs/good-to-know.md', 'docs/words.md'];
 // Bold means a UI label, nothing else: every bold span on a rewritten page is a string the site or the Worker shows (src/, worker/),
 // and a path of labels (**Connect → Your circles**) is checked label by label. These are the labels made from a template, whose
-// words change with the person, the title or the day, and one message that names the app (worker/members.ts, silent).
-const TEMPLATED = [/^Your \d{4}$/, /^Because you watched .+$/, /^Add \d+% today$/, /^Approve as [A-Z][a-z]+$/,
+// words change with the person, the row, the kind, the title or the day, and one message that names the app (worker/members.ts, silent).
+const TEMPLATED = [/^Your \d{4}$/, /^Because you watched .+$/, /^(?:Keep|Less|Don’t pick) “.+”$/, /^Remove [A-Z][a-z]+$/, /^Add \d+% today$/, /^Approve as [A-Z][a-z]+$/,
   /^Looks like you’re watching on [A-Z][\w ]*, but it isn’t sending your progress\. Check it’s up to date\.$/];
 // Words retired from what people read, allowed only inside bold or quotation marks, where they quote a label as it is ("Kinds of
 // pick" stays, while the prose says recommendations). Picks the noun is retired, after a word that makes it one ("your picks", "the

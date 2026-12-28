@@ -36,7 +36,7 @@ and if a title starts in the wrong language, look for a language setting in the 
   Audio**. Any other Preferred audio in Odin wins over yours.
 - Subtitles: Odin starts each title with the subtitles that go with its audio.
 - Saving: the heart adds a film or show to your watchlist, and to your Trakt or MDBList watchlist with that sync on.
-- Streams: Odin plays the top stream by itself. Right-click to choose another.
+- Streams: Odin plays the top stream by itself.
 - When you stop: leave the player. A player left open and paused keeps checking in, and uses up a daily limit if you have one.
 
 ## Strand
@@ -64,7 +64,7 @@ ask who’s watching. That makes them the apps for a TV that several people shar
 
 ## A browser
 
-**Connect → Where to watch** has **Watch in a browser**, unless your hub has turned it off. Pressing it opens the player and copies
+**Connect → Where to watch** has **Watch in a browser**, if your site offers it. Pressing it opens the player and copies
 your server address. The first time, paste that address, then sign in with your username and app password.
 
 ## At a glance

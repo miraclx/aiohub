@@ -13,7 +13,7 @@ you watch in your apps.
 Open **Accounts** on your page. Connecting only reads: your watchlist, your lists and what you watched there fill your rows.
 Nothing is written until you turn on **Sync**.
 
-- **Trakt**: press **Connect** and sign in to Trakt. If there’s no Trakt card, your hub doesn’t offer Trakt.
+- **Trakt**: press **Connect** and sign in to Trakt. If its card says “Not on this site”, your hub doesn’t offer Trakt.
 - **MDBList**: paste your own API key, from [mdblist.com, Preferences, API Access](https://mdblist.com/preferences/). One key per
   person.
 
@@ -21,7 +21,7 @@ Your accounts are yours alone. Your manager can see whether they’re connected,
 switch anything for you.
 
 **Manage → Disconnect** on a card takes its rows off your apps and stops its sync. Nothing on Trakt or MDBList itself changes, and
-connecting again brings the rows back.
+connecting Trakt again brings its rows back.
 
 <br clear="right">
 
@@ -36,14 +36,14 @@ What you watched here before sync was on is sent only if you say so: the card sa
 With Trakt sync on:
 
 - What you watch reaches Trakt as it plays.
-- What you watch in other Trakt apps reaches your apps within about 20 minutes while you’re using them, and within about an hour
-  otherwise.
+- What you watch in other Trakt apps reaches your apps every so often while you’re using them, as your **Accounts** tab says, and
+  within about an hour otherwise.
 - If Trakt is down when you finish something, the finish goes later, dated when it really ended.
 - A play you delete on Trakt stays deleted, and an un-watch on Trakt’s site is never followed.
 
 With MDBList sync on, what you do in your apps reaches MDBList, starting with what you watched and saved before.
 
-The first time, your hub makes your apps and that account match. It only adds.
+Each time you turn a sync on, your hub makes your apps and that account match. It only adds.
 
 **Sync my watchlist too**, on the Trakt card, makes titles you add or take off your Trakt watchlist change in your apps as well.
 What you save in your apps already reaches Trakt.

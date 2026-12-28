@@ -19,8 +19,8 @@ streams to pick another. Each stream’s label says what it is. With the hub’s
 🎧 DD+ 5.1 · 🇬🇧
 ```
 
-- The first mark says how soon it plays: ⚡ at once, ⏳ only once it has downloaded, which can take minutes, and ☁️ at once, from
-  your hub’s own library.
+- The first mark says how soon it plays: ⚡ at once, ⏳ only once it has downloaded, which can take minutes, and ☁️ at once, as it’s
+  already in your debrid account.
 - Then the picture: 🔥 4K, ✨ 1440p, 🚀 1080p, 💿 720p, and 💩 for anything lower.
 - 📦 is the file’s size, ⏱️ its length, and 🎧 its sound, with a flag for each language. On a slow connection, pick a smaller 📦.
 
@@ -38,7 +38,7 @@ If your page has a **Playback** tab, how streams are found is yours to set. Anyt
 
 ## The right file first
 
-Streams that look like another title go below the rest, so auto-play never starts the wrong one. None is taken out. These sink:
+Streams that look like another title go below the rest, or are left out, so auto-play never starts the wrong one:
 
 - a sample, or two episodes in one file
 - a file from another year, or with a length far from the title’s

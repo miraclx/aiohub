@@ -13,7 +13,7 @@ This page says where AIOHub is going, and not all of it is built yet.
 - **Built:** Home opens at once from saved copies, which also stand in while AIOMetadata is down.
 - **Built:** one meaning of watched, and daily rows from one pool, scored by one rule, each saying why.
 - **Built:** streams switch server per request, and Home moves everyone to the next server by itself, history included.
-- **Built:** the source graph’s four steps so far, with Trending, Top Rated and Popular made by the hub, each with a stand-in.
+- **Built:** the source graph’s four steps so far, with Trending, Top Rated, Popular and Learning Corner made by the hub, each with a stand-in.
 - **Not yet:** a stand-in for every list, and moving a person, or a live hub, to another hub.
 
 The detail, step by step: [The source graph, What there is today](dev/graph.md#what-there-is-today).
