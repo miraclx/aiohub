@@ -114,15 +114,15 @@ If an app can’t reach the `workers.dev` address at all, a domain of your own f
 
 Nothing: it runs on Cloudflare’s Free plan. You still pay for your debrid account, as before.
 
-One hub of 18 people, from 8 to 27 December, each day:
+One hub of 18 people, each day in late December:
 
 | | Used | The Free plan allows |
 |---|---|---|
 | Requests | 14,000 to 43,000 | 100,000 |
 | Database rows written | 16,000 to 54,000 | 100,000 |
-| Database rows read | usually 2 to 3 million, and 5.5 million on the busiest day | 5,000,000 |
+| Database rows read | about 1.2 million | 5,000,000 |
 
-So a hub that size fits the Free plan on most days, and as a hub grows, the database reads run out first.
+So a hub that size fits the Free plan with room to spare.
 
 The hub warns you before either runs out. Past 60% of the day’s requests, a bar on **People** says so and you get a notification.
 Past 70% of the day’s reads, **Needs a look** says so. **Hub → Status → Today** shows how much is used so far. If either

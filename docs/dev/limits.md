@@ -33,7 +33,8 @@ read every sitting of the hub for an app that never sent one, on each Status pag
 how many people keep copies, counted inside every kept copy's writes (about 90,000); and whether someone is watching together, which
 read every session they were ever in on each play report (about 60,000). Each now reads by its own key or is counted once a few minutes
 by each running copy: about 550,000 rows a day less, leaving about 1.85 million at 27 December's use, about 100,000 a person
-(estimated). On a local copy of the hub as it was, rows read before / after:
+(estimated). Measured on 28 December, the first whole day after: 1,152,496 rows read by 22:05 UTC, about 1.25 million for the day,
+about 70,000 a person. On a local copy of the hub as it was, rows read before / after:
 
 | | 27 Dec's history | Four times as much |
 | --- | --- | --- |
@@ -44,7 +45,7 @@ by each running copy: about 550,000 rows a day less, leaving about 1.85 million 
 | A kept copy written (its small delete and trim) | 41 / 4 | the same |
 
 The largest left is what someone has seen, worked out again for every For you and Recommended row an app asks for: about 250 rows a
-row, about 470,000 a day. At about 100,000 rows a person a day, the Free plan's rows read run out at about 50 people on a typical day.
+row, about 470,000 a day. At about 70,000 rows a person a day (28 December), the Free plan's rows read run out at about 70 people on a typical day.
 
 Kept copies of Homes (since 4 December) are in these. Each person keeps 8 MB at the most, less when many people use the hub: all
 copies together never pass 300 MB (`KEPT_MB`) of the database's 500, the ones used longest ago going first. The Genres folders the
