@@ -43,8 +43,9 @@ const TEMPLATED = [/^Your \d{4}$/, /^Because you watched .+$/, /^(?:Keep|Less|Do
   /^Looks like you’re watching on [A-Z][\w ]*, but it isn’t sending your progress\. Check it’s up to date\.$/];
 // Words retired from what people read, allowed only inside bold or quotation marks, where they quote a label as it is ("Kinds of
 // pick" stays, while the prose says recommendations). Picks the noun is retired, after a word that makes it one ("your picks", "the
-// day's best picks"); picks the verb stays ("Theo picks Theo"). Players means apps here: the player, one, is the video screen.
-const RETIRED = [/\b(?:the|a|your|their|his|her|our|my|its|these|those|new|best|daily|top|more|of|day’s|today’s|week’s)\s+picks\b/gi, /\bversions?\b/gi, /\bplayers\b/gi, /\bstreaming servers?\b/gi, /\bprofile circles?\b/gi, /\bNetflix\b/gi, /\bevery source\b/gi];
+// day's best picks"); picks the verb stays ("Theo picks Theo"). Players means apps here: the player, one, is the video screen, so a player
+// named as an app (a player app, a Jellyfin player, each or every or a signed-in player) is retired too; In the player is a label.
+const RETIRED = [/\b(?:the|a|your|their|his|her|our|my|its|these|those|new|best|daily|top|more|of|day’s|today’s|week’s)\s+picks\b/gi, /\bversions?\b/gi, /\bplayers\b/gi, /\bplayer apps?\b/gi, /\b(?:Jellyfin|each|every|signed-in) player\b/gi, /\bstreaming servers?\b/gi, /\bprofile circles?\b/gi, /\bNetflix\b/gi, /\bevery source\b/gi];
 // Where the UI's strings are, and the files read for them.
 const UI = ['src', 'worker'], UI_TEXT = /\.(ts|tsx|json)$/;
 
@@ -106,6 +107,17 @@ const blank = (text, rule) => text.replace(rule, span => span.replace(/[^\n]/g, 
 const lineAt = (text, at) => text.slice(0, at).split('\n').length;
 // The rules for a rewritten page: each bold label is the UI's, each heading under What a message means is a message the UI has, retired
 // words only inside bold or quotes, and every picture has its alt text.
+// The retired words, outside bold, quotation marks, links' addresses and tags: on the rewritten pages, and on the README and Privacy,
+// which are read as much and keep the same words.
+const WORDED = ['README.md', 'PRIVACY.md'];
+function retiredProblems(page, text) {
+  const problems = [];
+  let open = blank(prose(text).replace(/<!--[\s\S]*?-->/g, span => span.replace(/[^\n]/g, ' ')), /\*\*[^*]+?\*\*/g);
+  open = blank(open, /“[^”]*”/g); open = blank(open, /"[^"\n]*"/g);
+  open = blank(open, /\]\([^)]*\)/g); open = blank(open, /<[^>]+>/g);
+  for (const rule of RETIRED) for (const match of open.matchAll(rule)) problems.push(`${page}:${lineAt(text, match.index)} says “${match[0]}”, a retired word, outside bold or quotes`);
+  return problems;
+}
 function rewrittenProblems(page, text, ui) {
   const problems = [], plain = prose(text).replace(/<!--[\s\S]*?-->/g, span => span.replace(/[^\n]/g, ' '));
   const shown = label => ui.includes(label) || ui.includes(label.replace(/^\+ /, '')) || TEMPLATED.some(rule => rule.test(label));
@@ -120,10 +132,7 @@ function rewrittenProblems(page, text, ui) {
     const message = heading.words.replace(/^[“"]|[”"]$/g, '').replace(/<[^>]+>/g, '').trim();
     if (!shown(message)) problems.push(`${page}: the message “${message}” is shown nowhere (src/, worker/)`);
   }
-  let open = blank(plain, /\*\*[^*]+?\*\*/g);
-  open = blank(open, /“[^”]*”/g); open = blank(open, /"[^"\n]*"/g);
-  open = blank(open, /\]\([^)]*\)/g); open = blank(open, /<[^>]+>/g);
-  for (const rule of RETIRED) for (const match of open.matchAll(rule)) problems.push(`${page}:${lineAt(text, match.index)} says “${match[0]}”, a retired word, outside bold or quotes`);
+  problems.push(...retiredProblems(page, text));
   for (const match of plain.matchAll(/!\[([^\]]*)\]\(([^)\s]+)/g)) if (!match[1].trim()) problems.push(`${page}:${lineAt(text, match.index)} has a picture with no alt text (${match[2]})`);
   for (const match of plain.matchAll(/<img\b[^>]*>/g)) if (!/\balt="[^"]*\S[^"]*"/.test(match[0])) problems.push(`${page}:${lineAt(text, match.index)} has a picture with no alt text (${match[0].match(/\bsrc="([^"]+)"/)?.[1] ?? 'no src'})`);
   return problems;
@@ -196,6 +205,7 @@ export function check(root, {rewritten = REWRITTEN} = {}) {
   }
   const ours = rewritten.filter(has);
   if (ours.length) {const ui = uiText(root); for (const page of ours) problems.push(...rewrittenProblems(page, read(page), ui));}
+  for (const page of WORDED.filter(has)) problems.push(...retiredProblems(page, read(page)));
   return problems;
 }
 

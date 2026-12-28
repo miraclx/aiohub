@@ -173,7 +173,7 @@ AIOHub stands on other people’s work:
   [its add-on](https://subsource.strem.top) when your hub has a SubSource key. The add-on asks for support on that page.
 - [Stremio](https://www.stremio.com), whose addon format every stream source here speaks.
 - TMDB, MDBList and Trakt for the data (TMDB also for the still on the Stop Motion folder), and Jellyfin for the protocol every
-  player app here speaks.
+  app here speaks.
 
 Artwork: public/art, credited folder by folder.
 
