@@ -14,9 +14,10 @@
    and their plays past half a year, the subtitle counts past KEEP_SUBTITLES, the titles' kin past KEEP_KIN and the versions exchanged
    past PAIR_KEEP (front.ts), the clips past CLIP_HOLD, circle sign-ins and Quick Connect codes that ended, and the request counts past
    REQUESTS_KEEP days (requests.ts). Each is read with its own age or end, so one left until the day's run is never used; and each lives
-   minutes or a few a day is written, so a day of them is a few rows: none needs the five-minute run. */
+   minutes or a few a day is written, so a day of them is a few rows: none needs the five-minute run.
+   Once, at the first of these hourly looks to find it not done (TRACKS_GONE in `runs`): the Track counts deleted (forgetTracks, below). */
 import type {Env} from './util';
-import {FIVE_MINUTES, firstIn, now} from './util';
+import {FIVE_MINUTES, firstIn, logged, now} from './util';
 import {pruned} from './source';
 import {CLIP_HOLD, KEEP_KIN, KEEP_SUBTITLES, KIN_KIND, PAIR_KEEP, PAIR_KIND, STREAM_KEEP, STREAM_KIND, VERSIONS_KEEP} from './front';
 import {REQUESTS_KEEP, today} from './requests';
@@ -34,7 +35,9 @@ const SHOWN_KEEP = 30 * DAY, CREDITS_KEEP = 180 * DAY, ROW_DAYS_KEEP = 400 * DAY
    to the next hour. */
 export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
   if (!firstIn(time, 3_600_000, every)) return;
-  const at = now(), last = await env.DB.prepare('SELECT job, at FROM runs WHERE job = ?').bind(FORGET).first<{at: number}>();
+  // (One read for both: when this last ran, and whether the Track counts are gone.)
+  const at = now(), runs = (await env.DB.prepare('SELECT job, at FROM runs WHERE job IN (?, ?)').bind(FORGET, TRACKS_GONE).all<{job: string; at: number}>()).results, last = runs.find(row => row.job === FORGET);
+  if (!runs.some(row => row.job === TRACKS_GONE)) await logged('tracks', forgetTracks(env, at));
   if (last && at - last.at < DAY - EARLY) return;
   await env.DB.batch([...TABLES.map(([table, column]) => env.DB.prepare(`DELETE FROM ${table} WHERE hub IN (SELECT id FROM hubs) AND ${column} < ?`).bind(at - KEEP)),
     pruned(env), env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(STREAM_KIND, `${STREAM_KIND}~`, at - STREAM_KEEP),
@@ -53,4 +56,16 @@ export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
     ...['shown_lists', 'shown'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub IN (SELECT id FROM hubs) AND day < ?`).bind(dayAgo(at, SHOWN_KEEP))), env.DB.prepare('DELETE FROM opens WHERE hub IN (SELECT id FROM hubs) AND at < ?').bind(at - SHOWN_KEEP),
     env.DB.prepare('DELETE FROM credits WHERE hub IN (SELECT id FROM hubs) AND day < ?').bind(dayAgo(at, CREDITS_KEEP)), env.DB.prepare('DELETE FROM row_days WHERE hub IN (SELECT id FROM hubs) AND day < ?').bind(dayAgo(at, ROW_DAYS_KEEP)),
     env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(FORGET, at)]);
+}
+/* The Track counts deleted, once (owner, 28 Dec: learned:L-PL-10). From 9 to 17 Dec 2026 the hub counted, by hub, day and app, whether
+   play reports named their audio and subtitle tracks (rows_cache person 'report-tracks', kind 'tracks:' and the day); the count and its
+   route went on 18 Dec, and nothing reads the rows. By their kind first, so the kind index finds them (tests/plans.mjs). In one batch
+   with its marker (TRACKS_GONE), so it never runs again; run again, it would find none. Migrations only add, so this is done here and
+   not in one. */
+export const TRACKS_GONE = 'once:report-tracks';
+export async function forgetTracks(env: Env, at = now()) {
+  const [gone] = await env.DB.batch([env.DB.prepare("DELETE FROM rows_cache WHERE kind >= 'tracks:' AND kind < 'tracks;' AND person = 'report-tracks'"),
+    env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(TRACKS_GONE, at)]);
+  console.log(JSON.stringify({tracks: {deleted: gone.meta.changes}}));
+  return gone.meta.changes;
 }

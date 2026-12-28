@@ -37,7 +37,7 @@ With Trakt sync on:
 
 - What you watch reaches Trakt as it plays.
 - What you watch in other Trakt apps reaches your apps by itself: about every 20 minutes while you’re using them, and about hourly
-  otherwise. On a hub where many people sync, it comes less often.
+  otherwise. When many people sync, it comes less often.
 - If Trakt is down when you finish something, the finish goes later, dated when it really ended.
 - A play you delete on Trakt stays deleted, and an un-watch on Trakt’s site is never followed.
 

@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-28
 
+- **Track counts deleted.** The counts of which audio and subtitle tracks apps reported, kept from 9 to 17 Dec and read by nothing
+  since, are deleted once, within an hour of updating. Privacy says so.
 - **Help opens the new docs.** **What to expect**, **Set up your app**, **Help** and **run your own** open the docs on
   aiohub.pages.dev, each by an address that stays the same when a page is renamed, so a hub of any age lands on the page that holds
   it now.

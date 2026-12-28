@@ -5460,6 +5460,25 @@ test('a ready-made row’s learnt titles stay when its list answers empty, and a
     assert.deepEqual([kept.rows['m:11'], kept.rows['m:7'] !== undefined, kept.next], ['sg.star-wars', true, at / 1000 + 6 * 3600]);
   } finally {globalThis.fetch = was.fetch; Date.now = was.now;}
 });
+/* The Track counts (learned:L-PL-10), deleted once (owner, 28 Dec: worker/forget.ts, forgetTracks). */
+test('the Track counts are deleted once, with nothing else of rows_cache, and run again it finds none', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id;
+  const step = async () => {const got = await fetch(`${BASE}/api/__test/step?name=tracks`, {method: 'POST'}); assert.equal(got.status, 200); return (await got.json()).worked;};
+  const put = (person, kind) => sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', '${person}', '${kind}', 1, '{}') ON CONFLICT (hub, person, kind) DO UPDATE SET items = excluded.items`);
+  const count = (person, kind) => sql(`SELECT count(*) AS n FROM rows_cache WHERE hub = '${hubId}' AND person = '${person}' AND kind = '${kind}'`)[0].n;
+  try {
+    put('report-tracks', 'tracks:2026-12-09'); put('report-tracks', 'tracks:2026-12-17'); put('ada', 'tracks:2026-12-09'); put('report-tracks', 'other');
+    sql("DELETE FROM runs WHERE job = 'once:report-tracks'");
+    assert.equal(await step(), true);
+    assert.deepEqual([count('report-tracks', 'tracks:2026-12-09'), count('report-tracks', 'tracks:2026-12-17')], [0, 0]);
+    // Only the counts: another person's row of that kind, and another kind under that name, stay.
+    assert.deepEqual([count('ada', 'tracks:2026-12-09'), count('report-tracks', 'other')], [1, 1]);
+    assert.equal(sql("SELECT count(*) AS n FROM runs WHERE job = 'once:report-tracks'")[0].n, 1);
+    assert.equal(await step(), false);
+  } finally {
+    sql(`DELETE FROM rows_cache WHERE hub = '${hubId}' AND ((person = 'ada' AND kind = 'tracks:2026-12-09') OR (person = 'report-tracks' AND kind = 'other'))`);
+  }
+});
 test('what Activity noted goes after half a year, and what the apps’ requests leave behind past its end, the log of each day’s picks after 60 days, the record of notifications sent and what was known of the versions offered after 30, where versions come from after a quarter of an hour, once a day from the cron, on a hub nobody plays on too', {skip: !process.features.typescript}, async () => {
   const {env, run, counts} = await memoryDb(), {forget} = await bundled("export {forget} from './worker/forget';"), was = Date.now, at = Date.parse('2026-12-04T03:00:00Z');
   try {

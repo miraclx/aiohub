@@ -1961,8 +1961,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   180 progress reports with another subtitle, a change made in the app) and one start on 14 Dec.
 - So: what track someone hears or reads can be known from Odin alone, and only while it plays; for Strand and Nuvio the hub knows
   only what it gave. Nothing is built on it.
-- Code: none now (the count, its route /api/__report-tracks and its test are gone; its nine rows of counts, rows_cache person
-  'report-tracks', stay until the owner says to delete them).
+- Code: none now (the count, its route /api/__report-tracks and its test are gone). Its rows of counts, rows_cache person
+  'report-tracks', are deleted once on every copy (owner, 28 Dec: worker/forget.ts, forgetTracks, marker once:report-tracks).
 
 ### L-PL-11 Only Odin sends a version's RequiredHttpHeaders
 - Tags: players, odin, strand, nuvio, plezy, web, aiom, playback
