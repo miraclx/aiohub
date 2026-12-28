@@ -87,8 +87,8 @@ Under **Hub → Status → Notifications**, press **Turn on notifications** on e
 the hub to your Home Screen first and open it from there.
 
 A notification is titled **Switched Servers** when the hub acted by itself, and **Needs a Look** when it needs you. Each kind has
-its own switch on each device. A server’s line is sent at most once in six hours, any other once while it lasts, and none says what
-anyone watches.
+its own switch on each device. No line is sent again and again, and none says what anyone
+watches.
 
 **Also send them to ntfy, Discord, Slack or another address** adds one more place, confirmed with a six-digit code. **Recent**,
 below, keeps what the hub sent you in the last 30 days, and says when one reached none of your devices.

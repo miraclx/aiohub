@@ -34,8 +34,8 @@
 
 - **Daily rows, for each person, every day.** “Before Dune: Part Three”. “Miyazaki, director of Spirited Away”. “Top 10 shows
   on Disney+ in the UK”. “Because you watched Percy Jackson”. Each row says why it’s there, and nobody writes them in by hand.
-- **Picked again when you finish.** Finish a film or an episode, and your daily rows are picked again, up to three times in any
-  24 hours, and what you just watched can take the top place.
+- **Picked again when you finish.** Finish a film or an episode, and your daily rows are picked again, with what you just
+  watched in mind.
 - **Search that understands you.** It copes with typos and years, finds people, studios and streaming services, and even
   understands “like Arrival”.
 - **A folder for every streaming service and genre,** ready-made rows, and any Trakt, MDBList or Letterboxd list, added by its link.

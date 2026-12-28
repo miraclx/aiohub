@@ -33,7 +33,7 @@ and within about three minutes the hub has moved everyone to the backup. Nobody 
 
 If a Stream server fails, the next one is asked on the same request.
 
-[Press play](playing.md) · [Servers and the backup](keep-it-running.md#servers-and-the-backup)
+[Servers and the backup](keep-it-running.md#servers-and-the-backup)
 
 ## What you need and what it costs
 

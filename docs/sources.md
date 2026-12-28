@@ -1,7 +1,7 @@
 # Where it plays from
 
-Friday, Sam adds an anime source by its link under **Hub → Sources**. A week later its card says “6 only it had”: six plays that
-no other source found, so it stays.
+Friday, Sam adds an anime source by its link under **Hub → Sources**. A week later, the line under it says “6 of them nothing
+else had”, so it stays.
 
 ## Debrid accounts
 

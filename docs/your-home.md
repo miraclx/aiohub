@@ -34,8 +34,7 @@ A daily row is picked for you each morning, from what you watch and what’s goi
 watched part of Percy Jackson and the Olympians today”. It has to be about you or about now: a film you finished lately, a series
 you started, your watchlist, a release days away, Christmas week. On a day with nothing good enough, the row stays off Home.
 
-Finish a film or an episode and your daily rows are picked again, up to three times in any 24 hours, and the rows from what you
-just finished can take the top place.
+Finish a film or an episode and your daily rows are picked again, and a row from what you just finished can take the top place.
 
 These are the kinds of row it can be, in the order a hub starts with:
 

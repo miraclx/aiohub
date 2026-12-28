@@ -15,12 +15,17 @@ Running a hub, or thinking of it? Start with [What AIOHub is](what-it-is.md), th
 
 ## Most asked
 
-- [Sign in a TV](first-day.md#a-tv-of-your-own-with-a-code)
-- [Share one TV](shared-screen.md)
-- [Set a limit for a child](limits.md)
-- [Add someone](people.md#adding-people)
-- [A server failed](keep-it-running.md#somethings-wrong)
-- [Update](keep-it-running.md#updating)
+In a hub:
+
+- [How do I sign in a TV?](first-day.md#a-tv-of-your-own-with-a-code) In some apps, with a code you approve from your phone.
+- [How do we share one TV?](shared-screen.md) Make a circle, and the TV asks who’s watching.
+- [Can my manager see what I watch?](who-sees-what.md) Yes, but never your page’s password.
+
+Running one:
+
+- [How do I add someone?](people.md#adding-people) A name, then a link they open.
+- [How do I set a limit for a child?](limits.md) Kids or Teens, and hours a day.
+- [How do I update?](keep-it-running.md#updating) A few commands, and nobody is signed out.
 
 ## Start
 

@@ -28,7 +28,7 @@ Every feature in one line, grouped as the pages are, each linked to where it’s
 ## Your Home
 
 - [Daily rows, for each person](your-home.md#daily-rows-and-why-each-is-there): picked every day from what you watch and what’s on in film, each saying why.
-- [Fresh after a finish](your-home.md#daily-rows-and-why-each-is-there): finish something, and your daily rows are picked again, up to three times in any 24 hours.
+- [Fresh after a finish](your-home.md#daily-rows-and-why-each-is-there): finish something, and your daily rows are picked again.
 - [Keep, swap, or less like this](your-home.md#keep-swap-or-less-like-this): keep a row, swap in another of the day’s options, or see less like it.
 - [Kinds of pick](your-home.md#kinds-of-pick): you put what your daily rows may hold in your own order.
 - [Your year](your-home.md#your-year): from 26 Dec, your year, its ten titles in your first daily row until 10 Jan.
@@ -50,7 +50,7 @@ Every feature in one line, grouped as the pages are, each linked to where it’s
 - [One meaning of watched](playing.md#what-counts-as-watched-and-your-history): 80% of the way through or a tick, the same in every row, app and account.
 - [A peek isn’t a watch](playing.md#what-counts-as-watched-and-your-history): close a title within a couple of minutes, and nothing is marked.
 - [Downloads count as interest](playing.md#downloads): they shape your rows, and are never marked watched.
-- [Limits, said plainly](playing.md#when-a-limit-applies): a title over your limit is left out, and today’s limit reached says so in your app.
+- [Limits, said plainly](playing.md#when-a-limit-applies): titles over your limit are left out, and your app says when today’s limit is reached.
 
 ## Watch together
 

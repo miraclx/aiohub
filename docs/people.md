@@ -3,7 +3,7 @@
 Saturday afternoon, Sam makes two groups, Family for Nora, Theo and Jonah, and Friends for Priya across town, then texts each of
 them their own invite link. By the evening each of them has a Home of their own, and Theo, who is ten, may only arrange theirs.
 
-![People: Family and Friends, each person with how lately they watched, and the hub’s circles, Living room and Den, below](images/people.png)
+<img src="images/people-family.png" width="320" alt="Family on People, on a phone: Jonah and Nora watching now, Theo watched today, each with their hours this week, and + Add someone to Family">
 
 ## Adding people
 
@@ -22,7 +22,8 @@ only they know, and [Your first day](first-day.md) takes them from there.
 - Renaming them: change their **Name**, and their app login follows.
 
 Press a name on **People** to open their page, with **Settings** at the end, which only you have. Their **Connect** holds their app
-login, app password included, so you can help them sign in an app. [Who sees what](who-sees-what.md) is the list of what you see.
+login, app password included, so you can help them sign in an app. [Who sees what](who-sees-what.md) is what each person is told you
+can see.
 
 ## Activity and Watching now
 

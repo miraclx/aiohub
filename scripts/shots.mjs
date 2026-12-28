@@ -71,6 +71,8 @@ export const SHOTS = [
   // The manager's Home editor for one person: the heading down to the fifth row.
   {name: 'home-editor', steps: open('/person/nora'), ready: '.rows .row .posters span', crop: '.app', from: page => page.locator('main h2', {hasText: /^Home$/}).first(), to: '.rows .row:nth-child(6)', cut: true, size: 'desktop'},
   {name: 'people', steps: open('/'), ready: '.people .dot', crop: '.app', from: '.group', to: '.group:last-of-type', above: 16, size: 'desktop'},
+  // One group on a phone, its people and where each stands (docs/people.md's first picture).
+  {name: 'people-family', steps: open('/'), ready: '.people .dot', crop: '.group', above: 12, below: 12, size: 'phone'},
   {name: 'playback', steps: open('/hub/playback'), crop: page => page.locator('main .card.settings').first(), from: page => page.locator('main h3', {hasText: 'Picking a stream'}), above: 12, size: 'desktop'},
   {name: 'limits', steps: open('/group/family/settings'), crop: page => page.locator('main .setting', {has: page.locator('h3', {hasText: 'Daily limit'})}).first(), above: 0, below: 0, size: 'desktop'},
   {name: 'today', steps: then(open('/hub/status'), click('Show everyone, apps and the budget')), crop: '.card.today', to: page => page.locator('.card.today h4', {hasText: 'By person'}).locator('xpath=following-sibling::ul[1]'), above: 12, below: 12, size: 'desktop'},
