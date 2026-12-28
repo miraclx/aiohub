@@ -279,8 +279,9 @@ function redirects() {
     if (!url) problems.push(`site/docs-map.mjs: /go/${key} names no page that is there (${files.join(', ')})`);
     return `/go/${key} ${url} 302`;
   });
-  // A page that moved: its old address, to the first page it names (the page alone: a #section is left to the link that names it).
-  const moved = [...MOVED].map(([name, [to]]) => `${urlOf(name)} ${linkFor(`docs/${name}`, to).split('#')[0]} 301`);
+  // A page that moved: its old address, with and without its last slash (the host matches them apart), to the first page it names
+  // and its section, if it names one (the host keeps a #section in the address it sends on to).
+  const moved = [...MOVED].flatMap(([name, [to]]) => [urlOf(name), urlOf(name).slice(0, -1)].map(from => `${from} ${linkFor(`docs/${name}`, to)} 301`));
   return `${readFileSync(join(ROOT, 'public', '_redirects'), 'utf8').replace(/\n*$/, '\n')}
 # The public site's lasting addresses (site/docs-map.mjs, GO; written by scripts/site.mjs): each answers with the page that holds it
 # today, for a hub of any age that links here.
