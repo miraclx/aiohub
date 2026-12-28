@@ -5462,7 +5462,8 @@ test('a ready-made row’s learnt titles stay when its list answers empty, and a
 });
 /* The Track counts (learned:L-PL-10), deleted once (owner, 28 Dec: worker/forget.ts, forgetTracks). */
 test('the Track counts are deleted once, with nothing else of rows_cache, and run again it finds none', async () => {
-  const hubId = sql('SELECT id FROM hubs')[0].id;
+  // (A hub of its own: the counts were kept by hub, and the step deletes them whichever hub.)
+  const hubId = 'tracks-hub';
   const step = async () => {const got = await fetch(`${BASE}/api/__test/step?name=tracks`, {method: 'POST'}); assert.equal(got.status, 200); return (await got.json()).worked;};
   const put = (person, kind) => sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', '${person}', '${kind}', 1, '{}') ON CONFLICT (hub, person, kind) DO UPDATE SET items = excluded.items`);
   const count = (person, kind) => sql(`SELECT count(*) AS n FROM rows_cache WHERE hub = '${hubId}' AND person = '${person}' AND kind = '${kind}'`)[0].n;
@@ -5553,7 +5554,7 @@ test('the background work runs every five minutes, or every minute with RUN_EVER
       const {env, run} = await memoryDb(), said = [], db = {...env, DB: watched(env.DB, said)};
       for (let minute = 0; minute < 60; minute += cron === '* * * * *' ? 1 : 5) await go(db, hour + minute * 60_000, cron, setting);
       const runs = run("SELECT count FROM runs WHERE job = 'cron'", []).results[0]?.count ?? 0, times = start => said.filter(sql => sql.startsWith(start)).length;
-      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT job, at FROM runs WHERE job = ?').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
+      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT job, at FROM runs WHERE job IN (?, ?)').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
     };
     const hourly = {prune: 1, forget: 1, rateFirst: 2, levelOut: 3};
     assert.deepEqual(await anHour('* * * * *'), {runs: 12, ...hourly}, 'unset: every five minutes; the minutes between read one thing');
