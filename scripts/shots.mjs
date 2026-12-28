@@ -100,7 +100,7 @@ export const SHOTS = [
   // (end docs-people)
   // docs-manager: the manager's pages (people.md, sources.md).
   {name: 'can-change', steps: open('/person/theo/settings'), crop: page => page.locator('main h3.sub', {hasText: 'What they can change'}).locator('xpath=following-sibling::div[1]'), from: page => page.locator('main h3.sub', {hasText: 'What they can change'}), above: 12, size: 'desktop'},
-  {name: 'sources', steps: open('/hub/sources'), ready: 'ul.addons.weighed li.counted', crop: page => page.locator('main .card.settings', {has: page.locator('ul.addons')}).first(), from: page => page.locator('main h3.sub', {hasText: 'Stream sources'}), above: 12, size: 'desktop'},
+  {name: 'sources', steps: open('/hub/sources'), ready: '.plays-bar', crop: page => page.locator('main .card.settings', {has: page.locator('ul.addons')}).first(), from: page => page.locator('main h3.sub', {hasText: 'Stream sources'}), above: 12, size: 'desktop'},
   // (end docs-manager)
   // ---------- landing6: the landing's chapters (site/index.html), each a phone's width ----------
   // A Home of your own: a daily row opened, down to Keep.

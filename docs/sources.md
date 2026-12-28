@@ -24,7 +24,7 @@ and an app’s list marks them ☁️.
 
 ## Stream sources and their counts
 
-<img src="images/sources.png" width="640" alt="Stream sources under Hub, Sources: Torrentio, Your library, Comet and Meteor, each card filled to its share of plays with its line of counts, and StremThru Torz switched off">
+<img src="images/sources.png" width="640" alt="Stream sources under Hub, Sources: one bar of where the plays came from, then Torrentio, Your library, Comet and Meteor, each with a sentence of what it did, and StremThru Torz switched off">
 
 Each time an app asks for a title’s streams, the hub asks each source that is on, and lists what they found, best first by the
 playback settings. Under **Stream sources**, switch each source on or off for the hub, a group or a person. The hub starts with
@@ -34,17 +34,15 @@ Torrentio, Comet and Meteor on, and StremThru Torz off.
 shows **Configure**: change its setup on the page that opens, then paste the new link it gives you, and the hub uses that from then
 on. **Remove** takes it off the hub.
 
-Each source that is on shows what it did for your hub in the last 30 days. Its card fills to its share of everyone’s plays, such as
-“45% of plays”, darker for the plays no other source had. Under it, one line:
+Over the list, one bar shows where your hub’s plays came from in the last 30 days: each source’s part as wide as its share, with
+its name and share under it, such as “Torrentio 45%”. Under each source, one sentence says what it did:
 
-> Had streams on 52 of 64 lookups · played 5 · 1 only it had
+> Played 38 times, 45% of plays. 9 of them nothing else had.
 
-- Had streams: of the lookups while it was on, the ones where it offered at least one stream.
-- Played: the plays and downloads whose stream came from it.
-- Only it had: of those, the ones no other source had any stream for.
+> Never played. It had streams on 230 of 412 lookups, but every play came from another source.
 
-A thin card means people rarely play what it finds, and switching it off makes every lookup a little quicker. Only you see the
-counts.
+A source with plays nothing else had is worth keeping. One that is never played, or has no streams, only makes every lookup a little
+slower, and you can switch it off. Only you see the counts.
 
 The hub checks each source you added by link every 15 minutes. One that stops answering, or stops finding streams it found before,
 says so on its card, such as “Not finding streams since 2:10 AM”, and on **Needs a look**, and you get one notification. Once it
