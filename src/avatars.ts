@@ -3,6 +3,8 @@ export const AVATAR_GALLERY_ORIGIN = 'https://aio-avatars.miraclx.workers.dev';
 // The gallery's own page, for any link a person reads as "the gallery". The manifest below is only ever fetched.
 export const AVATAR_GALLERY_PAGE = `${AVATAR_GALLERY_ORIGIN}/`;
 export const AVATAR_GALLERY_URL = `${AVATAR_GALLERY_ORIGIN}/packs.json`;
+// The default gallery's own name, as its manifest gives it: a source not read yet (and the preview, which reads nothing) is named by it.
+export const AVATAR_GALLERY_NAME = 'AIO Avatars';
 export const AVATAR_PACKS_URL = '/api/avatars';
 /* A hub's avatar sources: an ordered list of manifest addresses (Hub, General). A new hub, and one that never chose, has the default
    gallery alone; the list may also be empty. At most AVATAR_SOURCES_MAX. Each manifest is read to AVATAR_MANIFEST_MAX bytes at most
@@ -23,7 +25,7 @@ export interface ReadManifest {name: string; packs: AvatarPack[]}
 /* An address as a person reads it: its host, without a leading www. */
 export const hostLabel = (address: string) => {try {return new URL(address).hostname.replace(/^www\./, '');} catch {return address;}};
 /* Where a pack came from, said on the Picture sheet: the manifest's own name if it has one, else its host. */
-export const sourceLabel = (address: string, name?: string) => name?.trim() || hostLabel(address);
+export const sourceLabel = (address: string, name?: string) => name?.trim() || (address === AVATAR_GALLERY_URL ? AVATAR_GALLERY_NAME : hostLabel(address));
 
 const text = (value: unknown, most: number) => typeof value === 'string' ? value.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, most) : '';
 const record = (value: unknown): Record<string, unknown> | null => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
