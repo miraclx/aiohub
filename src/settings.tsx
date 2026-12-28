@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useState} from 'react';
+import {useEffect, useMemo, useRef, useState} from 'react';
 import type {ReactNode} from 'react';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
@@ -6,7 +6,7 @@ import type {Live} from './live';
 import {own, resetIn} from './live';
 import {FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, REVIEW_KIND, addonTroubleSaid, addonWhen, failedSaid, foundWhen, playsBar, sourceSaid, shippedNote} from './data';
 import type {AudioMode, ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SourcesFound, SubtitleMode, Watched} from './data';
-import {AddRow, Chips, Confirm, FromPill, Segments, Setting, Switch, hash} from './ui';
+import {AddRow, Chips, Confirm, FromPill, Segments, Setting, Switch, hash, useInPlace} from './ui';
 import type {Scope, Toast} from './ui';
 import {Grip, atOf, moved} from './home';
 
@@ -175,10 +175,14 @@ function StreamLabel({value, canWrite, mine, editor, onSave}: {value: Label; can
   const [draft, setDraft] = useState(text), [writing, setWriting] = useState(false);
   // (By what the label is, not the object it came in: a page that reads the hub again must not clear a box being typed in.)
   useEffect(() => {setDraft({name: text.name, description: text.description}); setWriting(false);}, [kind, text.name, text.description]);
-  const open = canWrite && (writing || kind === 'custom'), dirty = draft.name !== text.name || draft.description !== text.description || kind !== 'custom';
+  // `edited`: the boxes differ from what they started with (the custom label saved, or the label in use to start from). Discard puts that
+  // back and is there for nothing else: with no Cancel (learned:D-UI-6), the way back from writing one is the label in use, pressed again,
+  // which saves nothing.
+  const edited = draft.name !== text.name || draft.description !== text.description, dirty = edited || kind !== 'custom';
+  const open = canWrite && (writing || kind === 'custom'), inUse = LABEL_CHOICES.find(choice => choice.id === kind)?.title;
   return <div className="labels" role="radiogroup" aria-label="Stream label">
     <div className="label-choices">
-      {LABEL_CHOICES.map(choice => <button type="button" key={choice.id} role="radio" aria-checked={kind === choice.id && !writing} className={`label-choice${kind === choice.id && !writing ? ' on' : ''}`} onClick={() => {setWriting(false); onSave(choice.id);}}>
+      {LABEL_CHOICES.map(choice => <button type="button" key={choice.id} role="radio" aria-checked={kind === choice.id && !writing} className={`label-choice${kind === choice.id && !writing ? ' on' : ''}`} onClick={() => {setWriting(false); if (writing && choice.id === kind) setDraft(text); else onSave(choice.id);}}>
         <strong>{choice.title}</strong><span className="muted small">{choice.does}</span>
         <span className="label-examples">{LABEL_EXAMPLES.map(example => {const [first, ...rest] = example[choice.id].split('\n'); return <span className="label-example" key={example.what} aria-label={`${choice.title}: ${example.what.charAt(0).toLowerCase() + example.what.slice(1)}`}><b>{first}</b>{rest.map((line, at) => <span key={at}>{line}</span>)}</span>;})}</span>
       </button>)}
@@ -190,7 +194,8 @@ function StreamLabel({value, canWrite, mine, editor, onSave}: {value: Label; can
       <p className="muted small">Written as an AIOStreams formatter template. {editor && <><a className="link" href={`${editor}/stremio/configure?menu=formatter`} target="_blank" rel="noreferrer">Build one in AIOStreams’ editor</a>, then paste its two parts here. </>}<a className="link" href="https://aiostreams.org/reference/custom-formatter/" target="_blank" rel="noreferrer">What can go in a template</a></p>
       <label htmlFor="label-first">First line</label><textarea id="label-first" rows={3} spellCheck={false} value={draft.name} onChange={event => setDraft({...draft, name: event.target.value})}/>
       <label htmlFor="label-rest">The rest</label><textarea id="label-rest" rows={6} spellCheck={false} value={draft.description} onChange={event => setDraft({...draft, description: event.target.value})}/>
-      <div className="split"><button type="button" className="ghost" onClick={() => {setDraft(text); setWriting(false);}} disabled={kind === 'custom' && !dirty}>{kind === 'custom' ? 'Discard' : 'Cancel'}</button><button type="button" className="primary" disabled={!dirty || draft.name.length > 20_000 || draft.description.length > 20_000} onClick={() => onSave({name: draft.name, description: draft.description, custom: true})}>Save</button></div>
+      <div className="split"><button type="button" className="ghost" onClick={() => setDraft(text)} disabled={!edited}>Discard</button><button type="button" className="primary" disabled={!dirty || draft.name.length > 20_000 || draft.description.length > 20_000} onClick={() => onSave({name: draft.name, description: draft.description, custom: true})}>Save</button></div>
+      {inUse && <p className="muted small">{inUse} stays in use until you save. Pick it above to leave this.</p>}
     </div>}
   </div>;
 }
@@ -280,6 +285,11 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
     }
     return () => {on = false;};
   }, [hub.addons, configurable, scope.level]);
+  // A debrid account's Replace key opens its field in place, and closes as Configure's does (below): Escape, or left empty.
+  const replaceFrom = useRef<Record<string, HTMLButtonElement | null>>({}), replaced = useRef(''), keyForm = useInPlace(!!replacing, () => {setReplacing(''); setFresh('');}, {empty: !fresh.trim(), back: () => replaceFrom.current[replaced.current]});
+  // Its field closes as a form in place does (learned:D-UI-6), with no Cancel: Escape, or a tap or Tab away while it is empty. Going to
+  // the configure page it opened is not leaving it, so the field is there on the way back. Closed, focus goes back to its Configure.
+  const configuredFrom = useRef<HTMLElement | null>(null), linkForm = useInPlace(!!configuring, () => {setConfiguring(''); setNewLink('');}, {empty: !newLink.trim(), busy: adding, back: () => configuredFrom.current});
   // The new link its configure page gave, in place of the old one: checked as an added one is (an https manifest.json, its manifest read
   // for its name and description), the source keeping its place and who has it on.
   const replace = (addon: Hub['addons'][number]) => {
@@ -311,8 +321,8 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
         {/* Real-Debrid lets an account stream to one IP at a time; the hub leaves AIOStreams' proxy setting alone, so one set there stays. */}
         {item === 'Real-Debrid' && <p className="muted small">Real-Debrid allows one IP at a time, so people watching from different places can trip it. A proxy set in AIOStreams avoids that; its login is under <a className="link" href="#/hub/general">General, Advanced</a>.</p>}</div>
         {replacing === item
-          ? <form className="field-row narrow" onSubmit={event => {event.preventDefault(); service_('PUT', item, {key: fresh}, `${item} key replaced`); setReplacing(''); setFresh('');}}><input type="password" aria-label={`New ${item} key`} placeholder="New API key" autoComplete="off" autoFocus value={fresh} onChange={event => setFresh(event.target.value)}/><button className="ghost small" disabled={!fresh.trim()}>Save</button></form>
-          : <button type="button" className="ghost small" onClick={() => {setReplacing(item); setFresh('');}}>Replace key</button>}
+          ? <form {...keyForm.props} className="field-row narrow" onSubmit={event => {event.preventDefault(); service_('PUT', item, {key: fresh}, `${item} key replaced`); setReplacing(''); setFresh('');}}><input type="password" aria-label={`New ${item} key`} placeholder="New API key" autoComplete="off" autoFocus value={fresh} onChange={event => setFresh(event.target.value)}/><button className="ghost small" disabled={!fresh.trim()}>Save</button></form>
+          : <button ref={node => {replaceFrom.current[item] = node;}} type="button" className="ghost small" onClick={() => {replaced.current = item; setReplacing(item); setFresh('');}}>Replace key</button>}
         {hub.services.length > 1 && <button type="button" className="ghost small" disabled={!!users} onClick={() => setAsk({title: `Disconnect ${item}?`, body: `Its key leaves the hub, and nothing plays from ${item} until it is connected again.`, action: 'Disconnect', yes: () => service_('DELETE', item, undefined, `${item} disconnected`)})}>Disconnect</button>}</li>;})}
         {/* None: the site's setup connects the first and Disconnect is never offered on the last, so this is for a hub left that way
             some other way. Said in the list, with the add closed under it as on every list (learned:D-UI-6). */}
@@ -347,12 +357,12 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
           // Having trouble (worker/addons.ts; learned:D-AD-2): one line under its name, since when and in its own words. Only the manager's
           // page is sent it, so nobody else sees it; nothing while it is working.
           const trouble = hub.addonTrouble?.find(one => one.id === addon.id);
-          return <li key={addon.id}><div><strong>{hue && <span className="hue" aria-hidden="true" style={{background: hue}}/>}{addon.name}</strong>{trouble && <small className="addon-trouble" role="status"><span className="dot" aria-hidden="true"/><span>{addonTroubleSaid(trouble, addonWhen(trouble.since * 1000))}</span></small>}<small>{note}{configure && <> <a className="link" href={configureOf(addon.url!)} target="_blank" rel="noreferrer" onClick={() => {setConfiguring(addon.id); setNewLink('');}}>Configure</a></>}{addon.custom && scope.level === 'hub' && <>{configure ? ' · ' : ' '}<button type="button" className="link" onClick={() => {update(next => {next.addons = next.addons.filter(item => item.id !== addon.id); const drop = (target: {sources?: string[]}) => {if (target.sources) target.sources = target.sources.filter(item => item !== addon.id);}; drop(next.defaults); next.groups.forEach(group => drop(group.settings)); next.people.forEach(person => drop(person.settings));}); toast(`${addon.name} removed`);}}>Remove</button></>}</small>
+          return <li key={addon.id}><div><strong>{hue && <span className="hue" aria-hidden="true" style={{background: hue}}/>}{addon.name}</strong>{trouble && <small className="addon-trouble" role="status"><span className="dot" aria-hidden="true"/><span>{addonTroubleSaid(trouble, addonWhen(trouble.since * 1000))}</span></small>}<small>{note}{configure && <> <a className="link" href={configureOf(addon.url!)} target="_blank" rel="noreferrer" onClick={event => {configuredFrom.current = event.currentTarget; setConfiguring(addon.id); setNewLink('');}}>Configure</a></>}{addon.custom && scope.level === 'hub' && <>{configure ? ' · ' : ' '}<button type="button" className="link" onClick={() => {update(next => {next.addons = next.addons.filter(item => item.id !== addon.id); const drop = (target: {sources?: string[]}) => {if (target.sources) target.sources = target.sources.filter(item => item !== addon.id);}; drop(next.defaults); next.groups.forEach(group => drop(group.settings)); next.people.forEach(person => drop(person.settings));}); toast(`${addon.name} removed`);}}>Remove</button></>}</small>
             {sentence && <span className="found">{sentence}</span>}
             {failed && <small className="found-failed" role="status">{failed}</small>}
             {configure && configuring === addon.id && <><small className="muted">Change its setup on the page that opened, then paste the new link it gives you here.</small>
-              <form className="field-row" onSubmit={event => {event.preventDefault(); replace(addon);}}><input aria-label={`New link for ${addon.name}`} placeholder={`New link from ${addonHost(addon.url!)}`} value={newLink} onChange={event => setNewLink(event.target.value)} autoComplete="off" autoFocus/>
-                <button className="ghost small" disabled={adding || !newLink.trim()}>Save</button><button type="button" className="link small" onClick={() => {setConfiguring(''); setNewLink('');}}>Cancel</button></form></>}</div>
+              <form {...linkForm.props} className="field-row" onSubmit={event => {event.preventDefault(); replace(addon);}}><input aria-label={`New link for ${addon.name}`} placeholder={`New link from ${addonHost(addon.url!)}`} value={newLink} onChange={event => setNewLink(event.target.value)} autoComplete="off" autoFocus/>
+                <button className="ghost small" disabled={adding || !newLink.trim()}>Save</button></form></>}</div>
           <Switch label={addon.name} checked={on} disabled={addon.locked || absent} onChange={value => set('sources', value ? [...values.sources, addon.id] : values.sources.filter(item => item !== addon.id))}/></li>;
         })}</ul>
         {weighed && <p className="muted small found-how">{foundWhen(found)}</p>}
@@ -382,8 +392,11 @@ const SUBSOURCE_ADDON = 'https://subsource.strem.top/configure';
 function SubSourceKey({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const [value, setValue] = useState(''), [replacing, setReplacing] = useState(false), [ask, setAsk] = useState(false);
   const done = (note: string) => {toast(note); live.apps(); return live.reload();}, failed = (error: Error) => toast(error.message, true);
+  // Replace key opens its field in place, closed as a form in place is (learned:D-UI-6): Escape, or left empty. (With no key yet the field
+  // is always there: nothing to close.)
+  const replaceButton = useRef<HTMLButtonElement>(null), inPlace = useInPlace(replacing, () => {setReplacing(false); setValue('');}, {empty: !value.trim(), back: () => replaceButton.current});
   const save = () => void live.call<{warning?: string}>('PUT', '/api/keys/subsource', {key: value}).then(got => {setValue(''); setReplacing(false); return done(got?.warning ?? `SubSource key ${hub.subsource ? 'replaced' : 'saved'}`);}, failed);
-  const field = (label: string) => <form className="field-row narrow" onSubmit={event => {event.preventDefault(); save();}}><input type="password" aria-label="SubSource API key" placeholder={hub.subsource ? 'New API key' : 'API key'} autoComplete="off" autoFocus={hub.subsource} value={value} onChange={event => setValue(event.target.value)}/><button className="ghost small" disabled={!value.trim()}>{label}</button></form>;
+  const field = (label: string) => <form {...(replacing ? inPlace.props : {})} className="field-row narrow" onSubmit={event => {event.preventDefault(); save();}}><input type="password" aria-label="SubSource API key" placeholder={hub.subsource ? 'New API key' : 'API key'} autoComplete="off" autoFocus={hub.subsource} value={value} onChange={event => setValue(event.target.value)}/><button className="ghost small" disabled={!value.trim()}>{label}</button></form>;
   const absent = !!hub.subsource && !!hub.missing?.includes('subsource');
   const does = 'Subtitles from SubSource beside OpenSubtitles, in each person’s languages.';
   return <>
@@ -397,7 +410,7 @@ function SubSourceKey({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) 
         <p className="muted small">Its add-on sees the key and which titles are looked up.</p>
         <p className="muted small"><a className="link" href={SUBSOURCE_KEY} target="_blank" rel="noreferrer">Get a key</a> on subsource.net, in your account’s API tab.</p></>
         : <p className="muted small"><a className="link" href={SUBSOURCE_ADDON} target="_blank" rel="noreferrer">Support the add-on</a></p>}</div>
-      {!hub.subsource ? field('Connect') : replacing ? field('Save') : <button type="button" className="ghost small" onClick={() => {setReplacing(true); setValue('');}}>Replace key</button>}
+      {!hub.subsource ? field('Connect') : replacing ? field('Save') : <button ref={replaceButton} type="button" className="ghost small" onClick={() => {setReplacing(true); setValue('');}}>Replace key</button>}
       {hub.subsource && !replacing && <button type="button" className="ghost small" onClick={() => setAsk(true)}>Remove</button>}</li></ul>
   </>;
 }
@@ -408,6 +421,9 @@ export function Catalogs({hub, live, toast}: {hub: Hub; live: Live; toast: Toast
   const [tmdb, setTmdb] = useState(''), [lists, setLists] = useState(''), [replacing, setReplacing] = useState('');
   const [ask, setAsk] = useState(false);
   const done = (note: string) => {toast(note); live.apps(); return live.reload();}, failed = (error: Error) => toast(error.message, true);
+  // Replace key opens its field in place, closed as a form in place is (learned:D-UI-6): Escape, or left empty. (With no key yet the field
+  // is always there: nothing to close.)
+  const replaceFrom = useRef<Record<string, HTMLButtonElement | null>>({}), replaced = useRef(''), inPlace = useInPlace(!!replacing, () => {(replacing === 'tmdb' ? setTmdb : setLists)(''); setReplacing('');}, {empty: !(replacing === 'tmdb' ? tmdb : lists).trim(), back: () => replaceFrom.current[replaced.current]});
   return <section>
     {ask && <Confirm title="Remove the hub’s MDBList key?" body="The collections and lists that read MDBList leave everyone’s Home, except for people who connected their own MDBList." action="Remove" onYes={() => {setAsk(false); void live.call('DELETE', '/api/keys/mdblist').then(() => done('MDBList key removed'), failed);}} onClose={() => setAsk(false)}/>}
     <div className="section-head"><div><h2>Catalogs</h2><p className="muted">Where the Home rows come from. Both keys are free.</p></div></div>
@@ -416,9 +432,9 @@ export function Catalogs({hub, live, toast}: {hub: Hub; live: Live; toast: Toast
       {id: 'mdblist', name: 'MDBList', on: hub.mdblist, does: 'Builds the collection rows (Services, Genres) from MDBList lists.', missing: 'Optional. Without it the collection rows (Services, Genres) stay off people’s Homes. The key is free.', get: 'https://mdblist.com/preferences/', value: lists, setValue: setLists},
     ] as const).map(item => {
       const save = () => void live.call('PUT', `/api/keys/${item.id}`, {key: item.value}).then(() => {item.setValue(''); setReplacing(''); return done(`${item.name} key ${item.on ? 'replaced' : 'saved'}`);}, failed);
-      const field = (label: string) => <form className="field-row" onSubmit={event => {event.preventDefault(); save();}}><input type="password" aria-label={`${item.name} API key`} placeholder={item.on ? 'New API key' : 'API key'} autoComplete="off" autoFocus={item.on} value={item.value} onChange={event => item.setValue(event.target.value)}/><button className="ghost small" disabled={!item.value.trim()}>{label}</button></form>;
+      const field = (label: string) => <form {...(replacing === item.id ? inPlace.props : {})} className="field-row" onSubmit={event => {event.preventDefault(); save();}}><input type="password" aria-label={`${item.name} API key`} placeholder={item.on ? 'New API key' : 'API key'} autoComplete="off" autoFocus={item.on} value={item.value} onChange={event => item.setValue(event.target.value)}/><button className="ghost small" disabled={!item.value.trim()}>{label}</button></form>;
       return <li key={item.id} className={!item.on || replacing === item.id ? 'stacked' : ''}><div><h3>{item.name}</h3><p>{item.on ? item.does : item.missing}</p>{item.on && item.id === 'mdblist' && typeof hub.mdblistAccount === 'string' && <p className="who">{hub.mdblistAccount ? <>Account: <strong>{hub.mdblistAccount}</strong></> : 'MDBList didn’t say whose key this is.'}</p>}{!item.on && <a className="link small" href={item.get} target="_blank" rel="noreferrer">Get a key</a>}</div>
-        {!item.on ? field('Connect') : replacing === item.id ? field('Save') : <button type="button" className="ghost small" onClick={() => {setReplacing(item.id); item.setValue('');}}>Replace key</button>}
+        {!item.on ? field('Connect') : replacing === item.id ? field('Save') : <button ref={node => {replaceFrom.current[item.id] = node;}} type="button" className="ghost small" onClick={() => {replaced.current = item.id; setReplacing(item.id); item.setValue('');}}>Replace key</button>}
         {item.on && item.id === 'mdblist' && replacing !== item.id && <button type="button" className="ghost small" onClick={() => setAsk(true)}>Remove</button>}</li>;
     })}</ul>
   </section>;

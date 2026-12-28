@@ -382,6 +382,15 @@ await owner.goto(BASE + '/#/hub/sources'); await owner.getByText('TorBox').first
   assert.match(await build.getAttribute('href'), /^https?:\/\/[^/]+\/stremio\/configure\?menu=formatter$/); assert.equal(await build.getAttribute('target'), '_blank');
   assert.equal(await about.getAttribute('href'), 'https://aiostreams.org/reference/custom-formatter/'); assert.equal(await about.getAttribute('target'), '_blank');
   assert.equal((await label()).hub, 'full', 'opening the boxes saves nothing');
+  // No Cancel (learned:D-UI-6). Discard puts back what the boxes started with, and is greyed until they are changed; the label in use,
+  // said under them, is the way back, pressed again saving nothing.
+  const discard = owner.getByRole('button', {name: 'Discard', exact: true}), startedAs = await first.inputValue();
+  assert.equal(await owner.locator('.label-edit').getByRole('button', {name: 'Cancel'}).count(), 0, 'no Cancel'); assert.equal(await discard.isDisabled(), true, 'nothing to discard yet');
+  await owner.getByText('Full stays in use until you save. Pick it above to leave this.', {exact: true}).waitFor();
+  await first.fill('{stream.name}'); await discard.click(); assert.equal(await first.inputValue(), startedAs, 'Discard puts back the start'); assert.equal(await discard.isDisabled(), true);
+  await toast(owner).filter({hasText: 'Label saved'}).waitFor({state: 'detached'}); await first.fill('{stream.name}'); await choice('Full').click(); await first.waitFor({state: 'detached'}); assert.equal(await choice('Full').getAttribute('aria-checked'), 'true');
+  await owner.waitForTimeout(900); assert.equal((await label()).hub, 'full', 'leaving saves nothing'); assert.equal(await toast(owner).filter({hasText: 'Label saved'}).count(), 0);
+  await choice('Custom').click(); assert.equal(await first.inputValue(), startedAs, 'opened again, it starts from the label in use');
   await first.fill('{stream.resolution}'); await rest.fill('{stream.filename}'); await owner.getByRole('button', {name: 'Save', exact: true}).click(); await toast(owner).filter({hasText: 'Label saved'}).waitFor();
   await owner.waitForTimeout(900); assert.deepEqual((await label()).hub, {name: '{stream.resolution}', description: '{stream.filename}', custom: true});
   assert.equal(await choice('Custom').getAttribute('aria-checked'), 'true'); assert.equal(await first.inputValue(), '{stream.resolution}'); await wide('label-custom');
@@ -832,6 +841,9 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     await owner.waitForFunction(() => [...document.querySelectorAll('main ul.accounts')][0]?.textContent.includes('Premiumize')); assert.deepEqual(await names(), [...had, 'Premiumize']);
     await debrid.locator('li', {hasText: 'Premiumize'}).getByRole('button', {name: 'Disconnect'}).click(); await owner.getByRole('dialog', {name: 'Disconnect Premiumize?'}).getByRole('button', {name: 'Disconnect'}).click();
     await toast(owner).filter({hasText: 'Premiumize disconnected'}).waitFor(); await owner.waitForFunction(() => !document.querySelector('main ul.accounts')?.textContent.includes('Premiumize'));
+    // A connected account's Replace key opens its field in place, closed as one is (learned:D-UI-6): Escape, focus back on Replace key.
+    const replaceKey = debrid.locator('li').first().getByRole('button', {name: 'Replace key'}); await replaceKey.click(); const newKey = debrid.getByLabel(/^New .+ key$/);
+    await newKey.waitFor(); await newKey.press('Escape'); await newKey.waitFor({state: 'detached'}); assert.equal(await replaceKey.evaluate(node => node === document.activeElement), true, 'focus back on Replace key');
     if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await owner.getByRole('button', {name: '+ Connect a debrid account', exact: true}).click(); await form.scrollIntoViewIfNeeded(); await owner.screenshot({path: `${shots}/debrid-connect-${width}.png`}); await debridSheet.getByRole('button', {name: 'Close'}).click(); await debridSheet.waitFor({state: 'detached'});}
     if (shots) await owner.setViewportSize({width: 390, height: 844});
   }
@@ -918,6 +930,10 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     assert.equal(await row.getByText(/tuned\.example/).count(), 0, 'the link is never shown'); assert.ok(asked.every(([method]) => method === 'POST') && asked.some(([, url]) => url === one), JSON.stringify(asked));
     const [tab] = await Promise.all([owner.context().waitForEvent('page'), configure.click()]); await tab.close();
     const fresh = row.getByLabel('New link for Tuned Streams'); await fresh.waitFor(); assert.equal(await fresh.getAttribute('placeholder'), 'New link from tuned.example');
+    // No Cancel (learned:D-UI-6): Escape closes the field, focus back on Configure; opened again it is there to paste into.
+    assert.equal(await row.getByRole('button', {name: 'Cancel'}).count(), 0, 'no Cancel'); assert.equal(await fresh.evaluate(node => node === document.activeElement), true);
+    await fresh.press('Escape'); await fresh.waitFor({state: 'detached'}); assert.equal(await configure.evaluate(node => node === document.activeElement), true, 'focus back on Configure');
+    await Promise.all([owner.context().waitForEvent('page'), configure.click()]).then(([again]) => again.close()); await fresh.waitFor();
     await fresh.fill('https://tuned.example/setup-two/configure'); await fresh.press('Enter'); await toast(owner).filter({hasText: 'Paste the https address of the source’s manifest.json'}).waitFor();
     await fresh.fill(two); await fresh.press('Enter'); await toast(owner).filter({hasText: 'Tuned Streams link replaced'}).waitFor(); await fresh.waitFor({state: 'detached'});
     const saved = () => owner.evaluate(async () => (await (await fetch('/api/state')).json()).hub.addons.filter(addon => addon.name === 'Tuned Streams').map(addon => [addon.url, addon.note]));
@@ -1227,9 +1243,16 @@ const DOES = 'What sync does', FOOT = {one: [DOES, PROMISE('MDBList gets it')], 
 const traktSwitch = sync.getByRole('switch', {name: TRAKT_SYNC});
 assert.equal(await guest.getByRole('heading', {name: 'Your progress'}).count(), 0); assert.equal(await sync.count(), 0, 'no Sync card until something is connected'); assert.equal(await guest.locator('ul.accounts').count(), 1);
 await both(guest, 'simple-01-nothing-connected', accountCards);
-// Connect asks for her key; Cancel before saving leaves nothing changed.
-await mdb.getByRole('button', {name: 'Connect'}).click(); await guest.getByLabel('MDBList API key').waitFor();
-await mdb.getByRole('button', {name: 'Cancel'}).click(); assert.equal(await guest.getByLabel('MDBList API key').count(), 0);
+// Connect asks for her key, in place and with no Cancel (learned:D-UI-6): Escape closes it, focus back on Connect; left empty (a tap or
+// Tab away) it closes too, and with something typed in it it stays. Nothing is changed either way.
+{
+  const mdbKey = guest.getByLabel('MDBList API key'), connectMdb = mdb.getByRole('button', {name: 'Connect'});
+  await connectMdb.click(); await mdbKey.waitFor(); assert.equal(await mdbKey.evaluate(node => node === document.activeElement), true, 'the field has the focus');
+  assert.equal(await mdb.getByRole('button', {name: 'Cancel'}).count(), 0, 'no Cancel');
+  await mdbKey.press('Escape'); await mdbKey.waitFor({state: 'detached'}); assert.equal(await connectMdb.evaluate(node => node === document.activeElement), true, 'focus back on Connect');
+  await connectMdb.click(); await mdbKey.fill('half-typed'); await guest.locator('main h1, main h2').first().click(); assert.equal(await mdbKey.count(), 1, 'typed in, it stays');
+  await mdbKey.fill(''); await guest.locator('main h1, main h2').first().click(); await mdbKey.waitFor({state: 'detached'});
+}
 // Connecting Trakt: off to Trakt's sign-in and back to this page, which finishes it with Trakt (busy at first) and says so.
 await traktIn(guest.context());
 await trakt.getByRole('button', {name: 'Connect'}).click(); await trakt.getByText('Trakt asked us to wait a moment. Still connecting…').waitFor();
@@ -2333,6 +2356,7 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   assert.match(await sheet.locator('.sheet-lead').textContent(), new RegExp(`^Quiet Harbour, ${dayOf(at - 4000)} .+\\.$`));
   await sheet.getByText('Each person you pick is asked on their own devices, and it goes into their history once they say yes.', {exact: true}).waitFor();
   assert.equal(await sheet.getByRole('button', {name: 'Ask'}).count(), 0, 'nobody new picked: Save');
+  assert.equal(await sheet.getByRole('button', {name: 'Cancel'}).count(), 0, 'no Cancel: the sheet’s × closes it (learned:D-UI-6)');
   await sheet.locator('.show-open').click(); const panel = guest.getByRole('dialog', {name: 'Watched with'});
   await panel.getByRole('checkbox', {name: 'Wren, Anyone in the hub can find them', exact: true}).check(); await keep(guest, 'watched-with-pick-phone'); await guest.keyboard.press('Escape'); await panel.waitFor({state: 'hidden'});
   await keep(sheet, 'watched-with-sheet-phone');

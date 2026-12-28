@@ -3731,8 +3731,28 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `actions`), so pressing one doesn't fold the list and move the button under the finger. Unticking the last person while the list is
   still open keeps the list (a pick still being made); it is the button again once the list closes with nobody picked (Picker's
   `onIdle`).
-- Code: `src/ui.tsx` (AddRow, AddButton), `src/activity.tsx` (Picker, PeoplePick), `src/pages.tsx` (Passkeys, CirclesAdmin,
-  useNewCircle, CircleSheet, PeoplePage, AvatarPacks, ServerList), `src/settings.tsx` (SourcesEditor), `src/home.tsx` (HomeEditor),
+- Amended 28 Dec, on a fact check that found four forms still with a Cancel; each call is mine. How a form in place closes is now one
+  hook, `useInPlace` (src/ui.tsx), that AddRow and the one-field forms below share: Escape, or focus leaving while empty, with focus
+  going to another tab or window (a link the form opened, a switch of apps) not counted as leaving, so a field is still there on the
+  way back. Each form, and why:
+  - MDBList's Connect (a person's accounts): one field, the key. Cancel only went back to Connect, so it is gone; the field takes the
+    focus as it opens and closes by Escape or when left empty, focus back on Connect.
+  - A source's Configure (Stream sources): one field, the new link its page gives. Same: Cancel gone, closed by Escape or left empty.
+    Going to the configure page it opened does not close it, which is the point of it.
+  - Watched with… (Activity): a sheet of people to pick. Cancel did what its × does, so it is gone; Ask or Save is its one finish.
+  - The custom stream label (Sources, How a stream is listed): two boxes, not an add, so the button stays where it throws something
+    away. It is Discard in both cases now, greyed until the boxes are changed, and it puts back what they started with (the custom label
+    saved, or the label in use to start from); it no longer closes anything. Cancel, shown while writing a first custom label, only went
+    back to the label in use, and the label choices above already do that: the one in use, pressed again, closes the boxes and saves
+    nothing. A line under them says so ("Full stays in use until you save. Pick it above to leave this.").
+  - Replace key (a debrid account, SubSource, TMDB, MDBList's hub key): found on the way, with no Cancel but no way to close either; its
+    field now closes as the ones above do, focus back on Replace key.
+  Cancel stays where it is a real answer: Confirm's (a question such as "Disconnect Trakt?", whose safe answer sits beside the other),
+  the picture preview's (Use this picture or Cancel, named in D-PX-3, which is the owner's), and a circle's invitation's (it cancels
+  the invitation).
+- Code: `src/ui.tsx` (useInPlace, AddRow, AddButton), `src/activity.tsx` (Picker, PeoplePick, WatchedWith), `src/pages.tsx` (Passkeys, CirclesAdmin,
+  useNewCircle, CircleSheet, PeoplePage, AvatarPacks, ServerList, MdbList), `src/settings.tsx` (SourcesEditor, StreamLabel,
+  SubSourceKey, Catalogs), `src/home.tsx` (HomeEditor),
   `src/styles.css` (.add-form), `tests/browser.mjs`
 - Home: [features.md](features.md).
 

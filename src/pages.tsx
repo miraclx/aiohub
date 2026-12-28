@@ -22,7 +22,7 @@ import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs
 import type {Live} from './live';
 import {offered, open as openBackup, seal as sealBackup, strong} from './backup';
 import type {Backup} from './backup';
-import {AddButton, AddRow, Avatar, Confirm, FromPill, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, copyText, fail, goingOf, showGoing} from './ui';
+import {AddButton, AddRow, Avatar, Confirm, FromPill, NameField, Secret, Segments, Setting, Sheet, Switch, Tabs, addReal, copyText, fail, goingOf, showGoing, useInPlace} from './ui';
 import {AVATAR_GALLERY_PAGE, AVATAR_GALLERY_URL, AVATAR_PACKS_URL, AVATAR_SOURCES_MAX, isAvatarUrl, mergePacks, readManifest, sourceLabel, unreadLine} from './avatars';
 import type {AvatarPack, PackItem} from './avatars';
 import type {Going, Toast} from './ui';
@@ -1503,6 +1503,8 @@ function MdbList({page, person, mine, sync, children}: {page: PageProps; person:
   const [keying, setKeying] = useState(false), [own, setOwn] = useState(''), [dropping, setDropping] = useState(false), [anyway, setAnyway] = useState(false), [managing, setManaging] = useState(false);
   const their = mine ? 'your' : 'their', moving = person.moving ?? null, connected = person.lists || !!person.listsKept || !!moving;
   const {busy, setBusy, copying, setStopped, done, move} = sync;
+  // The key's field closes as a form in place does (learned:D-UI-6), with no Cancel: Escape, or a tap or Tab away while it is empty.
+  const connect = useRef<HTMLButtonElement>(null), keyForm = useInPlace(keying, () => {setKeying(false); setOwn('');}, {empty: !own.trim(), busy, back: () => connect.current});
   // What connecting gives: their MDBList watchlist in the Watchlist row (rows.ts, fill) and their own MDBList lists to add as
   // rows (api.ts, ownLists). Hiding what was watched is said too, with what it needs (native.ts, hideWatchedMdblist).
   // rows (api.ts, ownLists); with apps on their own setup, also as tiles in My lists and Lists I liked (shelf.ts).
@@ -1524,13 +1526,13 @@ function MdbList({page, person, mine, sync, children}: {page: PageProps; person:
   const drop = async () => {setDropping(false); if (person.lists || moving === 'here') {if (await move('here')) forget(); else setAnyway(true);} else forget();};
   return <li className="stacked"><div className="account-row"><div><h3>MDBList <span className="free">Free</span></h3>{connected && <Who name={person.listsName ?? ''}/>}</div>
     {connected ? <button type="button" className="ghost small" aria-expanded={managing} aria-label={managing ? 'Done with MDBList' : 'Manage MDBList'} onClick={() => setManaging(!managing)}>{managing ? 'Done' : 'Manage'}</button>
-      : !keying && <button type="button" className="primary small" disabled={busy} onClick={() => setKeying(true)}>Connect</button>}</div>
+      : !keying && <button ref={connect} type="button" className="primary small" disabled={busy} onClick={() => setKeying(true)}>Connect</button>}</div>
     {(!connected || managing) && <Gains lines={gains}/>}
     {connected && managing && <button type="button" className="ghost small alone" disabled={busy || !!copying} onClick={() => setDropping(true)}>Disconnect</button>}
     {children}
-    {keying && <form className="stack link-back" onSubmit={event => {event.preventDefault(); save();}}>
+    {keying && <form {...keyForm.props} className="stack link-back" onSubmit={event => {event.preventDefault(); save();}}>
       <p className="muted small">Paste {their} own MDBList API key. It is at <a className="link" href="https://mdblist.com/preferences/" target="_blank" rel="noreferrer">mdblist.com, Preferences, API Access</a>. One key per person: a shared key would mix everyone’s watching together.</p>
-      <div className="field-row"><input type="password" aria-label="MDBList API key" placeholder="API key" autoComplete="off" value={own} onChange={event => setOwn(event.target.value)}/><button className="primary" disabled={busy || !own.trim()}>Save</button><button type="button" className="ghost" onClick={() => {setKeying(false); setOwn('');}}>Cancel</button></div>
+      <div className="field-row"><input type="password" aria-label="MDBList API key" placeholder="API key" autoComplete="off" autoFocus value={own} onChange={event => setOwn(event.target.value)}/><button className="primary" disabled={busy || !own.trim()}>Save</button></div>
     </form>}
     {dropping && <Confirm title="Disconnect MDBList?" body={person.lists || moving === 'here' ? `Sync is turned off first: what only MDBList has is copied back here, so nothing is lost. Then ${their} MDBList lists stop showing. Nothing in ${their} MDBList account changes.` : `${mine ? 'Your' : 'Their'} MDBList lists stop showing here. Nothing in ${their} MDBList account changes.`} action="Disconnect" onYes={() => void drop()} onClose={() => setDropping(false)}/>}
     {anyway && <Confirm title="Disconnect anyway?" body={`What only MDBList has couldn’t be copied back just now. Disconnecting anyway leaves those plays in MDBList. Everything else stays as it is.`} action="Disconnect anyway" onYes={forget} onClose={() => setAnyway(false)}/>}

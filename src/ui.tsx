@@ -1,6 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {avatarPngBytes} from './avatar';
-import type {ReactNode, Ref} from 'react';
+import type {FocusEvent as ReactFocusEvent, KeyboardEvent as ReactKeyboardEvent, ReactNode, Ref} from 'react';
 import type {Level, Row, Shown} from './data';
 
 /* A line at the foot of the page. One that says something went well fades; one that says something failed (`error`: a save the
@@ -195,7 +195,7 @@ export function AddButton({label, sheet = false, expands = false, busy = false, 
    pick) opens in a sheet named as the button is, the button staying where it was. The form holds its name (the sheet's title, in a
    sheet), what it says (`hint`), its fields, a message when an add fails, and its submit: no Cancel. A sheet closes by its × or Escape.
    In place, Escape closes it, and so does leaving it (a tap or Tab elsewhere) while it is `empty` (by default, while it can't be
-   submitted): nothing is lost that way, and a form with something typed in it stays open until it is added or Escaped. (Escape closes the
+   submitted; useInPlace, which a one-field form opened from a row's own button shares): nothing is lost that way, and a form with something typed in it stays open until it is added or Escaped. (Escape closes the
    innermost thing open: a list of people open inside the form, alone; a form in place inside a sheet, without the sheet.) Closed, focus
    goes back to the button, unless it went on to something else. `onAdd` does the work: once it is done the form closes (and `onClose`
    clears its fields); if it throws, the form stays open with what went wrong, in its own words, under the fields. `also`: a second way
@@ -204,33 +204,54 @@ export function AddButton({label, sheet = false, expands = false, busy = false, 
    for a form that places them itself (`holdsActions`: a circle's people pick holds them, so pressing one doesn't fold its list first). */
 export type AddWork = () => unknown;
 export interface AddTools {close: () => void; actions: ReactNode}
-export function AddRow({label, hint, submit, busyLabel, ready = true, empty = !ready, sheet = false, also, holdsActions = false, onAdd, onClose, children}: {label: string; hint?: ReactNode; submit: string; busyLabel?: string; ready?: boolean; empty?: boolean; sheet?: boolean; also?: {label: string; onAdd: AddWork}; holdsActions?: boolean; onAdd: AddWork; onClose?: () => void; children: ReactNode | ((run: (work: AddWork) => void, busy: boolean, tools: AddTools) => ReactNode)}) {
-  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [said, setSaid] = useState('');
-  const button = useRef<HTMLButtonElement>(null), form = useRef<HTMLFormElement>(null), back = useRef(false), pressing = useRef(false);
-  // `refocus`: focus goes back to the button. Not when the form was left for something else (a Tab, a press on another control), which
-  // keeps it; a tap on nothing in particular (focus to the page, or to the sheet the form is in) gives it back.
-  const close = (refocus = true) => {setOpen(false); setSaid(''); back.current = refocus; onClose?.();};
+/* How a form opened in place closes (learned:D-UI-6), with no Cancel: Escape closes it, and so does focus leaving it while it is `empty`
+   (a tap or a Tab elsewhere), so nothing typed is lost. Focus going to another tab or window (a link the form opened, or switching apps)
+   is not leaving: the form is still there on the way back. A press inside and the focus it moves are one act: Safari gives a pressed
+   button or tick box no focus, and the field loses it to the page (or the sheet the form is in) just before the click. So from a press
+   that began inside until its click (or a key), focus moving is not leaving (as useDismiss has it). Closed, focus goes back to what
+   opened it (`back`), unless it went on to something else. `leaves: false`: only Escape closes it (a form in a sheet, which the sheet's
+   × closes). The form takes `props`; `close` is for the form's own finish. */
+export function useInPlace(open: boolean, onClose: () => void, {empty, busy = false, leaves = true, back}: {empty: boolean; busy?: boolean; leaves?: boolean; back: () => HTMLElement | null | undefined}) {
+  const form = useRef<HTMLFormElement>(null), pressing = useRef(false), refocus = useRef(false), latest = useRef(back);
+  latest.current = back;
+  const close = (again = true) => {refocus.current = again; onClose();};
   useEffect(() => {
-    // Into the form: its first field, or (a list of people to pick, with no field before it) the first thing to press.
-    if (open) {const into = form.current?.querySelector<HTMLElement>('input:not([type=checkbox]), select, textarea') ?? form.current?.querySelector<HTMLElement>('button'); into?.focus({preventScroll: true}); if (!sheet) form.current?.scrollIntoView({block: 'nearest'});}
-    else if (back.current) {
-      // Back on the button, unless focus is on something else by now: only where it was left nowhere (the page, the sheet, or a field
-      // the form took with it).
-      back.current = false; const now = document.activeElement;
-      if (!now || now === document.body || now.tagName === 'DIALOG' || !now.isConnected) button.current?.focus();
-    }
+    if (open || !refocus.current) return;
+    // Back on what opened it, unless focus is on something else by now: only where it was left nowhere (the page, the sheet, or a field
+    // the form took with it).
+    refocus.current = false; const now = document.activeElement;
+    if (!now || now === document.body || now.tagName === 'DIALOG' || !now.isConnected) latest.current()?.focus();
   }, [open]);
   useEffect(() => {
-    if (!open || sheet) return;
-    // A press inside and the focus it moves are one act: Safari gives a pressed button or tick box no focus, and the field loses it to
-    // the page (or the sheet the form is in) just before the click. So from a press that began inside until its click (or a key), focus
-    // moving is not leaving (as useDismiss has it).
+    if (!open || !leaves) return;
     const press = (event: Event) => {pressing.current = event.target instanceof Node && !!form.current?.contains(event.target);};
     const lift = () => {setTimeout(() => {pressing.current = false;});};
     const key = () => {pressing.current = false;};
     document.addEventListener('pointerdown', press, true); document.addEventListener('click', lift, true); document.addEventListener('keydown', key, true);
     return () => {pressing.current = false; document.removeEventListener('pointerdown', press, true); document.removeEventListener('click', lift, true); document.removeEventListener('keydown', key, true);};
-  }, [open, sheet]);
+  }, [open, leaves]);
+  // (A list open inside the form, a people picker's, has had Escape already: it closes that alone.)
+  const props = {ref: form,
+    onKeyDown: (event: ReactKeyboardEvent<HTMLFormElement>) => {if (event.key === 'Escape' && !event.defaultPrevented) {event.preventDefault(); event.stopPropagation(); close();}},
+    onBlur: (event: ReactFocusEvent<HTMLFormElement>) => {
+      const to = event.relatedTarget;
+      // Another tab or window took the focus: the field keeps it here (activeElement) for the way back.
+      if (!document.hasFocus() || document.activeElement === event.target) return;
+      if (leaves && empty && !busy && !pressing.current && !(to instanceof Node && event.currentTarget.contains(to))) close(!to || (to as Element).tagName === 'DIALOG');
+    }};
+  return {form, close, props};
+}
+export function AddRow({label, hint, submit, busyLabel, ready = true, empty = !ready, sheet = false, also, holdsActions = false, onAdd, onClose, children}: {label: string; hint?: ReactNode; submit: string; busyLabel?: string; ready?: boolean; empty?: boolean; sheet?: boolean; also?: {label: string; onAdd: AddWork}; holdsActions?: boolean; onAdd: AddWork; onClose?: () => void; children: ReactNode | ((run: (work: AddWork) => void, busy: boolean, tools: AddTools) => ReactNode)}) {
+  const [open, setOpen] = useState(false), [busy, setBusy] = useState(false), [said, setSaid] = useState('');
+  const button = useRef<HTMLButtonElement>(null);
+  // `refocus`: focus goes back to the button. Not when the form was left for something else (a Tab, a press on another control), which
+  // keeps it; a tap on nothing in particular (focus to the page, or to the sheet the form is in) gives it back.
+  const {form, close: shut, props} = useInPlace(open, () => {setOpen(false); setSaid(''); onClose?.();}, {empty, busy, leaves: !sheet, back: () => button.current});
+  const close = (refocus = true) => shut(refocus);
+  useEffect(() => {
+    // Into the form: its first field, or (a list of people to pick, with no field before it) the first thing to press.
+    if (open) {const into = form.current?.querySelector<HTMLElement>('input:not([type=checkbox]), select, textarea') ?? form.current?.querySelector<HTMLElement>('button'); into?.focus({preventScroll: true}); if (!sheet) form.current?.scrollIntoView({block: 'nearest'});}
+  }, [open]);
   const run = (work: AddWork) => {
     if (busy) return;
     setBusy(true); setSaid('');
@@ -241,10 +262,7 @@ export function AddRow({label, hint, submit, busyLabel, ready = true, empty = !r
   const actions = <div className="add-actions">
     {also && <button type="button" className="ghost" disabled={busy || !ready} onClick={() => run(also.onAdd)}>{also.label}</button>}
     <button type="submit" className="primary" disabled={busy || !ready}>{busy && busyLabel ? busyLabel : submit}</button></div>;
-  // (A list open inside the form, a people picker's, has had Escape already: it closes that alone.)
-  const body = <form ref={form} className={sheet ? 'add-form in-sheet' : 'add-form'} aria-label={label} onSubmit={event => {event.preventDefault(); if (ready) run(onAdd);}}
-    onKeyDown={event => {if (event.key === 'Escape' && !event.defaultPrevented) {event.preventDefault(); event.stopPropagation(); close();}}}
-    onBlur={event => {const to = event.relatedTarget; if (!sheet && empty && !busy && !pressing.current && !(to instanceof Node && event.currentTarget.contains(to))) close(!to || (to as Element).tagName === 'DIALOG');}}>
+  const body = <form {...props} className={sheet ? 'add-form in-sheet' : 'add-form'} aria-label={label} onSubmit={event => {event.preventDefault(); if (ready) run(onAdd);}}>
     {!sheet && <p className="add-title" aria-hidden="true">{label}</p>}
     {hint && <p className="muted small add-lead">{hint}</p>}
     {typeof children === 'function' ? children(run, busy, {close, actions}) : children}

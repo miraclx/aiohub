@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-28
 
+- **No more Cancel on small forms.** Connecting MDBList, pasting a source’s new link after **Configure**, and **Replace key** open
+  a field right there that closes by itself: press Escape, or tap away while it is empty. Something typed in it stays. **Watched
+  with…** closes with its ×, as every sheet does. Writing a custom stream label, **Discard** puts the boxes back as they started, and
+  the label in use, picked again, leaves without saving. learned:D-UI-6.
 - **Stream sources, said plainly.** On **Hub → Sources**, one bar over the list now shows where your hub’s plays came from, each
   source in its own colour with its name and share under it, the busiest first. Under each source, one sentence says what it did and
   what that means: “Played 49 times, 75% of plays. 2 of them nothing else had.”, “Never played. It had streams on 27 of 42 lookups,

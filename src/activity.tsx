@@ -450,7 +450,8 @@ function WatchedWith({together, play, me, live, toast, onClose, onDone}: {togeth
       <PeoplePick people={together.people} picked={picked} onChange={setPicked} label="Watched with" none="Pick people" where fixed={fixed} note={person => person.guest ? 'Added at once' : undefined}/>
       <p className="muted small watched-with-hint">Each person you pick is asked on their own devices, and it goes into their history once they say yes.{picked.some(guest) ? ' A profile nobody uses as their own, like a TV’s guest, has nobody to ask, so it goes into theirs at once.' : ''}</p>
     </> : <p className="muted">Nobody to pick yet. People in your circles show here, and so does anyone who lets the whole hub find them.</p>}
-    <div className="split"><button type="button" className="ghost" onClick={onClose}>Cancel</button><button type="button" className="primary" disabled={busy || !together.people.length} onClick={save}>{asking.some(id => !guest(id)) ? 'Ask' : 'Save'}</button></div>
+    {/* Its one finish, Ask or Save: the sheet's × closes it with nothing changed, as every sheet does (learned:D-UI-6). */}
+    <div className="split"><button type="button" className="primary" disabled={busy || !together.people.length} onClick={save}>{asking.some(id => !guest(id)) ? 'Ask' : 'Save'}</button></div>
   </Sheet>;
 }
 export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toast, live}: {hub: Hub; personId?: string; groupId?: string; pick?: boolean; toast: Toast; live: Live}) {

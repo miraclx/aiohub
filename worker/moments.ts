@@ -9,8 +9,8 @@
      films they are among the first four billed in, best first. Someone in the news (below) who dies is remembered at once: their
      readers have counted already, so TMDB's date and Wikidata's alone decide.
    - talked: an actor being looked up far more than usual, with a film out in the last four months or the next: "Robert Pattinson, in
-     the news", their newest films, then their best. A jump can be for a bad reason, so this kind is off until a manager turns it on, and so is
-     remember (data.ts, FOR_YOU_KINDS `ask`).
+     the news", their newest films, then their best. A jump can be for a bad reason, so this kind is off until a manager turns it on
+     (data.ts, FOR_YOU_KINDS `ask`); remember is on from the start.
    TMDB's own popularity says who to look at: the forty most popular people, those who jumped
    (someone new among them is looked at for three days: Wikipedia's counts come a day or two later). Its head also has names nobody is
    talking about, so a jump counts only once Wikipedia's page views agree: eight times the page's usual day and at least 50,000 (500,000 for a death). Of a
