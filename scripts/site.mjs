@@ -178,13 +178,14 @@ function render(page) {
   return {html, title, description: clip(description), sections};
 }
 const plain = html => unesc(html.replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
-/* A "Something's wrong?" table (its first column "What you see"): each row's first cell its row's header, and every other cell
+/* A "Something's wrong?" table (its first column "What you see"), and a side-by-side one such as Your apps' At a glance (its first
+   column unnamed): each row's first cell its row's header, and every other cell
    carrying its column's name, so on a phone site/docs.css can stack each row under what was seen. The roles keep it a table for a
    screen reader once the CSS has made its parts blocks (a browser may drop a table's meaning with display: block). */
 function symptomTables(html) {
   return html.replace(/<table>([\s\S]*?)<\/table>/g, (whole, inner) => {
     const heads = [...inner.matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map(([, words]) => plain(words));
-    if (heads[0] !== 'What you see') return whole;
+    if (heads[0] !== 'What you see' && heads[0] !== '') return whole;
     const body = inner
       .replace(/<thead>/, '<thead role="rowgroup">').replace(/<tbody>/, '<tbody role="rowgroup">').replace(/<tr>/g, '<tr role="row">')
       .replace(/<th>/g, '<th role="columnheader">')

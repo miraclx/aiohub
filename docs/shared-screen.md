@@ -83,4 +83,4 @@ everyone else’s Home and history stay as they were.
 
 ---
 
-Next: [Your apps](apps.md).
+Next: [Your Home](your-home.md).

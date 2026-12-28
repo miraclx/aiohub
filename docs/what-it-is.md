@@ -28,11 +28,10 @@ and keeps their own Home and history.
 
 ## It stays up
 
-Press play and it plays: the right file first, in your language, with the subtitles that go with it. If a Stream server fails, the
-next one is asked on the same request.
-
 On Wednesday at 8:45 PM the Home server everyone is on goes quiet. Home keeps opening from its saved copy and films keep playing,
 and within about three minutes the hub has moved everyone to the backup. Nobody signs in again.
+
+If a Stream server fails, the next one is asked on the same request.
 
 [Press play](playing.md) · [Servers and the backup](keep-it-running.md#servers-and-the-backup)
 
@@ -67,4 +66,5 @@ connected only if they want. [Who sees what](who-sees-what.md) says what the man
 
 ---
 
-Next: [Run your own](setup.md), or [Your first day](first-day.md) if you were invited.
+Next: [Run your own](setup.md), or try the [preview](https://aiohub.pages.dev/preview/) first. [Why I built this](why.md) is its maker’s
+story.

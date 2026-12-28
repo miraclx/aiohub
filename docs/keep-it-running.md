@@ -94,19 +94,11 @@ below, keeps what the hub sent you in the last 30 days, and says when one reache
 
 <br clear="right">
 
-## Activity and Watching now
-
-![Watching now: who is watching what, how far in, and on which device](images/activity.png)
-
-**Activity** shows who is watching what right now, under Watching now, and everything watched before: how far in, on which device,
-roughly where, and which stream. **Show** narrows it to some groups or people, and pressing a name opens that person’s own.
-[Privacy](../PRIVACY.md#what-a-hub-keeps) lists all it keeps.
-
 ## Background work and Today
 
 **Background work**, under **Hub → Status**, is everything the hub does by itself. While all is well it’s one line, such as “All 20
 jobs on time”, and **Show jobs** lists each job with when it ran and runs next. If it says it’s falling behind, turn on
-`RUN_EVERY_MINUTE` ([Settings](configuration.md)).
+`RUN_EVERY_MINUTE` ([Site settings](configuration.md)).
 
 <img src="images/today.png" width="640" alt="Today: how much of the hub’s daily budget is used so far, and by each person">
 
@@ -176,4 +168,4 @@ refreshes Nuvio, and the hub calls it each time a Home changes.
 
 The exact rules: [When a server fails](dev/failover.md).
 
-Next: [Settings](configuration.md).
+Next: [Site settings](configuration.md).

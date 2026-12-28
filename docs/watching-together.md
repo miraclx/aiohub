@@ -18,8 +18,8 @@ circles you share, so two profiles called Guest are easy to tell apart.
 While it runs, a slim bar on every page of yours says who you’re watching with. Whoever started it has **End** there; everyone else
 has **Leave**.
 
-A watch session ends when Jonah, who started it, presses **End**, when only Jonah is left in it, after 45 minutes with nothing
-playing, or after 8 hours, so autoplay can’t carry it through the night.
+A watch session ends when Jonah, who started it, presses **End**, when only Jonah is left in it, or when nothing has played for a
+while.
 
 <br clear="right">
 
@@ -39,7 +39,7 @@ lead while that title plays or sits paused.
 
 The play that leads is marked watched for everyone who joined, as if each of them had played it on their own screen: in their
 history, Continue Watching, Next Up, and Trakt if their sync is on. If Priya plays the same film on their own TV, in step with
-Jonah, Priya still gets one entry for it. Someone who joins late counts from the start of the play. A title over someone’s content
+Jonah, Priya still gets one entry for it. A title over someone’s content
 limit isn’t counted for them, and Jonah is told once.
 
 Halfway through, Priya opens a different film by mistake. While Jonah’s play leads, that film offers Priya one stream: “Jonah is
@@ -50,10 +50,6 @@ the same show, play as usual.
 
 When the play that leads stops, the next play anyone presses leads from there, and everyone is told: the others hear “Priya is
 playing Blade Runner.”, and Priya hears “You’re leading your watch session with Jonah.”
-
-Carrying on isn’t a new play. A screen that carries on within a minute, after a seek or as the next episode starts, keeps the lead,
-and nobody is told anything. If an app vanishes mid-play without saying it stopped, its lead goes five minutes after it was last
-heard from.
 
 When someone leaves, or the session ends, each of you keeps the play as your own, with your own place in it. Carry on alone later
 and only your own place moves.
@@ -68,7 +64,6 @@ at the top of Theo’s page. Theo says yes, and it counts for Theo as a watch se
 watched marks, and Trakt if Theo’s sync is on. Until then, Nora’s entry says “waiting on Theo”.
 
 - It works on an entry you finished or marked as watched. A season ticked in one go is one ask.
-- A circle’s Guest has nobody to ask, so it’s added at once.
 - Each person is asked once for each entry, and a no is final. An ask nobody answers goes after 7 days.
 
 ## Not me

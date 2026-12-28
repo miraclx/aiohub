@@ -5,12 +5,22 @@ recommendations, in the app they like.
 
 Invited to a hub? Start with [Your first day](first-day.md): your link, your apps, and a TV of your own.
 
-Running a hub, or thinking of it? Start with [What AIOHub is](what-it-is.md), then [Run your own](setup.md).
+Running a hub, or thinking of it? Start with [What AIOHub is](what-it-is.md), then [Run your own](setup.md), or
+[try the preview](https://aiohub.pages.dev/preview/).
 
 ## Something’s wrong?
 
 - In your apps, or on your page: [Good to know](good-to-know.md#somethings-wrong).
 - For the whole hub, if you run it: [Keep it running](keep-it-running.md#somethings-wrong).
+
+## Most asked
+
+- [Sign in a TV](first-day.md#a-tv-of-your-own-with-a-code)
+- [Share one TV](shared-screen.md)
+- [Set a limit for a child](limits.md)
+- [Add someone](people.md#adding-people)
+- [A server failed](keep-it-running.md#somethings-wrong)
+- [Update](keep-it-running.md#updating)
 
 ## Start
 
@@ -36,7 +46,7 @@ Running a hub, or thinking of it? Start with [What AIOHub is](what-it-is.md), th
 - [Where it plays from](sources.md): debrid accounts, your library, stream sources and subtitles.
 - [Limits](limits.md): what each person may watch, and for how long each day.
 - [Keep it running](keep-it-running.md): what to do when something’s wrong, the servers and their backup, backups and updates.
-- [Settings](configuration.md): the few things set outside the site, such as its keys, and how to change them.
+- [Site settings](configuration.md): the few things set outside the site, such as its keys, and how to change them.
 
 ## Look it up
 

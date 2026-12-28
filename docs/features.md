@@ -31,7 +31,7 @@ Every feature in one line, grouped as the pages are, each linked to where it’s
 - [Fresh after a finish](your-home.md#daily-rows-and-why-each-is-there): finish something, and your apps have new rows within seconds.
 - [Keep, swap, or less like this](your-home.md#keep-swap-or-less-like-this): keep a row, swap in another of the day’s options, or see less like it.
 - [Kinds of pick](your-home.md#kinds-of-pick): you put what your daily rows may hold in your own order.
-- [Your year](your-home.md#your-year): from 26 Dec, your year in review, its ten titles in your first daily row until 10 Jan.
+- [Your year](your-home.md#your-year): from 26 Dec, your year, its ten titles in your first daily row until 10 Jan.
 - [Search that understands you](your-home.md#search): typos, years, people, studios, services, even “like Arrival”.
 - [Rows with no account](your-home.md#rows): Recently Watched, New for you and Recommended need no Trakt or MDBList.
 - [Never what you’ve seen](your-home.md#rows): what you watched here, on Trakt or on MDBList stays out of your recommendations.
@@ -96,6 +96,7 @@ Every feature in one line, grouped as the pages are, each linked to where it’s
 ## Your people
 
 - [Invites by link or code](people.md#adding-people): each person chooses their own password; for a child or a TV, you do.
+- [Watching now](people.md#activity-and-watching-now): who is watching what, how far in, and on which device.
 - [Groups](people.md#groups): Family, Friends, or any you like, each with its own Home and settings.
 - [What each may change](people.md#what-each-may-change): their own rows, their playback, their content limit, person by person.
 - [Circles](people.md#circles): one login for a shared screen, made by anyone, with a Guest for visitors.
@@ -134,14 +135,13 @@ Every feature in one line, grouped as the pages are, each linked to where it’s
 - [A backup kept ready](keep-it-running.md#servers-and-the-backup): everyone is set up on the backup before it’s needed.
 - [Needs a look, only when you can act](keep-it-running.md#needs-a-look): each entry comes with what to do.
 - [Notifications on your phone](keep-it-running.md#your-notifications): and to ntfy, Discord or Slack, never saying what anyone watches.
-- [Watching now](keep-it-running.md#activity-and-watching-now): who is watching what, how far in, and on which device.
 - [Background work and Today](keep-it-running.md#background-work-and-today): one quiet line when all is well.
 - [One locked backup](keep-it-running.md#backups-and-the-hub-code): the whole hub in one file, locked with your passphrase.
 - [Updates sign nobody out](keep-it-running.md#updating): every app stays signed in.
 
-## Settings
+## Site settings
 
-- [Settings](configuration.md): the few things your site reads from its own configuration, and what each changes.
+- [Site settings](configuration.md): the few things your site reads from its own configuration, and what each changes.
 
 ---
 

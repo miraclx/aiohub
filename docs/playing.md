@@ -26,8 +26,7 @@ streams to pick another. Each stream’s label says what it is. With the hub’s
 
 Your manager chooses the style, so your labels may be shorter or longer than these.
 
-If your hub has them on, your app offers buttons to skip intros, recaps and credits wherever they’re marked. For a film with no
-credits marked, the end credits come from IntroDB.
+If your hub has them on, your app offers buttons to skip intros, recaps and credits wherever they’re marked.
 
 If your page has a **Playback** tab, how streams are found is yours to set. Anything you leave alone follows your group.
 
@@ -48,7 +47,7 @@ Streams that look like another title go below the rest, so auto-play never start
 - a “BluRay” of a film still in cinemas
 
 A film that isn’t out to watch at home yet has no streams at all until TMDB lists a digital, disc or TV release of it, so a fake
-never plays. Episodes, and films more than a year old, are never held back this way.
+never plays.
 
 If the top stream’s audio isn’t in any of your languages and it has no subtitles in them either, the next stream that starts as
 quickly, and that you can follow, takes its place.
@@ -70,9 +69,6 @@ Under **Playback**:
 - **Subtitle languages**: subtitles in these come from OpenSubtitles, and from SubSource if your hub has it, beside the file’s
   own.
 
-Anime releases often carry two English subtitle tracks, and many flag the wrong one as forced. So your hub reads a track’s name
-first: “Full”, “Dialogue” or “SDH” means every line; “Signs”, “Songs”, “Forced” or “Foreign parts” only the text on screen.
-
 No **Playback** tab on your page? Your manager sets these for you. Some apps keep an audio or subtitle choice of their own, and
 [Your apps](apps.md) says what to set in each.
 
@@ -82,8 +78,6 @@ No **Playback** tab on your page? Your manager sets these for you. Some apps kee
 
 Your place follows the last screen you used. Stop on the TV and carry on in bed on your phone: the player still paused on the TV
 can’t pull your place back. Press play on the TV again and your place follows the TV from then on.
-
-It plays even if the server behind your hub restarts as you press play: your hub remembers where each stream was for a few hours.
 
 ## What counts as watched, and your history
 
@@ -111,7 +105,7 @@ download shapes your daily rows, and it’s never marked watched or sent to Trak
 ## When a limit applies
 
 A content limit, **Kids** or **Teens**, means your rows, folders and search show only titles rated for it. Kids also get rows and
-folders made for children. A title rated nowhere is let in under Teens and left out under Kids. If you may change your own limit,
+folders made for children. If you may change your own limit,
 it’s under **Playback**.
 
 A daily limit is shown under **You**, as hours of watching. With notifications on, you get one at 80% of it. Past it, you can still

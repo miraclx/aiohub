@@ -80,8 +80,8 @@
 .prose :is(th, td) { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
 .prose th { font-weight: 650; white-space: nowrap; }
 .prose th[scope="row"] { white-space: normal; }
-/* A "Something's wrong?" table (scripts/site.mjs, symptomTables), on a phone: each row a block of its own, headed by what was seen,
-   with each other cell under its column's name. The column heads stay for a screen reader, out of sight. */
+/* A "Something's wrong?" table, or a side-by-side one (scripts/site.mjs, symptomTables), on a phone: each row a block of its own,
+   headed by its first cell, with each other cell under its column's name. The column heads stay for a screen reader, out of sight. */
 @media (max-width: 639.98px) {
   .prose table.symptoms { display: block; overflow: visible; }
   .prose table.symptoms :is(tbody, tr, th[scope="row"], td) { display: block; }

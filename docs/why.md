@@ -3,8 +3,8 @@
 Streaming kept getting worse while it got more expensive. Each service cost a little more, its library thinned out, the quality
 dropped, and every app worked its own way. Then came the crackdowns on sharing.
 
-About a year ago I found Stremio, and a part of my brain unlocked. I kept it simple at first, with Torrentio, then learned about debrid, a paid
-service that fetches the files for you, and settled on TorBox.
+About a year ago I found Stremio, and a part of my brain unlocked. I kept it simple at first, with Torrentio, then learned about
+debrid, a paid service that fetches the files for you, and settled on TorBox.
 
 The hard part was giving it to my family and friends. I spent hours rebuilding my setup on other people’s devices, until
 AIOStreams let me install once in their apps and manage everything from my own machine. We watched through Fusion and Infuse, and I
@@ -19,17 +19,17 @@ posters, letting any Jellyfin app in, remembering what you watched. They’re al
 was joining them.
 
 I was already juggling seven AIOStreams setups for different parts of the family. Others were putting Jellyfin in front of streams
-too, and it felt like a wave. I wanted to shape my own corner of it: one place that keeps a separate setup for each person, with every
-setting that matters taken care of, posters from Better Posters because they’re beautiful, and my defaults everywhere, each of them
-yours to change. I never imagined it would become this.
-
+too, and it felt like a wave. I wanted to shape my own corner of it: one place that keeps a separate setup for each person, with
+every setting that matters taken care of, posters from Better Posters because they’re beautiful, and my defaults everywhere, each of
+them yours to change. I never imagined it would become this.
 
 One evening the AIOMetadata server we used went down for an hour. Volunteers run those servers for free, and an hour off now and
 then is fair. The hub already kept many setups, so why not many servers, moving everyone across when one stops?
 That became failover.
 
-My watch history has lived on Trakt for years. AIOMetadata stopped sending watches to Trakt in September, so the hub took that
-on. It connects once for each person and does everything from there: it marks what you watch, keeps MDBList and your apps in step, and gives Home the row I’d wanted for years, Recently Watched.
+My watch history has lived on Trakt for years. AIOMetadata stopped sending watches to Trakt in September, so the hub took that on.
+It connects once for each person and does everything from there: it marks what you watch, keeps MDBList and your apps in step, and
+gives Home the row I’d wanted for years, Recently Watched.
 
 In most places I’d tried, the password for the website was the one you typed into every TV. AIOMetadata was the nice exception.
 Here your apps get a password of their own too, so yours stays yours, and one press gives them a new one and signs every app out.

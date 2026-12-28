@@ -19,11 +19,18 @@ only they know, and [Your first day](first-day.md) takes them from there.
 - A link went somewhere it shouldn’t? **New link** makes another, and the old one stops working at once.
 - Forgot their password? **Reset**, beside **Forgotten password** in their **Settings**, makes a new invite link for them to
   choose a new one with. Their apps stay signed in.
-- Renaming them: change their **Name**, and their app login follows. Jonah renamed Jonah Reyes signs in to apps as jonah-reyes.
-  The old login stops working at once, and apps already signed in stay signed in.
+- Renaming them: change their **Name**, and their app login follows.
 
 Press a name on **People** to open their page, with **Settings** at the end, which only you have. Their **Connect** holds their app
 login, app password included, so you can help them sign in an app. [Who sees what](who-sees-what.md) is the list of what you see.
+
+## Activity and Watching now
+
+![Watching now: who is watching what, how far in, and on which device](images/activity.png)
+
+**Activity** shows who is watching what right now, under Watching now, and everything watched before: how far in, on which device,
+roughly where, and which stream. **Show** narrows it to some groups or people, and pressing a name opens that person’s own.
+[Privacy](../PRIVACY.md#what-a-hub-keeps) lists all it keeps.
 
 ## Groups
 
@@ -84,10 +91,8 @@ In someone’s **Settings**, tap their picture to choose one: **Browse packs**, 
 name beside it to change their display name: the name others in the hub and their apps see. Their app login stays made from their
 **Name**. People change both themselves too ([Your account](first-day.md#your-account)).
 
-**Avatar packs**, under **Hub → General**, are where the picture sheet gets its pictures from, in order. Every hub starts with
-the default gallery. **+ Add a pack source** takes any https `packs.json` address, and
-says how many packs it found there. Drag a source to change the order, or remove it; when two have the same pack, the higher one’s
-shows. With no sources at all, people choose a picture by its link.
+**Avatar packs**, under **Hub → General**, are where the picture sheet gets its pictures. **+ Add a pack source** takes another,
+and you can drag them into order.
 
 ## Leaving and removing
 
@@ -100,11 +105,7 @@ you get a notification, and **Needs a look** offers two buttons beside their nam
 
 Nothing happens by itself either way. You can also remove anyone, with **Remove** at the foot of their **Settings**.
 
-A circle TV on someone you remove goes back to asking who’s watching. If they were the last manager of a circle a member made, it
-passes to whoever has been in it longest, who is told, or goes if nobody is left in it.
-
-Someone moving to another hub joins it with that hub’s invite and starts afresh there. Their own Trakt and MDBList come with
-them: they connect them again on the new hub.
+A circle TV on someone you remove goes back to asking who’s watching.
 
 ---
 

@@ -118,8 +118,8 @@ It runs comfortably on Cloudflare’s free plan, and one click sets it up.
 
 ## What you need
 
-- A Cloudflare account. A household runs comfortably on its Free plan, which has room for about 50 people: on its busiest day,
-  a 12-person hub used a quarter of the plan’s daily requests. [What it costs](docs/setup.md#what-it-costs)
+- A Cloudflare account. A household runs comfortably on its Free plan; [What it costs](docs/setup.md#what-it-costs) has a real
+  hub’s numbers.
 - A key for a debrid service: TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
 - A free [TMDB](https://www.themoviedb.org/settings/api) key. A free [MDBList](https://mdblist.com/preferences/) key is optional,
   and fills the rows by streaming service and by genre.

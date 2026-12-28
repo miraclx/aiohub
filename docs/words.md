@@ -5,7 +5,7 @@ apps, in notifications and here.
 
 ## A
 
-- [Activity](keep-it-running.md#activity-and-watching-now): what was watched, how far in and on which device. Yours on your page;
+- [Activity](people.md#activity-and-watching-now): what was watched, how far in and on which device. Yours on your page;
   the whole hub’s for the manager.
 - [AIOMetadata](what-it-is.md#how-it-fits-together): the open server behind Home, posters, title pages and search. Your hub’s Home
   server is one.

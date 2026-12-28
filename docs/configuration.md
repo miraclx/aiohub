@@ -1,7 +1,7 @@
-# Settings
+# Site settings
 
-Almost everything is set on the site itself. This page is what the Worker reads from its own configuration: its secrets, and the
-`vars` in `wrangler.jsonc`.
+Almost everything is set on the site itself. These few are set where the site runs: the Worker’s secrets, and the `vars` in
+`wrangler.jsonc`.
 
 Set a secret with `npx wrangler secret put NAME`, or in the Cloudflare dashboard under your Worker’s Settings, Variables and
 Secrets. Change a var in `wrangler.jsonc` and deploy. A var added in the dashboard is replaced by `wrangler.jsonc` at the next
@@ -66,7 +66,7 @@ The few names only the tests use are in [Working on it](dev/README.md#settings-o
 `DB` is the D1 database, and `ASSETS` the built site. Both are declared in `wrangler.jsonc` and need no values from you.
 
 `wrangler.jsonc` also sets the compatibility flag `global_fetch_strictly_public`. Keep it: without it, the hub can’t reach a server
-or a refresher that is another Worker on your own `workers.dev` subdomain. <!-- learned:L-CF-02 -->
+or a refresher that is another Worker on your own `workers.dev` subdomain.
 
 Its schedule (`* * * * *`) wakes the Worker every minute. Leave it as it is. With `RUN_EVERY_MINUTE` unset, the background work runs
 every fifth minute, and the wake-ups between only ask whether any app has failed lately, so a failing Home server is still moved

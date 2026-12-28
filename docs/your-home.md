@@ -39,14 +39,14 @@ you just finished first.
 
 These are the kinds of row it can be, in the order a hub starts with:
 
-- **Before a big release**: the earlier films of a series with a new one out in the next two weeks or the last three.
-- **Remembering someone**: films with an actor who died in the last week.
-- **Because you watched**: titles like one you watched or downloaded lately, or one on your watchlist.
-- **More from a movie series** you’ve started, and **Pick back up**: a show you left partway, three weeks to a year ago.
-- **Seasonal**: Christmas and Halloween films, in season. **Best of the year**: from 15 December, the year’s best you haven’t seen.
-- **More with an actor** in two of your latest films and shows, and **More from a director** of your two latest films.
+- **Before a big release**: the earlier films, when a new one is near.
+- **Remembering someone**: films with an actor who has just died.
+- **Because you watched**: titles like one you watched lately, or one on your watchlist.
+- **More from a movie series** you’ve started, and **Pick back up**: a show you left partway.
+- **Seasonal**: Christmas and Halloween films, in season. **Best of the year**: the year’s best you haven’t seen, as it ends.
+- **More with an actor** and **More from a director**, from what you watched lately.
 - **New to stream** where you watch, and the **Top 10** on a streaming service there.
-- **Your genres**, the one you watch most lately, and **Something different**, a genre you haven’t been watching.
+- **Your genres**, the one you watch most, and **Something different**, one you haven’t been watching.
 - **Someone in the news**: off unless your manager turns it on.
 
 ## Keep, swap, or less like this
@@ -58,7 +58,7 @@ Tap a daily row on your **Home** tab and it opens. It says what the row holds to
 - **Keep**: the row stays as it is until you let it change.
 - **Today’s other options**, best first. Tap one and it takes the row at once.
 - **Less like this**: “Not from Arrival again” stops anything more coming from that title or person. **Less** moves its kind one
-  step down **Kinds of pick**; on the last kind, it offers **Don’t pick** instead.
+  step down **Kinds of pick**.
 
 Your apps get the change the next time they open Home.
 

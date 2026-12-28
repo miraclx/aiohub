@@ -15,8 +15,7 @@ different one, choose it under **Debrid account** on their own **Sources** tab. 
 - **Replace key** swaps a key. **Disconnect** asks first, and waits until nobody uses that account.
 - Real-Debrid allows one IP address at a time, so people watching from different places can trip it. A proxy set in AIOStreams
   avoids that: its login is under **Hub → General → Advanced**.
-- Every stream goes through the debrid account, so if it fails, nothing plays. A second debrid service in your AIOStreams setup
-  covers it ([Your debrid account](keep-it-running.md#your-debrid-account)).
+- If the debrid account fails, nothing plays: [Your debrid account](keep-it-running.md#your-debrid-account) says what covers it.
 
 ## Your library
 

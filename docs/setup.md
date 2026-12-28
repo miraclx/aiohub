@@ -34,9 +34,6 @@ Both ways end in the same place: a site of your own, and a one-time link that cr
 3. Leave the build command (`npm run build`) and the deploy command (`npm run deploy`) as they are, and press Deploy.
 4. Open `https://<your site>/#/setup/<your claim code>`.
 
-To be warned before a day’s requests run out, add one more secret under your Worker’s Settings, Variables and Secrets:
-`DAILY_REQUESTS`, set to `100000` on the Free plan.
-
 ### From a terminal
 
 ```sh
@@ -125,12 +122,14 @@ One hub of 18 people, from 8 to 27 December, each day:
 | Database rows written | 16,000 to 54,000 | 100,000 |
 | Database rows read | usually 2 to 3 million, and 5.5 million on the busiest day | 5,000,000 |
 
-<!-- cost: re-measure after the reads fix -->
 So a hub that size fits the Free plan on most days, and as a hub grows, the database reads run out first.
 
 The hub warns you before either runs out. Past 60% of the day’s requests, a bar on **People** says so and you get a notification.
 Past 70% of the day’s reads, **Needs a look** says so. **Hub → Status → Today** shows how much of both is used so far. If either
 runs out, the apps and the site stop until the day starts again at midnight UTC, and everything already saved stays.
+
+The requests warning needs your plan’s requests a day. The terminal setup asks for it; with the button, add the secret
+`DAILY_REQUESTS`, `100000` on the Free plan, under your Worker’s Settings, Variables and Secrets.
 
 Cloudflare’s paid plan is $5 a month, and lifts these limits far past what a hub uses. On it, set `DAILY_REQUESTS` to `0`, so the
 warnings meant for the Free plan stop.

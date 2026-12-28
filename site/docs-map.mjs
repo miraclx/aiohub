@@ -26,7 +26,7 @@ export const MAP = [
     ['sources.md', 'Where it plays from'],
     ['limits.md', 'Limits'],
     ['keep-it-running.md', 'Keep it running'],
-    ['configuration.md', 'Settings'],
+    ['configuration.md', 'Site settings'],
   ]},
   {label: 'Look it up', pages: [
     ['features.md', 'Everything it does'],

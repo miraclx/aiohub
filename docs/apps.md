@@ -1,7 +1,7 @@
 # Your apps
 
-Any Jellyfin app signs in to your hub, and most need nothing more. A few have choices of their own that can get in the way of
-yours; this page says what to set in each.
+Almost any app that plays from a media server signs in to your hub: the ones below, and any other Jellyfin app. Most need nothing
+more. A few have choices of their own that can get in the way of yours; this page says what to set in each.
 
 Which app for which screen, as **Connect → Where to watch** has them:
 
@@ -33,31 +33,28 @@ and if a title starts in the wrong language, look for a language setting in the 
 ## Odin
 
 - Audio: leave Odin’s Preferred audio on No Preference. Each title then starts in the audio you chose under **Playback →
-  Audio**. Any other Preferred audio in Odin wins over yours. <!-- learned:D-AU-1 -->
-- Subtitles: Odin starts each title with the subtitles that go with its audio. <!-- learned:L-PL-02 -->
+  Audio**. Any other Preferred audio in Odin wins over yours.
+- Subtitles: Odin starts each title with the subtitles that go with its audio.
 - Saving: the heart adds a film or show to your watchlist, and to your Trakt or MDBList watchlist with that sync on.
-  <!-- learned:L-PL-03 -->
 - Streams: Odin plays the top stream by itself. Right-click to choose another.
 - When you stop: leave the player. A player left open and paused keeps checking in, and uses up a daily limit if you have one.
-  <!-- learned:D-NT-2 -->
 
 ## Strand
 
 Strand picks audio and subtitles itself, from the file, so set them in Strand:
 
 - Audio: set Audio Language to English, or your own language. Strand’s “Original” plays whichever track the file marks as its
-  default, which is often a dub. For anime, set Anime Audio to Sub. <!-- learned:D-AU-1 -->
-- Subtitles: Strand’s own Auto-Select Subtitles chooses, preferring a track inside the file. <!-- learned:L-PL-08 -->
-- Signs: turn on Keep original ASS styling, so signs in anime are drawn as the release made them. <!-- learned:L-PL-08 -->
+  default, which is often a dub. For anime, set Anime Audio to Sub.
+- Subtitles: Strand’s own Auto-Select Subtitles chooses, preferring a track inside the file.
+- Signs: turn on Keep original ASS styling, so signs in anime are drawn as the release made them.
 - Saving: Strand’s Favorite saves to your watchlist here, and taking it off removes it. Strand’s own Watchlist goes to the
-  tracker you set in Strand, around your hub. <!-- learned:L-PL-01 -->
+  tracker you set in Strand, around your hub.
 
 ## Nuvio
 
 - New rows: Nuvio keeps its own copy of your rows, so a new row shows once you press Refresh libraries in Nuvio. **Connect**
   notes it beside your Nuvio, with **Set up automatic refresh** if your manager offers that.
 - Saving: Nuvio’s + adds to Nuvio’s own library, and reaches nothing else: not your watchlist, Trakt or MDBList.
-  <!-- learned:L-PL-03 -->
 
 ## AIOStreams apps
 
@@ -78,7 +75,6 @@ your server address. The first time, paste that address, then sign in with your 
 | Audio follows your choice | Yes, with Preferred audio on No Preference | No, set its Audio Language | Offered; its own setting may win |
 | Subtitles follow your choice | Yes | No, set Auto-Select Subtitles | Offered; its own setting may win |
 | New rows show at once | Yes | Yes | After Refresh libraries, or by itself if your hub set that up |
-| Signs in with a code | No | No | No |
 
 ---
 

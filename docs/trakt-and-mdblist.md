@@ -28,7 +28,7 @@ connecting again brings the rows back.
 ## Sync
 
 Sync writes what you watch in your apps to your account, and brings what you watch elsewhere into your apps. It’s off until you
-turn it on, from your own page. Right after you sign in to Trakt, its **Sync** switch is marked **Recommended**.
+turn it on, from your own page.
 
 What you watched here before sync was on is sent only if you say so: the card says “2 things you’ve watched aren’t on Trakt.”, with
 **Show them**, **Add them** and **Not now**.
@@ -38,14 +38,12 @@ With Trakt sync on:
 - What you watch reaches Trakt as it plays.
 - What you watch in other Trakt apps reaches your apps within about 20 minutes while you’re using them, and within about an hour
   otherwise.
-- If Trakt is down when you finish something, the finish goes later, dated when it really ended. If Trakt asks your hub to wait,
-  your **Accounts** tab says until when, and nothing is lost meanwhile.
+- If Trakt is down when you finish something, the finish goes later, dated when it really ended.
 - A play you delete on Trakt stays deleted, and an un-watch on Trakt’s site is never followed.
 
 With MDBList sync on, what you do in your apps reaches MDBList, starting with what you watched and saved before.
 
-The first time you turn a sync on, your hub makes your apps and that account match, once, in the background. It only adds, never
-removes, and you can keep watching meanwhile.
+The first time, your hub makes your apps and that account match. It only adds.
 
 **Sync my watchlist too**, on the Trakt card, makes titles you add or take off your Trakt watchlist change in your apps as well.
 What you save in your apps already reaches Trakt.
