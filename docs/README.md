@@ -24,7 +24,7 @@ In a hub:
 Running one:
 
 - [How do I add someone?](people.md#adding-people) A name, then a link they open.
-- [How do I set a limit for a child?](limits.md) Kids or Teens, and hours a day.
+- [How do I set a limit for a child?](limits.md) Kids or Teens, and how long a day.
 - [How do I update?](keep-it-running.md#updating) A few commands, and nobody is signed out.
 
 ## Start
