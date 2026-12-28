@@ -2279,7 +2279,7 @@ function ServerName({hub, update, toast}: {hub: Hub; update: PageProps['update']
 }
 /* Where the Picture sheet gets its avatars (learned:D-PX-2, D-PX-3): the hub's manifests, in order, a pack in two of them shown from the
    first. Each is named as the Picture sheet names it, by its manifest's own name, else its host (read once on this page; the preview reads
-   nothing). Reordered by the grip as every list on the site is (a pointer, a finger, or the keyboard), removed with Remove, and back to the
+   it through its fake, src/sample/fake.ts, as its Picture sheet does). Reordered by the grip as every list on the site is (a pointer, a finger, or the keyboard), removed with Remove, and back to the
    default list with the reset beside the heading, shown only once it differs, as any hub setting's. Each change saves at once. An address
    is read before it is added (worker/api.ts, the avatars route), and what it holds is said. */
 function AvatarPacks({hub, update, toast}: {hub: Hub; update: PageProps['update']; toast: Toast}) {
@@ -2287,7 +2287,6 @@ function AvatarPacks({hub, update, toast}: {hub: Hub; update: PageProps['update'
   const [, setNamed] = useState(0);
   const usual = sources.length === 1 && sources[0] === AVATAR_GALLERY_URL, full = sources.length >= AVATAR_SOURCES_MAX;
   useEffect(() => {
-    if (SAMPLE) return;
     let alive = true;
     void Promise.all(sources.filter(url => !sourceNames.has(url)).map(readSource)).then(read => {if (alive && read.length) setNamed(count => count + 1);});
     return () => {alive = false;};

@@ -30,9 +30,12 @@ const ALSO = new Set(['Menlo', '.蘋方 UI-簡', 'Zapf Dingbats']);
 // (`tall`: a phone with room for a whole sheet, which a phone's height cuts short.)
 const SIZES = {desktop: {width: 1280, height: 900}, phone: {width: 390, height: 844}, tall: {width: 390, height: 1500}};
 const recorded = JSON.parse(readFileSync(join(ROOT, 'src', 'sample', 'recorded.json'), 'utf8'));
-// Evening where the pictures are: the time zone whose clock reads about 9 PM at the recording's own time (Etc/GMT+N is N hours behind UTC).
-const AHEAD = ((21 - new Date(recorded.at * 1000).getUTCHours() + 36) % 24) - 12;
-const ZONE = AHEAD ? `Etc/GMT${AHEAD > 0 ? '-' : '+'}${Math.abs(AHEAD)}` : 'Etc/UTC';
+// Where the pictures are: one zone, two hours ahead of UTC (Etc/GMT-2), so a day's picks (FORYOU_HOUR, 5 UTC unset) read 7:00 AM in every
+// picture, and the recording, made at 19:xx UTC (tests/run.sh sample), reads about 9 PM.
+const AHEAD = 2, ZONE = 'Etc/GMT-2';
+// A daily row's sheet down to its first other option, unless that one names Netflix (a word the pages keep out): then to Keep.
+const notNetflix = async page => {const first = page.locator('dialog[open] ul.options > li').first();
+  return /Netflix/.test(await first.innerText()) ? page.locator('dialog[open] button', {hasText: /^Keep “/}).first() : first;};
 // Seconds to move the clock by so that a moment of the recording (a Unix time) reads `hour`:`minute` on the page: the nearest such move,
 // whichever minute of the hour the recording happened to be made in.
 const readsAt = (stamp, hour, minute) => {const day = 86_400, off = ((hour * 3600 + minute * 60 + 30 - (stamp + AHEAD * 3600)) % day + day) % day; return off > day / 2 ? off - day : off;};
@@ -59,7 +62,7 @@ const headed = text => page => page.locator('section, .section-head', {has: page
 export const SHOTS = [
   {name: 'member-home', steps: as('nora', 'home'), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row:nth-child(4)', cut: true, member: true, themes: ['dark', 'light'], size: 'phone'},
   // A daily row opened, down to Keep and the first two other options.
-  {name: 'daily-row', steps: then(as('nora', 'home'), page => page.locator('.rows .row[data-place]').first().locator('.row-open').click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: 'dialog[open] ul.options > li:nth-child(2)', above: 0, below: 6, member: true, size: 'tall'},
+  {name: 'daily-row', steps: then(as('nora', 'home'), page => page.locator('.rows .row[data-place]').first().locator('.row-open').click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: notNetflix, above: 0, below: 6, member: true, size: 'tall'},
   {name: 'activity', steps: open('/activity'), ready: 'ul.now li', crop: '.app', from: page => page.locator('main h2', {hasText: 'Watching now'}), to: 'ul.now', size: 'desktop'},
   // After the hub moved Home by itself: the Home server card alone.
   // The Home server's move, read 8:48 PM as in the story's Wednesday (docs/dev/story.md), here and on the landing.
@@ -180,7 +183,7 @@ async function shoot(browser, shot, theme) {
     if (errors.length) throw new Error(`${shot.name}: ${errors.join('; ')}`);
     // The element, from its top or `from`'s to its bottom or `to`'s, with room around it as the page has it, never wider than the page.
     const found = which => typeof which === 'function' ? which(page) : page.locator(which).first(), boxOf = async which => {
-      const box = await found(which).boundingBox(); if (!box) throw new Error(`${shot.name}: ${String(which)} is not on the page`); return box;};
+      const box = await (await found(which)).boundingBox(); if (!box) throw new Error(`${shot.name}: ${String(which)} is not on the page`); return box;};
     // (Measured from the top of the page, as the picture is taken: a step may have scrolled it.) `above`: less room on top, where the
     // element above comes close (`below`, the same under it); `cut`: none below, the picture ending on a line of a list that goes on.
     await page.evaluate(() => window.scrollTo(0, 0));

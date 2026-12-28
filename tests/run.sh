@@ -197,7 +197,11 @@ lock() {
   done
   echo "Another run of the tests (pid $_pid) is still going in this checkout after 20 minutes. Stop it, or wait."; exit 1
 }
-if [ "$1" = "sample" ]; then shift; lock; migrate; run sample "$@"; exit "$(cat "$LOGS/sample.status")"; fi
+# Recorded as if at 19:xx UTC (the minutes as they are), whenever it is run: the pictures' zone (scripts/shots.mjs, two hours ahead)
+# reads it about 9 PM, and the day's picks 7:00 AM. A check, or a shift given, is left as it is.
+if [ "$1" = "sample" ]; then shift
+  case " $* " in *" --check "*) ;; *) [ -n "$AIOHUB_TEST_SHIFT" ] || export AIOHUB_TEST_SHIFT="$(node -e 'console.log(((19 - new Date().getUTCHours() + 24) % 24) / 24)')";; esac
+  lock; migrate; run sample "$@"; exit "$(cat "$LOGS/sample.status")"; fi
 # The arguments: the browser, a screenshot folder, then --only with its parts and patterns.
 CHROMIUM='' SHOTS='' PARTS='api browser aiom sample' PATTERN=''
 case $1 in --only) ;; *) CHROMIUM=$1; shift;; esac

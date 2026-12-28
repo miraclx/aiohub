@@ -45,7 +45,7 @@ main > section { margin-bottom: 64px; }
 .more { color: var(--accent); font-weight: 600; font-size: 15px; display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); }
 .more::after { content: '→'; transition: transform .15s; }
 .more:hover::after { transform: translateX(3px); }
-.mores { display: flex; flex-wrap: wrap; gap: 0 22px; }
+.mores { display: flex; flex-direction: column; align-items: flex-start; }
 
 /* The picture's stage: a soft panel with the hub's own dark pictures (docs/images) framed in it, a phone's width at most, so a picture
    shows at about its own size and stays readable. `cut`: a picture that stops partway down a card, ending in a fade. */

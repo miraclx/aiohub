@@ -18,7 +18,7 @@ If the only stream names a reason, it’s [today’s limit](#limit-reached) or [
 ### A row is gone
 
 A row with nothing in it for you right now stays off your apps until it has something. Your page keeps it in its place and says
-what fills it, like “Needs Trakt or MDBList” or “No pick today, picks again tomorrow at 6:00 AM”. Gone from **Home** on your page
+what fills it, like “Needs Trakt or MDBList” or “No pick today, picks again tomorrow at 7:00 AM”. Gone from **Home** on your page
 too? Ask your manager. [Rows](your-home.md#rows)
 
 ### Today’s limit

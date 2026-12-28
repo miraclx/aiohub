@@ -218,7 +218,7 @@ const JOINED = ['nora', 'theo', 'jonah', 'priya'], HOME = {city: 'Lagos', countr
 // Nora, Theo and Jonah share a house; Priya lives across town (docs/dev/story.md).
 // Player apps as they name themselves (the Client and Device of their sign-in, worker/front.ts).
 const DEVICES = {
-  nora: [{key: 'tv', app: 'Strand', name: 'Living room TV', where: HOME}, {key: 'phone', app: 'Streamyfin', name: 'Nora’s iPhone', where: HOME}],
+  nora: [{key: 'tv', app: 'Strand', name: 'Nora’s Apple TV', where: HOME}, {key: 'phone', app: 'Streamyfin', name: 'Nora’s iPhone', where: HOME}],
   theo: [{key: 'tablet', app: 'Nuvio', name: 'Theo’s tablet', where: HOME}],
   jonah: [{key: 'tv', app: 'Odin', name: 'Apple TV', where: HOME}, {key: 'laptop', app: 'Jellyfin Web', name: 'Chrome', where: HOME}],
   priya: [{key: 'phone', app: 'Strand', name: 'Priya’s iPhone', where: ACROSS}],
