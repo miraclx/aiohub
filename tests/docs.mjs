@@ -14,7 +14,7 @@ import {existsSync, readFileSync, readdirSync, statSync} from 'node:fs';
 import {dirname, join, normalize, relative, sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {anchorsOf, headingsOf, prose} from '../scripts/anchors.mjs';
-import {MAP, movedTo} from '../site/docs-map.mjs';
+import {GO, MAP, movedTo} from '../site/docs-map.mjs';
 
 // The pictures scripts/shots.mjs makes (the plan's table): <name>.png, and <name>-light.png for those with a light one.
 // What a member reads: never a word of them being paused. The front doors and Look it up are read by both, so they are held as a
@@ -162,6 +162,13 @@ export function check(root, {rewritten = REWRITTEN} = {}) {
   for (const file of CODE.flatMap(dir => walk(root, dir, CODE_TEXT))) {
     read(file).split('\n').forEach((line, n) => {
       for (const [path] of line.matchAll(/\bdocs\/[\w/.-]*?\.md\b/g)) if (!has(path)) problems.push(`${file}:${n + 1} names ${path}, which is not there`);
+    });
+  }
+  // A lasting address the hub links to (aiohub.pages.dev/go/<key>) has a page: its key is in site/docs-map.mjs's GO, which the site's
+  // _redirects are written from (scripts/site.mjs).
+  for (const file of ['src', 'worker'].flatMap(dir => walk(root, dir, CODE_TEXT))) {
+    read(file).split('\n').forEach((line, n) => {
+      for (const [, key] of line.matchAll(/\baiohub\.pages\.dev\/go\/([\w-]+)/g)) if (!Object.hasOwn(GO, key)) problems.push(`${file}:${n + 1} links /go/${key}, which site/docs-map.mjs has no page for`);
     });
   }
   // The product pages: everything but the developers' (docs/dev/, held to none of the product rules). By path, never by a file's name:

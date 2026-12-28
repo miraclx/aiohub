@@ -825,11 +825,11 @@ const seenAt = (device: Device) => {
 };
 /* AIOStreams' own web player: what the site links to unless it names another (WEB_PLAYER, worker/util.ts). */
 const AIOSTREAMS_PLAYER = 'https://web.aiostreams.org';
-/* The docs, read on GitHub (the repo is public; its main branch): a member's own two, on their You and Connect, and the manager's Help on
-   their account page. Each opens in a new tab. */
-const DOCS = 'https://github.com/miraclx/aiohub/blob/main/';
-const Doc = ({path, children}: {path: string; children: ReactNode}) => <a className="link" href={`${DOCS}${path}`} target="_blank" rel="noreferrer">{children}</a>;
-const Guides = () => <p className="muted small guides"><Doc path="docs/first-day.md">What to expect</Doc> · <Doc path="docs/apps.md">Set up your app</Doc></p>;
+/* The docs, on the public site, by their lasting /go/ addresses (site/docs-map.mjs, GO), so a hub of any age keeps landing on the page that
+   holds it now: a member's own two, on their You and Connect, and the manager's Help on their account page. Each opens in a new tab.
+   Written out whole, so tests/docs.mjs can hold that each key has a page. */
+const Doc = ({href, children}: {href: string; children: ReactNode}) => <a className="link" href={href} target="_blank" rel="noreferrer">{children}</a>;
+const Guides = () => <p className="muted small guides"><Doc href="https://aiohub.pages.dev/go/first-day">What to expect</Doc> · <Doc href="https://aiohub.pages.dev/go/apps">Set up your app</Doc></p>;
 const APP_PICKS: [string, [string, string][]][] = [
   ['Apple TV · iPhone · iPad', [['Odin', 'https://odinapp.dev/'], ['Strand', 'https://watchstrand.app/']]],
   ['Mac', [['AIOStreams', 'https://aiostreams.org/download/'], ['Strand', 'https://watchstrand.app/'], ['Odin', 'https://odinapp.dev/'], ['Nuvio', 'https://nuvio.tv/']]],
@@ -2768,7 +2768,7 @@ export function AccountPage({hub, update, toast, go, live}: PageProps) {
   const [stays, setStays] = useState('');
   const [backing, setBacking] = useState(false);
   return <>
-    <div className="person-head"><Avatar name={hub.me.name} size={64}/><div><h1>Your account</h1><p className="muted">You run this hub. <Doc path="docs/README.md">Help</Doc></p></div></div>
+    <div className="person-head"><Avatar name={hub.me.name} size={64}/><div><h1>Your account</h1><p className="muted">You run this hub. <Doc href="https://aiohub.pages.dev/go/docs">Help</Doc></p></div></div>
     <h3 className="sub first">Sign-in</h3>
     <div className="card settings">
       <Setting title="Hub code" hint="You sign in with this code and your password."><span className="secret"><code>{hub.code}</code><button type="button" className="ghost small" onClick={() => copyText(hub.code, toast)}>Copy</button></span></Setting>
@@ -3077,7 +3077,7 @@ export function TvGate({live, toast, hub, person, tv, given}: {live: Live; toast
   </form>;
 }
 /* How to run a copy of your own, for a site that is not taking new hubs (the sign-in page). */
-const SETUP_GUIDE = 'https://github.com/miraclx/aiohub/blob/main/docs/setup.md';
+const SETUP_GUIDE = 'https://aiohub.pages.dev/go/setup';
 export function SignInPage({live, toast, canCreate}: {live: Live; toast: Toast; canCreate: boolean}) {
   // This browser remembers the last hub code used on it, so signing out never loses it.
   const [user, setUser] = useState(() => hubCode.get()), [pass, setPass] = useState(''), [code, setCode] = useState(''), [lost, setLost] = useState(false), [busy, setBusy] = useState(false);

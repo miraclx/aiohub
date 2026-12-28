@@ -1151,10 +1151,11 @@ await guest.goto(BASE + '/#/me/playback'); await guest.getByText('Set for you by
   await guest.setViewportSize({width: 390, height: 844}); await guest.unroute('**/api/state', everywhere);}
 await guest.goto(BASE + '/#/me/connect'); await guest.locator('.creds code').filter({hasText: /^ada$/}).waitFor(); await guest.getByRole('button', {name: 'Show'}).click(); // her login, as kept: learned:D-PE-18
 await guest.getByLabel('Password', {exact: true}).filter({hasText: password}).waitFor(); // the player password, not the one just chosen
-// The docs a member is sent to (pages.tsx, Guides), on the repo's main branch, each in a new tab: under Connect, and again under You.
-const DOCS = 'https://github.com/miraclx/aiohub/blob/main/';
+// The docs a member is sent to (pages.tsx, Guides), by their lasting address on the public site, each in a new tab: under Connect, and
+// again under You.
+const DOCS = 'https://aiohub.pages.dev/go/';
 const guides = async page => {
-  for (const [name, path] of [['What to expect', 'docs/first-day.md'], ['Set up your app', 'docs/apps.md']]) {
+  for (const [name, path] of [['What to expect', 'first-day'], ['Set up your app', 'apps']]) {
     const link = page.getByRole('link', {name, exact: true}); await link.waitFor();
     assert.equal(await link.getAttribute('href'), DOCS + path); assert.equal(await link.getAttribute('target'), '_blank');
   }
@@ -3587,8 +3588,8 @@ assert.deepEqual(await shade(), ['#0d0e12', '#0d0e12']); await owner.emulateMedi
 await owner.emulateMedia({colorScheme: 'no-preference'}); await owner.waitForTimeout(200); await owner.emulateMedia({colorScheme: 'dark'}); await owner.waitForTimeout(200); assert.deepEqual(await shade(), ['#0d0e12', '#0d0e12']);
 // The accent, under Appearance: a swatch for each, the chosen one checked; picking one recolours the page at once and is kept.
 await owner.goto(BASE + '/#/account'); const accents = owner.getByRole('radiogroup', {name: 'Accent'});
-// Help, on the manager's account page: the docs' home, on the repo's main branch (pages.tsx, Doc).
-assert.equal(await owner.getByRole('link', {name: 'Help', exact: true}).getAttribute('href'), DOCS + 'docs/README.md');
+// Help, on the manager's account page: the docs' home, by its lasting address (pages.tsx, Doc).
+assert.equal(await owner.getByRole('link', {name: 'Help', exact: true}).getAttribute('href'), DOCS + 'docs');
 assert.equal(await accents.getByRole('radio').count(), 5); assert.equal(await accents.getByRole('radio', {name: 'Violet'}).getAttribute('aria-checked'), 'true');
 await accents.getByRole('radio', {name: 'Violet'}).focus(); await owner.keyboard.press('ArrowRight'); assert.equal(await accents.getByRole('radio', {name: 'Amber'}).getAttribute('aria-checked'), 'true', 'the arrow keys move between them'); await owner.locator('.accents small', {hasText: 'Amber'}).waitFor();
 await accents.getByRole('radio', {name: 'Amber'}).click(); assert.equal(await owner.evaluate(() => document.documentElement.dataset.accent), 'amber');
@@ -3618,7 +3619,7 @@ assert.equal(await owner.getByLabel('Hub code').inputValue(), hubCode, 'sign-in 
   assert.equal(await closed.textContent(), 'This site isn’t taking new hubs. Try the preview, or run your own.'); assert.equal(await owner.getByRole('link', {name: 'Create a hub'}).count(), 0);
   assert.equal(await closed.getByRole('link', {name: 'Try the preview'}).getAttribute('href'), '/?sample');
   const own = closed.getByRole('link', {name: 'run your own'});
-  assert.deepEqual([await own.getAttribute('href'), await own.getAttribute('target'), await own.getAttribute('rel')], ['https://github.com/miraclx/aiohub/blob/main/docs/setup.md', '_blank', 'noreferrer']);
+  assert.deepEqual([await own.getAttribute('href'), await own.getAttribute('target'), await own.getAttribute('rel')], ['https://aiohub.pages.dev/go/setup', '_blank', 'noreferrer']);
 }
 await owner.getByLabel('Password').fill('correct horse'); await owner.getByRole('button', {name: 'Sign in'}).click(); await owner.getByText('Add someone to Family').waitFor();
 // A message that appears while a sheet is open must sit above the sheet's dimmed, blurred backdrop, and the button must not fire twice.
