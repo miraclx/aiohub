@@ -1,7 +1,8 @@
 # Limits
 
-Thursday, Theo’s phone says “You’ve used 80% of today’s limit.”, and later the limit is reached with ten minutes of a film left.
-Sam’s **Needs a look** says so, with **Add 10% today** beside it, and Theo sees the ending.
+Thursday, Theo, who is ten, reads “You’ve used 80% of today’s limit.” on their phone, and later the limit is reached with ten
+minutes of a film left. **Needs a look** says so to Sam, who runs the hub, with **Add 10% today** beside it, and Theo sees the
+ending.
 
 ## Content limits
 

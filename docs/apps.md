@@ -19,7 +19,7 @@ Which app for which screen, as **Connect → Where to watch** has them:
 Every app signs in with the three things under **Connect → Your app login**:
 
 - **Server**: your hub’s address for apps.
-- **Username**: made from your name in lower case. Nora signs in as nora.
+- **Username**: made from your name in lower case. Nora, a member of the hub, signs in as nora.
 - **Password**: your app password, which works only in apps, never on your page.
 
 The AIOStreams apps can sign in with a code instead: [A TV of your own, with a code](first-day.md#a-tv-of-your-own-with-a-code).

@@ -1,7 +1,7 @@
 # Your Home
 
-Monday lunchtime, Nora finishes Arrival, and soon a new row on Nora’s Home says “Because you watched Arrival”. Nora likes it,
-opens it on their page and presses **Keep “Because you watched Arrival”**, so it stays.
+Monday lunchtime, Nora, who shares a house with Theo and Jonah, finishes Arrival, and soon a new row on Nora’s Home says “Because
+you watched Arrival”. Nora likes it, opens it on their page and presses **Keep “Because you watched Arrival”**, so it stays.
 
 Your Home is the rows your apps open on, made for you alone. A few of them are new each day, and each one says why it’s there.
 

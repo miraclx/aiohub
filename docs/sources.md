@@ -1,7 +1,7 @@
 # Where it plays from
 
-Friday, Sam adds an anime source by its link under **Hub → Sources**. A week later, the line under it says “6 of them nothing
-else had”, so it stays.
+Friday, Sam, who runs the hub, adds an anime source by its link under **Hub → Sources**. A week later, the line under it says “6 of
+them nothing else had”, so it stays.
 
 ## Debrid accounts
 

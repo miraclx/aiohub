@@ -1,7 +1,7 @@
 # Shape Home
 
-Saturday, Sam drags Top Rated Movies higher on Family’s Home, and the next time Nora, Theo and Jonah open their apps, it’s higher
-on theirs too. Theo had switched that row off on their own Home, so for Theo it stays off.
+Saturday, Sam, who runs the hub, drags Top Rated Movies higher on Family’s Home, and the next time Nora, Theo and Jonah open their
+apps, it’s higher on theirs too. Theo had switched that row off on their own Home, so for Theo it stays off.
 
 ## Levels, following and changed
 

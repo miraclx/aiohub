@@ -1,7 +1,7 @@
 # Watch together
 
-Tuesday, Jonah and Priya want to see the same film, two homes apart. Jonah presses **Start** on the **Watch together** card, Priya
-taps **Join** on the notification, and whatever either of them plays counts for both.
+Tuesday, Jonah and Priya, who lives across town, want to see the same film. Jonah presses **Start** on the **Watch together** card,
+Priya taps **Join** on the notification, and whatever either of them plays counts for both.
 
 A watch session marks what you play as watched for everyone in it, each on their own screen, in their own history.
 

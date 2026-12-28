@@ -1,8 +1,8 @@
 # Press play
 
-Monday evening, Jonah presses play on an anime film, and it starts in English, Jonah’s own language, with subtitles for only the
-signs and songs on screen. The top stream is a large file and the Wi-Fi upstairs is slow tonight, so Jonah picks a smaller one,
-once, and the film plays to the end.
+Monday evening, Jonah, who shares a house with Nora and Theo, presses play on an anime film, and it starts in English, Jonah’s own
+language, with subtitles for only the signs and songs on screen. The top stream is a large file and the Wi-Fi upstairs is slow
+tonight, so Jonah picks a smaller one, once, and the film plays to the end.
 
 Press play in any app signed in to your hub and the stream at the top is the right file, in a language you follow, with the
 subtitles that go with it. Leave auto-play on.
