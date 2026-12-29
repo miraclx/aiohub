@@ -817,6 +817,8 @@ a.primary.button { display: inline-flex; align-items: center; min-height: 34px; 
 .server-facts dt { color: var(--muted); }
 .server-facts dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 520px) { .server-facts { grid-template-columns: minmax(0, 1fr); gap: 2px; } .server-facts dd { margin-bottom: 8px; } }
+/* A server's own name, under its facts (src/pages.tsx, ServerSheet). */
+.settings.gap.server-name-card { margin: 0 0 16px; }
 .server-text { display: grid; gap: 2px; min-width: 0; }
 .server-text strong { font-weight: 600; overflow-wrap: anywhere; }
 .server-text small { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }

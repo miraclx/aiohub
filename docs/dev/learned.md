@@ -1038,6 +1038,24 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `worker/api.ts` (pickServers, setHost), `worker/uptime.ts` (pickableOf, PICK_FLOOR, knownUptimes), `src/pages.tsx` (SetupPage), `wrangler.jsonc`
 - Home: [setup.md](../setup.md), Choose your servers.
 
+### D-FO-4 Every server can have a name, and its address always shows under it
+- Decided: 29 Dec, by the owner (asked why a backup server of the manager's own gets no name; "ah fairs" to the rule below, then
+  "sure go for it"). In the preview, the hub's own servers carry a typed name, so every row in its pictures shows a name over an address.
+- Reason: a server named only by the tracker ("Lighthouse", in real hubs a volunteer's handle) does not say which server it is, and a
+  manager's own server, not on the tracker, could only show its address.
+- Rule (the owner's): any server on the lists can have a name. A server the tracker lists has the tracker's name by itself; the manager
+  can type their own ("Ours", "Home box") when adding a server or in its details, and a typed name wins. Cleared, the tracker's name
+  comes back, else the address. The address always shows under the name on its row ("Lighthouse" over "aiometadata.lighthouse.example.net
+  · In use · Working"); with no name the address is the title, said once. Everything that names a server uses the same name: the
+  card's lines, the keys line, Needs a look and the notifications to the manager.
+- Mine: the name is kept in the hub's data by host (`hostNames`), so it stays with a server wherever it moves on its
+  list and needs no migration; a hub kept before has none and reads as before. A server leaving its list keeps its name while its row
+  shows; names of servers on neither list go when any name is next saved. 40 characters at most. The field in a server's details saves
+  as it is left, as a circle's name does; the add form's name is a second field, optional, applied to a public server picked too.
+- Code: `worker/api.ts` (setHostName, HubData.hostNames, saveHub, failoverShown, needsNow), `worker/failover.ts` (namer), `src/pages.tsx`
+  (nameOf, trackerName, ServerLine, addressBefore, ServerSheet, ServerList), `src/ui.tsx` (NameField, `optional`), `scripts/record-sample.mjs` (servers)
+- Home: [keep-it-running.md](../keep-it-running.md), Servers and the backup.
+
 ## Notifications
 
 ### D-NT-1 Notifications go to the device itself (Web Push), built in; an ntfy address is an extra place they also go

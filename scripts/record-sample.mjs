@@ -426,9 +426,11 @@ async function notifications() {
 }
 /* A second server on each list, kept ready. Then, an hour and ten minutes ago, the Home server stopped answering: everyone's apps failed
    on it and its own check failed twice, a minute apart, so the hub moved everyone to the second by itself (worker/failover.ts). An hour
-   on, the first answered its hourly check again, and it is the backup now, kept ready. */
+   on, the first answered its hourly check again, and it is the backup now, kept ready. The manager's own servers have a name they gave
+   them, Ours (worker/api.ts, setHostName), and the public ones the tracker's, so the card shows both kinds. */
 async function servers() {
   await ok(owner, 'PUT', '/api/host/homes', {list: [HOME2]}); await ok(owner, 'PUT', '/api/host/streams', {list: [STREAMS2]});
+  await ok(owner, 'PUT', '/api/host/name', {url: UP, name: 'Ours'});
   for (let n = 0; n < 12 && !(await stateOf()).homesAlso?.[0]?.ready; n++) await step('homes');
   for (let n = 0; n < 12 && !(await stateOf()).streamsAlso?.[0]?.ready; n++) await step('streams');
   const hubId = sql('SELECT id FROM hubs')[0].results[0].id, at = Math.floor(Date.now() / 60_000) * 60_000 - 70 * 60_000 + 17_000;
@@ -504,6 +506,8 @@ function scrubbed(answers) {
     if (hub?.homesAlso) hub.homesAlso = home(hub.homesAlso);
     if (hub?.failover?.moved) hub.failover.moved = home(hub.failover.moved);
     for (const list of [hub?.failover?.failing, hub?.failover?.leaving, hub?.leaving]) for (const [n, item] of (list ?? []).entries()) if (item.side === 'home') list[n] = home(item);
+    // (The stand-in's name is both of the manager's own servers' names.)
+    if (hub?.hostNames) hub.hostNames = Object.fromEntries(Object.entries(hub.hostNames).flatMap(([host, name]) => host === new URL(UP).host ? [[new URL(MINE.home).host, name], [new URL(MINE.streams).host, name]] : [[host, name]]));
   }
   const text = JSON.stringify(answers).replaceAll(HOME2, PUBLIC.home).replaceAll(new URL(HOME2).host, new URL(PUBLIC.home).host)
     .replaceAll(STREAMS2, PUBLIC.streams).replaceAll(new URL(STREAMS2).host, new URL(PUBLIC.streams).host).replaceAll(`${UP}/api/auth/trakt`, `${MINE.home}/api/auth/trakt`).replaceAll(`${UP}/jellyfin`, `${MINE.home}/jellyfin`).replaceAll(UP, MINE.streams).replaceAll(BASE, '{site}').replaceAll(BASE.replace('127.0.0.1', 'localhost'), '{site}')

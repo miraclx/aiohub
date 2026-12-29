@@ -41,6 +41,11 @@ under it that passes. A server moves back up only when you drag it.
 **+ Add a server**, under each list, offers the public servers with their uptime over the last 30 days, and takes any address. The
 hub checks a server before it adds it. **Remove**, in a server’s details, asks first.
 
+Every server can have a name. A public one comes named by the uptime tracker, Lighthouse, say. Your own you can name yourself, Ours or
+Home box, as you add it or later under **Name** in its details, and your name wins over the tracker’s. Its address always shows under
+the name, so you can tell which server it is. Everything that mentions the server uses that name: the lines under each list, **Needs a
+look** and your notifications. Clear the name and the tracker’s comes back, or the address when the tracker doesn’t list it.
+
 ### When the Home server stops
 
 About three minutes after the first failures, everyone is on the backup. Apps stay signed in, because the address they use never

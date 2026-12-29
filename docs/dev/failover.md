@@ -229,24 +229,36 @@ Your hub stands on two outside services, each with a list. The top one is live. 
 and if the top one fails, the hub moves everyone there by itself and tells you.
 
 Home server       AIOMetadata                                  Drag to reorder. The top one is live.
-  ⋮⋮ Lighthouse   In use since 19:42: Lantern stopped answering · 99.88% up over 30 days        ›
-  ⋮⋮ Northgate    Backup · Getting ready: 7 of 12 · 98.2% up over 30 days                      ›
-  ⋮⋮ Cobalt       Standing by · still set up for 12 people until 15 Dec, then cleared         ›
-  ⋮⋮ Lantern      Not answering since 19:40   (greyed)                                          ›
-     Foxglove     Leaving · removing setups, 9 of 12 done   (greyed, no grip)
+  ⋮⋮ Lighthouse                                                                                  ›
+     aiometadata.lighthouse.example.net · In use since 19:42: Lantern stopped answering · 99.88% up over 30 days
+  ⋮⋮ Northgate                                                                                   ›
+     aiometadata.northgate.example.org · Backup · Getting ready: 7 of 12 · 98.2% up over 30 days
+  ⋮⋮ Cobalt                                                                                      ›
+     aiometadata.cobalt.example.org · Standing by · still set up for 12 people until 15 Dec, then cleared
+  ⋮⋮ Lantern   (greyed)                                                                          ›
+     aiometadata.lantern.example.net · Not answering since 19:40
+     Foxglove   (greyed, no grip)
+     aiometadata.foxglove.example · Leaving · removing setups, 9 of 12 done
   History brought over to Lighthouse for 12 people.
   7 old setups on Lantern still to be removed.
   [+ Add a server]
 Stream server  AIOStreams                                      Drag to reorder. The top one is live.
-  ⋮⋮ streams.example        In use · Working                                                 ›
-  ⋮⋮ backup.example         Backup · Ready (2 sources not offered there)                     ›
-  ⋮⋮ spare.example          Standing by                                                      ›
-Your keys are kept on Lighthouse, streams.example, Northgate and backup.example; on Cobalt until 15 Dec; and on Lantern until the old setups
+  ⋮⋮ Ours                                                                                        ›
+     streams.example · In use · Working
+  ⋮⋮ backup.example                                                                              ›
+     Backup · Ready (2 sources not offered there)
+  ⋮⋮ spare.example                                                                               ›
+     Standing by
+Your keys are kept on Lighthouse, Ours, Northgate and backup.example; on Cobalt until 15 Dec; and on Lantern until the old setups
 there are removed.
 ```
 
 (Built 7 December, the Servers block redesigned; rows by tier the same day: tiered readiness, above. Servers are named as the uptime
-tracker names them, the address only in a server's detail. 8 December: one that stopped being the next in line says until when its setups
+tracker names them, the address only in a server's detail. 29 December (learned:D-FO-4): every server can have a name of the manager's
+own (api.ts, setHostName; kept in the hub's data by host, `hostNames`), which wins over the tracker's; cleared, the tracker's again, else
+the address. A named row says its address first on its second line ("Ours" over "aiometadata.example.com · Backup · Ready"), so a name
+never stands alone; with no name the address is the title, said once. Every line that names a server, on the card and in Needs a look
+and the notifications, goes by the same name (failover.ts, namer). 8 December: one that stopped being the next in line says until when its setups
 stay (api.ts, keptUntil: only while the hub still holds some there); the keys line names where keys are, each server once (pages.tsx,
 keysLine), where it read "on the live server and the next in line" through that week; old setups are a line under their list by the
 server's name, not a note on its row (on the live row they read as its fault); "History brought over" is the last move's, shown while some

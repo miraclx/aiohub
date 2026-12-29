@@ -2804,7 +2804,19 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   await owner.reload(); await rows('home').first().locator('.grip').waitFor(); assert.equal(await rows('home').first().getByRole('button').count(), 2, 'the grip and the row itself');
   let sheet = await opened(owner, 'home', 0); text = await sheet.textContent();
   assert.ok(text.includes(`Address${UP}`) && text.includes('StatusIn use · Working') && text.includes('This one is in use, so it can’t be removed. Move another to the top first.') && !/—|cloudflare/i.test(text), text);
-  assert.equal(await sheet.getByRole('button', {name: 'Remove'}).count(), 0); await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'});
+  assert.equal(await sheet.getByRole('button', {name: 'Remove'}).count(), 0);
+  // Named from its sheet, saved as the field is left (as a circle's name is): the name over its address on the row, the sheet and the keys
+  // line named by it (the one stand-in is both lists' server in use, so both say it); cleared, the address again, said once.
+  const nameField = sheet.getByLabel('Name of this server'); assert.equal(await nameField.inputValue(), ''); assert.equal(await nameField.getAttribute('placeholder'), '127.0.0.1');
+  await sheet.getByText('Leave empty to show the address.', {exact: true}).waitFor();
+  await nameField.fill('Ours'); await nameField.press('Enter'); await toast(owner).filter({hasText: 'Renamed'}).waitFor(); await sheet.getByRole('heading', {name: 'Ours', exact: true}).waitFor();
+  await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'});
+  await rows('home').first().locator('strong').getByText('Ours', {exact: true}).waitFor(); assert.deepEqual([await state('home'), await state('streams')], ['127.0.0.1 · In use · Working', '127.0.0.1 · In use · Working']);
+  assert.equal(await card.locator('.keys-line').textContent(), 'Your keys are kept on Ours.'); assert.deepEqual((await shownHub()).hostNames, {[new URL(UP).host]: 'Ours'});
+  sheet = await opened(owner, 'home', 0); assert.equal(await sheet.getByLabel('Name of this server').inputValue(), 'Ours');
+  await sheet.getByLabel('Name of this server').fill(''); await sheet.getByLabel('Name of this server').press('Enter'); await toast(owner).filter({hasText: 'Back to the address'}).waitFor();
+  await sheet.getByRole('heading', {name: '127.0.0.1', exact: true}).waitFor(); await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'});
+  assert.equal(await state('home'), 'In use · Working'); assert.equal((await shownHub()).hostNames, undefined);
   // The Streams list: each added is checked first, then says it is getting ready until the hub's setup is made there (worker/native.ts,
   // ready). Add a server offers the tracker's public AIOStreams servers.
   const add = async (side, address) => {
@@ -2890,7 +2902,9 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   // How it reads while some are getting ready, once all are, one that keeps turning their setups down (worker/native.ts, REFUSED), and its
   // uptime when the tracker knows it (the stand-in's figures, said of this host here).
   const counted = await owner.context().newPage(); await counted.setViewportSize({width: 1280, height: 900});
-  for (const [done, line, refused] of [[1, 'Backup · Getting ready: 1 of 3 · 98.5% up over 30 days'], [3, 'Backup · Ready · 98.5% up over 30 days'], [1, 'Backup · Didn’t accept the hub’s setup yet. The hub tries again every few minutes. · 98.5% up over 30 days', true]]) {
+  // (Named by the tracker, its row says its address first: a name never stands alone.)
+  const where = `${new URL(first).hostname} · `;
+  for (const [done, line, refused] of [[1, `${where}Backup · Getting ready: 1 of 3 · 98.5% up over 30 days`], [3, `${where}Backup · Ready · 98.5% up over 30 days`], [1, `${where}Backup · Didn’t accept the hub’s setup yet. The hub tries again every few minutes. · 98.5% up over 30 days`, true]]) {
     await counted.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); body.hub.homesAlso = [{url: first, role: 'next', ready: done === 3, done, of: 3, ...(refused ? {refused} : {})}]; await route.fulfill({response: got, json: body});});
     await counted.route('**/api/uptime', route => route.fulfill({json: {servers: [{host: new URL(first).host, name: 'One', d30: 98.5}], from: {name: 'IbbyLabs Uptime Tracker', url: 'https://uptime.example'}}}));
     await counted.goto(BASE + '/#/hub/status'); await counted.reload(); await serverRows(counted, 'home').nth(1).getByText(line, {exact: true}).waitFor(); await counted.unrouteAll();

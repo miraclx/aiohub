@@ -177,12 +177,13 @@ export function Secret({value, label, onCopy}: {value: string; label: string; on
     <button type="button" className="ghost small" onClick={() => setShown(!shown)}>{shown ? 'Hide' : 'Show'}</button>
     <button type="button" className="ghost small" onClick={() => {void navigator.clipboard?.writeText(value).catch(() => {}); onCopy();}}>Copy</button></span>;
 }
-/* A name that saves when you leave the field, not on every key. */
-export function NameField({value, label, onSave, maxLength}: {value: string; label: string; onSave: (value: string) => void; maxLength?: number}) {
+/* A name that saves when you leave the field, not on every key. `optional`: it may be left empty, which saves too (a server's name: empty
+   goes back to the one it had before it was named, the `placeholder`). */
+export function NameField({value, label, onSave, maxLength, optional = false, placeholder}: {value: string; label: string; onSave: (value: string) => void; maxLength?: number; optional?: boolean; placeholder?: string}) {
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
-  const commit = () => {const next = text.trim(); if (next && next !== value) onSave(next); else setText(value);};
-  return <input aria-label={label} value={text} maxLength={maxLength} onChange={event => setText(event.target.value)} onBlur={commit} onKeyDown={event => {if (event.key === 'Enter') event.currentTarget.blur();}} autoComplete="off"/>;
+  const commit = () => {const next = text.trim(); if ((next || optional) && next !== value) onSave(next); else setText(value);};
+  return <input aria-label={label} value={text} maxLength={maxLength} placeholder={placeholder} onChange={event => setText(event.target.value)} onBlur={commit} onKeyDown={event => {if (event.key === 'Enter') event.currentTarget.blur();}} autoComplete="off"/>;
 }
 /* AddRow's button, alone: for an add with no form to open (learned:D-UI-6), drawn the same so every list ends alike. One that acts at once
    (Add a passkey asks the browser: `busy` while it waits), or one whose sheet is a list to pick from (Home's Add a row: `sheet`, and the

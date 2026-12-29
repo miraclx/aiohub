@@ -520,6 +520,9 @@ export interface Hub {
   // The other Home servers listed, in order, for the manager: how many of the people with a setup in use have theirs kept there in step, of how
   // many; `refused` as above.
   homesAlso?: ({url: string; ready: boolean; done?: number; of?: number; refused?: boolean} & Tier)[];
+  // The names the manager gave servers on the lists, by host (worker/api.ts, setHostName), for the manager, once there are any: shown over
+  // the tracker's name, and over the address.
+  hostNames?: Record<string, string>;
   // What the hub did or needs by itself (worker/failover.ts), for the manager, only when there is any: the last move while it is on the
   // server it moved to (`done` of `of` switched while some are still to be), where streams come from while the first fails, Needs a look's
   // lines, the servers whose own check is failing (`failing`: the one in use, with the last time; a listed one's hourly check, `hourly`),

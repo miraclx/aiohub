@@ -71,16 +71,18 @@ const write = (env: Env, hub: string, kept: Kept) => env.DB.prepare('INSERT INTO
 export const homesAfter = (homes: {url: string}[], was: string, to: string) => to === was ? homes : [...(homes.some(one => one.url === to) && was ? [{url: was}] : []), ...homes.filter(one => one.url !== to)];
 
 /* ---------- what is said ---------- */
-interface HubData {metaUrl?: string; hostUrl?: string; homesAlso?: {url: string}[]; streamsAlso?: {url: string; missing?: string[]}[]}
+interface HubData {metaUrl?: string; hostUrl?: string; homesAlso?: {url: string}[]; streamsAlso?: {url: string; missing?: string[]}[]; hostNames?: Record<string, string>}
 const listsOf = (env: Env, data: HubData) => {
   const meta = env.AIOM_ORIGIN ?? '', up = env.UP_ORIGIN ?? '';
   return {meta, up, homes: meta ? (data.homesAlso ?? []).map(one => one.url).filter(url => url !== meta) : [], streams: up ? (data.streamsAlso ?? []).map(one => one.url).filter(url => url !== up) : []};
 };
-/* Servers are named as the uptime tracker names them (uptime.ts, kept by hub when the Servers card last asked), else by their host. */
+/* Servers are named as the manager named them (the hub's `hostNames`, by host: api.ts, setHostName), else as the uptime tracker names them
+   (uptime.ts, kept by hub when the Servers card last asked), else by their host. */
 export const namesQuery = (env: Env, hub: string) => env.DB.prepare("SELECT items FROM rows_cache WHERE hub = ? AND person = '#hub' AND kind = 'uptime'").bind(hub);
-export function namer(items: unknown): (url: string) => string {
+export function namer(items: unknown, own?: Record<string, string>): (url: string) => string {
   const names = new Map<string, string>();
   try {for (const one of JSON.parse(String(items ?? '[]')) as {host?: string; name?: string}[]) if (one?.host && one.name) names.set(one.host, one.name);} catch {/* none */}
+  for (const [host, name] of Object.entries(own ?? {})) if (typeof name === 'string' && name.trim()) names.set(host, name.trim());
   return url => {const host = hostOf(url); return names.get(host.toLowerCase()) ?? host;};
 }
 /* Needs a look, for the card and its notification alike: only what the manager can do something about. */
@@ -260,7 +262,7 @@ async function look(site: Env, hub: HubRow, kept: Kept, marks: Marks, at: number
   }
   const of = (all: Checked[], url: string) => all.find(one => one.host === hostOf(url));
   let names: ((url: string) => string) | null = null;
-  const named = async () => names ??= namer((await namesQuery(env, hub.id).first<{items: string}>().catch(() => null))?.items);
+  const named = async () => names ??= namer((await namesQuery(env, hub.id).first<{items: string}>().catch(() => null))?.items, data.hostNames);
   // Home: the server in use's own check. Not ready there (no setup of the hub's to open): nothing to say.
   // (`asked`: the servers that failed when asked at a switch: what is said then is the switch's, or that nowhere answered.)
   let moved = '';

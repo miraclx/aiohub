@@ -2394,7 +2394,8 @@ const SIDES = {
   streams: {title: 'Stream server', server: 'aiostreams', name: 'AIOStreams', at: '/api/host/streams', order: 'Drag to reorder. The top one is in use.', added: 'Added to the end of the list.', made: 'Picking one checks it first, then adds it to the end of the list.', gone: 'The hub’s setup there is removed, and it stops standing by.'},
 } as const;
 /* Public servers' uptime (worker/uptime.ts), asked once when the card opens; null until it answers. (The preview answers with made-up servers
-   and figures, src/sample/uptime.json, and says so where a hub credits the tracker: PublicServers.) A server is named as the tracker names it, else by its host (nameOf). */
+   and figures, src/sample/uptime.json, and says so where a hub credits the tracker: PublicServers.) A server is named as the manager named
+   it (the hub's `hostNames`, by host: worker/api.ts, setHostName), else as the tracker names it, else by its host (nameOf). */
 type Uptime = {host: string; name: string; d30: number; players?: false};
 type Uptimes = {servers: Uptime[]; streams?: Uptime[]; from?: {name: string; url: string}};
 const hostIn = (address: string) => {try {return new URL(address.trim()).host.toLowerCase();} catch {return '';}};
@@ -2404,7 +2405,8 @@ function useUptimes(live: Live) {
   return got;
 }
 const uptimesOf = (got: Uptimes | null | undefined, side: Side) => (side === 'home' ? got?.servers : got?.streams) ?? [];
-const nameOf = (got: Uptimes | null | undefined, side: Side, url: string) => uptimesOf(got, side).find(one => one.host === hostIn(url))?.name || hostOf(url);
+const trackerName = (got: Uptimes | null | undefined, side: Side, url: string) => uptimesOf(got, side).find(one => one.host === hostIn(url))?.name ?? '';
+const nameOf = (hub: Hub, got: Uptimes | null | undefined, side: Side, url: string) => hub.hostNames?.[hostIn(url)]?.trim() || trackerName(got, side, url) || hostOf(url);
 const percent = (d30: number) => `${d30.toLocaleString(undefined, {maximumFractionDigits: 2})}%`;
 function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const [now, setNow] = useState(Date.now()), uptimes = useUptimes(live);
@@ -2421,7 +2423,7 @@ function Servers({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
    list; a server that stopped being the next in line, until its week is up (`until`: worker/api.ts, keptUntil); and a server with old
    setups still to be removed (worker/native.ts, leftShown), until they are. Each server named once, where its keys stay longest. */
 function keysLine(hub: Hub, uptimes: Uptimes | null, now: number) {
-  const said = new Set<string>(), named = (side: Side, url: string) => {const name = nameOf(uptimes, side, url); if (said.has(name)) return ''; said.add(name); return name;};
+  const said = new Set<string>(), named = (side: Side, url: string) => {const name = nameOf(hub, uptimes, side, url); if (said.has(name)) return ''; said.add(name); return name;};
   const sides = (['home', 'streams'] as const).map(side => ({side, top: (side === 'home' ? hub.metaUrl : hub.hostUrl) || hub.usual?.[SIDES[side].server] || '', rest: ((side === 'home' ? hub.homesAlso : hub.streamsAlso) ?? []) as Listed[]}));
   const live = sides.flatMap(({side, top, rest}) => [top ? named(side, top) : '', ...rest.filter(one => one.role === 'next').map(one => named(side, one.url))]).filter(Boolean);
   const until = new Map<string, string[]>();
@@ -2464,8 +2466,8 @@ function streamsLine({since, asked, failed, none}: NonNullable<Hub['streams']>):
 function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hub; live: Live; toast: Toast; now: number; uptimes: Uptimes | null}) {
   const what = SIDES[side], inUse = (side === 'home' ? hub.metaUrl : hub.hostUrl) || hub.usual?.[what.server] || '';
   const others: Listed[] = (side === 'home' ? hub.homesAlso : hub.streamsAlso) ?? [], urls = inUse ? [inUse, ...others.map(one => one.url)] : [];
-  const [busy, setBusy] = useState(false), [draft, setDraft] = useState(''), [first, setFirst] = useState<{url: string; rest: string[]} | null>(null);
-  const named = (url: string) => nameOf(uptimes, side, url);
+  const [busy, setBusy] = useState(false), [draft, setDraft] = useState(''), [draftName, setDraftName] = useState(''), [first, setFirst] = useState<{url: string; rest: string[]} | null>(null);
+  const named = (url: string) => nameOf(hub, uptimes, side, url);
   // A drag moves the rows on the page as it goes: the list is drawn afresh whenever its order changes, or a move is called off.
   const [round, setRound] = useState(0), unasked = () => {setFirst(null); setRound(round + 1);};
   // The row opened (ServerSheet), by its address; the one asked about before it is removed.
@@ -2482,8 +2484,12 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
     }, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));
   };
   const arrange = (next: string[]) => {if (next[0] !== urls[0]) {if (side === 'home') setFirst({url: next[0], rest: next.slice(1)}); else makeFirst({url: next[0], rest: next.slice(1)});} else if (next.join(' ') !== urls.join(' ')) void saveRest(next.slice(1), 'Order saved');};
-  // Added at the end, checked by the hub first: what it refused is thrown, for the form to say (AddRow).
-  const add = (url: string) => {setBusy(true); return live.call<{warning?: string}>('PUT', what.at, {list: [...urls.slice(1), url]}).then(answer => {toast(answer.warning ?? what.added); void live.reload();}).finally(() => setBusy(false));};
+  // Added at the end, checked by the hub first: what it refused is thrown, for the form to say (AddRow). With a name typed, named once it is
+  // on the list (worker/api.ts, setHostName).
+  const add = (url: string) => {setBusy(true); const name = draftName.trim();
+    return live.call<{warning?: string}>('PUT', what.at, {list: [...urls.slice(1), url]}).then(async answer => {if (name) await live.call('PUT', '/api/host/name', {url, name}).catch((error: Error) => toast(error.message, true)); toast(answer.warning ?? what.added); void live.reload();}).finally(() => setBusy(false));};
+  // A server's own name, from its sheet: empty goes back to the tracker's name, else the address.
+  const rename = (url: string, name: string) => {setBusy(true); void live.call('PUT', '/api/host/name', {url, name}).then(() => {toast(name ? 'Renamed' : trackerName(uptimes, side, url) ? 'Back to the tracker’s name' : 'Back to the address'); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));};
   const picked = first && others.find(one => one.url === first.url);
   // Moving everyone (owner-approved copy): how many are ready there, and who stays live where until theirs is.
   const of = picked?.role === 'next' && picked.of !== undefined ? picked.of : hub.people.length, ready = picked ? Math.min(of, picked.role === 'next' ? picked.done ?? 0 : 0) : 0, live_ = named(urls[0] ?? '');
@@ -2509,18 +2515,20 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
         if (from >= 0 && from !== to) arrange(moved(urls, from, to));
       }}><ol className="server-order" aria-label={`${what.title}s, in order`}>{urls.map((url, at) => {
         const one = at ? others[at - 1] : null, state = stateOf(hub, side, url, one, now, named), up = uptimesOf(uptimes, side).find(item => item.host === hostIn(url));
-        return <ServerLine key={url} url={url} name={named(url)} index={at} disabled={busy || urls.length < 2} off={!!state.off} onOpen={() => setOpened(url)}
-          status={<><span className={`dot ${state.dot}`} aria-hidden="true"/><span>{state.text}{up ? ` · ${percent(up.d30)} up over 30 days` : ''}</span></>}/>;
+        return <ServerLine key={url} url={url} name={named(url)} where={hostOf(url)} index={at} disabled={busy || urls.length < 2} off={!!state.off} onOpen={() => setOpened(url)}
+          status={<><span className={`dot ${state.dot}`} aria-hidden="true"/><span>{addressBefore(named(url), hostOf(url))}{state.text}{up ? ` · ${percent(up.d30)} up over 30 days` : ''}</span></>}/>;
       })}
-        {leaving.map(one => <li key={one.url} className="off leaving"><div className="server-text"><strong>{named(one.url)}</strong><span className="status-line small"><span className="dot off" aria-hidden="true"/><span>{one.held ? 'Leaving · saving history first' : `Leaving · removing setups, ${Math.max(0, one.of - one.left)} of ${one.of} done`}</span></span></div></li>)}
+        {leaving.map(one => <li key={one.url} className="off leaving"><div className="server-text"><strong>{named(one.url)}</strong><span className="status-line small"><span className="dot off" aria-hidden="true"/><span>{addressBefore(named(one.url), hostOf(one.url))}{one.held ? 'Leaving · saving history first' : `Leaving · removing setups, ${Math.max(0, one.of - one.left)} of ${one.of} done`}</span></span></div></li>)}
       </ol></DragDropProvider>}
     {under.filter(Boolean).map(line => <p key={line} className="muted small server-also">{line}</p>)}
     {/* None in use: the site's own setup gives the first (a backup needs one to stand behind), so there is nothing to add to. */}
-    {!!urls.length && <AddRow label="Add a server" hint={what.made} submit="Check and add" busyLabel="Checking…" ready={!!draft.trim()} onAdd={() => add(draft.trim())} onClose={() => setDraft('')}>{run => <>
+    {!!urls.length && <AddRow label="Add a server" hint={what.made} submit="Check and add" busyLabel="Checking…" ready={!!draft.trim()} empty={!draft.trim() && !draftName.trim()} onAdd={() => add(draft.trim())} onClose={() => {setDraft(''); setDraftName('');}}>{run => <>
       <PublicServers live={live} got={uptimes} side={side} taken={urls} onPick={url => run(() => add(url))}/>
       <input type="text" aria-label={`Address of a ${side === 'home' ? 'Home' : 'Stream'} server to add`} placeholder="Or paste another address" value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/>
+      {/* Its own name, if the manager likes ("Ours"): shown above its address. A public one picked takes it too. */}
+      <input type="text" aria-label="Name for this server" placeholder="Name it, if you like" maxLength={40} value={draftName} onChange={event => setDraftName(event.target.value)} autoComplete="off"/>
     </>}</AddRow>}
-    {opened && urls.includes(opened) && (at => <ServerSheet side={side} hub={hub} url={opened} name={named(opened)} at={at} state={stateOf(hub, side, opened, at ? others[at - 1] : null, now, named)} up={uptimesOf(uptimes, side).find(item => item.host === hostIn(opened))}
+    {opened && urls.includes(opened) && (at => <ServerSheet side={side} hub={hub} url={opened} name={named(opened)} own={hub.hostNames?.[hostIn(opened)] ?? ''} tracker={trackerName(uptimes, side, opened)} onRename={name => rename(opened, name)} at={at} state={stateOf(hub, side, opened, at ? others[at - 1] : null, now, named)} up={uptimesOf(uptimes, side).find(item => item.host === hostIn(opened))}
       left={(hub.leaving ?? []).find(item => item.host === hostIn(opened) && item.side === side)} onClose={() => setOpened('')}
       onRemove={() => {setOpened(''); setRemoving(opened);}}/>)(urls.indexOf(opened))}
     {removing && <Confirm title={`Remove ${named(removing)}?`} body={what.gone} action="Remove" onClose={() => setRemoving('')}
@@ -2529,8 +2537,11 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
   </div>;
 }
 /* One row, as a Home row is (home.tsx, RowCard): its grip, its name and status, and a ›: anywhere on it opens it. A failing one is greyed
-   (`off`). Nothing else on the row. */
-function ServerLine({url, name, index, disabled, off, status, onOpen}: {url: string; name: string; index: number; disabled: boolean; off: boolean; status: ReactNode; onOpen: () => void}) {
+   (`off`). Nothing else on the row. A named one (its own name, or the tracker's) says its address first on the second line, so a name
+   never stands alone (owner, 29 Dec): "Lighthouse" over "aiometadata.lighthouse.example.net · In use · Working". With no name, the
+   address is the title, said once. */
+const addressBefore = (name: string, where: string) => where && name !== where ? <span className="server-host">{where} · </span> : null;
+function ServerLine({url, name, where, index, disabled, off, status, onOpen}: {url: string; name: string; where: string; index: number; disabled: boolean; off: boolean; status: ReactNode; onOpen: () => void}) {
   const sortable = useSortable({id: url, index, disabled});
   return <li ref={sortable.ref} className={`${index === 0 ? 'first' : ''}${off ? ' off' : ''}${sortable.isDragging ? ' dragging' : ''}`}>
     <Grip handleRef={sortable.handleRef} label={`Move ${name}`}/>
@@ -2539,9 +2550,10 @@ function ServerLine({url, name, index, disabled, off, status, onOpen}: {url: str
     <span className="row-more" aria-hidden="true">›</span>
   </li>;
 }
-/* A server opened: its address, its place and how it stands, its uptime over 30 days, old setups still on it, and Remove at the foot (asked
+/* A server opened: its own name (`own`, saved as the field is left, as a circle's is; empty goes back to the tracker's name, else the
+   address), its address, its place and how it stands, its uptime over 30 days, old setups still on it, and Remove at the foot (asked
    first); the live one can't be removed until another is moved to the top. */
-function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClose}: {side: Side; hub: Hub; url: string; name: string; at: number; state: {text: string}; up?: Uptime; left?: {side: Side; host: string; count: number; gaveUp: number; late?: number}; onRemove: () => void; onClose: () => void}) {
+function ServerSheet({side, hub, url, name, own, tracker, onRename, at, state, up, left, onRemove, onClose}: {side: Side; hub: Hub; url: string; name: string; own: string; tracker: string; onRename: (name: string) => void; at: number; state: {text: string}; up?: Uptime; left?: {side: Side; host: string; count: number; gaveUp: number; late?: number}; onRemove: () => void; onClose: () => void}) {
   const one = at ? ((side === 'home' ? hub.homesAlso : hub.streamsAlso) ?? [])[at - 1] as Listed | undefined : undefined;
   return <Sheet title={name} onClose={onClose}>
     <dl className="server-facts">
@@ -2555,6 +2567,10 @@ function ServerSheet({side, hub, url, name, at, state, up, left, onRemove, onClo
       <dt>Uptime</dt><dd>{up ? `${percent(up.d30)} over the last 30 days` : 'The uptime tracker doesn’t list it'}</dd>
       {left && <><dt>Old setups</dt><dd>{leavingLine([left], () => name)}</dd></>}
     </dl>
+    {/* Its own name, as a circle's is named (saved as the field is left). */}
+    <div className="card settings gap server-name-card">
+      <Setting title="Name" hint={tracker ? `Leave empty to use the tracker’s name, ${tracker}.` : 'Leave empty to show the address.'}><NameField label="Name of this server" value={own} maxLength={40} optional placeholder={tracker || hostOf(url)} onSave={onRename}/></Setting>
+    </div>
     {at === 0 ? <p className="muted small">This one is in use, so it can’t be removed. Move another to the top first.</p>
       : <div className="split"><button type="button" className="ghost" onClick={onRemove}>Remove</button></div>}
   </Sheet>;

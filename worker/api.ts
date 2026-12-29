@@ -228,7 +228,9 @@ const cleanPassword = (value: unknown) => typeof value === 'string' && value.len
 // `streamsAlso`: the other Streams servers listed, in order, each with the sources it does not offer (setStreams). `homesAlso`: the other
 // Home (AIOMetadata) servers listed, in order (setHomes).
 // `avatarSources`: the manifests the Picture sheet reads, in order (avatarSourcesOf).
-interface HubData {hostUrl: string; serverName?: string; avatarSources?: string[]; budget?: number; metaUrl?: string; missing?: string[]; streamsAlso?: {url: string; missing: string[]}[]; homesAlso?: {url: string}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; home?: HomeChange[]; order?: string[]}
+// `hostNames`: the names the manager gave servers on the lists, by host (setHostName); none, the tracker's name or the address.
+// (`serverName` is the hub's own name, the one apps show.)
+interface HubData {hostUrl: string; serverName?: string; hostNames?: Record<string, string>; avatarSources?: string[]; budget?: number; metaUrl?: string; missing?: string[]; streamsAlso?: {url: string; missing: string[]}[]; homesAlso?: {url: string}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; home?: HomeChange[]; order?: string[]}
 // home: the level's changes to the Home above (src/data.ts, HomeChange); rows, the copy it kept before 13 Dec 2026, kept as it was.
 interface GroupData {rows: Row[] | null; home?: HomeChange[]; settings: Overrides; paused?: boolean}
 // picks: rows they switched on or off before any change made a Home of their own, until 3 Dec 2026 (src/data.ts, changesFrom).
@@ -397,7 +399,7 @@ const jobsOf = ({failover: _failover, readyHosts: _ready, movedOn: _moved, refus
    first fails, the Needs a look lines, and the notifications address with how the last one went. */
 const hostIn = (origin: string) => {try {return new URL(origin).host;} catch {return origin;}};
 async function failoverShown(env: Env, hub: string, data: HubData, row: {failover?: string | null; movedOn?: number; homesPeople?: number; names?: string | null}, notifying: boolean, healths: Healths, left: {side: Side; host: string; count: number; held?: number}[]) {
-  const kept = keptOf(row.failover), meta = data.metaUrl || env.AIOM_ORIGIN || '', up = data.hostUrl || env.UP_ORIGIN || '', name = namer(row.names);
+  const kept = keptOf(row.failover), meta = data.metaUrl || env.AIOM_ORIGIN || '', up = data.hostUrl || env.UP_ORIGIN || '', name = namer(row.names, data.hostNames);
   const moved = kept.moved?.to === hostIn(meta) ? kept.moved : null, of = Number(row.homesPeople) || 0, done = Math.min(of, Number(row.movedOn) || 0), needs = needsOf(env, data, kept, healths, name);
   const address = notifying ? await getSecret<string>(env, hub, HUB_OWNER, NOTIFY) ?? '' : '';
   const failing = [...(kept.home?.at === meta ? [{side: 'home' as const, url: meta, at: kept.home.last}] : []), ...(kept.streams?.at === up ? [{side: 'streams' as const, url: up, at: kept.streams.last}] : [])];
@@ -521,7 +523,7 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const total = hubToday(counts.results as CountRow[], hub.id), reached = budget > 0 && total.count >= budget + total.extra;
   // The hub's own lines (src/data.ts, hubNeedsOf): old setups still there past 30 days, by server; no backup in BACKUP_EVERY (7 days). And a busy day,
   // once that day (busyOf: past 60% of the site's allowance), told but not on the page (People's bar says it).
-  const fact = facts.results[0] as {created: number; backupAt: number | null; left: number; names: string | null} | undefined, name = namer(fact?.names);
+  const fact = facts.results[0] as {created: number; backupAt: number | null; left: number; names: string | null} | undefined, name = namer(fact?.names, data.hostNames);
   const late = fact?.left ? [...new Set((await leftShown(env, hub.id)).filter(one => one.late).map(one => one.host))].map(host => ({host, name: name(`https://${host}`)})) : [];
   const busy = busyOf(env, counts.results as CountRow[], hub.id), own = (key: string, text: string) => ({person: {id: HUB_OWNER, name: ''}, key, text});
   const when = inAbout(untilReset(time)), sittings = await sittingsOf(env, hub.id, undefined, time, time, null, !!usage), left = leftOf(sittings, time);
@@ -1187,7 +1189,9 @@ async function state(env: Env, given: Who) {
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
     hub: {
-      name: '', serverName: data.serverName ?? '', ...(mine ? {} : {avatarSources: avatarSourcesOf(data)}), code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [],
+      name: '', serverName: data.serverName ?? '', ...(mine ? {} : {avatarSources: avatarSourcesOf(data)}),
+      // The names the manager gave servers, by host (setHostName), for the manager, once there are any.
+      ...(mine || !data.hostNames || !Object.keys(data.hostNames).length ? {} : {hostNames: data.hostNames}), code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [],
       // The other Streams servers listed, for the manager: each with the sources it does not offer and whether the hub's setup there is in
       // step with the one in use (native.ts, ready); one not, that keeps refusing it, says so (`refused`).
       ...(mine || !data.streamsAlso?.length ? {} : {streamsAlso: (data.streamsAlso ?? []).map(one => {const tier = tierOf(healths, 'streams', (data.streamsAlso ?? []).map(other => other.url), one.url, held), ready = tier.role === 'next' && !behindOf((jobs.results[0] as {streamsBehind?: string}).streamsBehind).includes(one.url); return {url: one.url, missing: one.missing ?? [], ready, ...tier, ...(tier.role === 'next' && !ready && behindOf((jobs.results[0] as {refused?: string}).refused).includes(refusedKind('streams', one.url)) ? {refused: true} : {})};})}),
@@ -1236,7 +1240,7 @@ async function state(env: Env, given: Who) {
       // For the manager, when there was any: the spans of trouble at the hub's AIOStreams and AIOMetadata servers that ended in the
       // last two days (servers.ts), each with when it started and last saw trouble (unix seconds), and its calls and failures.
       // Each with its server's name, as the uptime tracker gives it (else its host), for Needs a look's line on it (src/data.ts, hubNeedsOf).
-      ...(leaving.length ? {leaving: leaving.map(({held: _, late, ...one}) => ({...one, ...(late ? {late, name: namer((jobs.results[0] as {names?: string | null}).names)(`https://${one.host}`)} : {})}))} : {}),
+      ...(leaving.length ? {leaving: leaving.map(({held: _, late, ...one}) => ({...one, ...(late ? {late, name: namer((jobs.results[0] as {names?: string | null}).names, data.hostNames)(`https://${one.host}`)} : {})}))} : {}),
       // For the manager, once any title was asked to play: what AIOStreams gave the last two weeks (servers.ts, countStreams).
       ...(!mine && Number((streamed.results[0] as {asked?: number} | undefined)?.asked) ? {streams: streamed.results[0] as {asked: number; failed: number; none: number; since: string}} : {}),
       ...(!mine && trouble.results.length ? {trouble: (trouble.results as Trouble[]).map(span => span.server !== 'aiometadata' ? span : {...span, ...(during(keptNow?.stood, span) ? {stood: true} : {}), ...(during(keptNow?.opened, span) ? {opened: true} : {})})} : {}),
@@ -1304,7 +1308,7 @@ async function saveHub(env: Env, who: Who, body: Body) {
   const was = JSON.parse(await settle(env, who.hub.id)) as HubData, rows = cleanRows(body.rows ?? was.rows, was.rows) ?? bad(400, 'Home rows are needed');
   const defaults = placesOf(cleanSettings(body.defaults, true), was.defaults, () => [...PICK_ORDER]) as Settings, data: HubData = {
     // Which servers the hub uses is changed on its own, after they have been checked; never as part of a page save.
-    hostUrl: was.hostUrl, metaUrl: was.metaUrl, missing: was.missing, streamsAlso: was.streamsAlso, homesAlso: was.homesAlso,
+    hostUrl: was.hostUrl, metaUrl: was.metaUrl, missing: was.missing, streamsAlso: was.streamsAlso, homesAlso: was.homesAlso, hostNames: was.hostNames,
     // Accounts are added and removed with their key, one at a time, never as part of a page save.
     services: was.services,
     // What apps and Trakt call the hub. Empty means the usual name.
@@ -2421,6 +2425,26 @@ async function leavingNoted(env: Env, hub: string, side: Side, gone: string[], a
       .bind(hub, HUB_OWNER, FAILOVER, path(url), count(url), at)),
     ...added.map(url => env.DB.prepare('UPDATE rows_cache SET items = json_remove(items, ?4) WHERE hub = ?1 AND person = ?2 AND kind = ?3 AND json_valid(items)').bind(hub, HUB_OWNER, FAILOVER, path(url)))]);
 }
+/* A server's own name (Hub, Status, Servers: a server opened, or Add a server; docs/dev/failover.md, Names), kept in the hub's data by host
+   (`hostNames`), so it stays with the server wherever it moves on its list, in use or not. Shown instead of the tracker's name, and with
+   its address under it on its row; everything else that names it (the card's lines, Needs a look, notifications) uses it too
+   (failover.ts, namer). `url`: a server on either list, the one in use too (the site's usual one as well), or one leaving its list; `name`:
+   up to 40 characters, empty to go back to the tracker's name, else the address. Names of servers on neither list, and not leaving, go
+   when any is saved. Written as that one field, so nothing else of the hub is touched. */
+const HOST_NAME_MOST = 40;
+async function setHostName(env: Env, who: Who, body: Body) {
+  const data = JSON.parse(who.hub.data) as HubData, host = hostIn(origin(body.url, 'The server’s address', env) || bad(400, 'Name a server'));
+  const name = text(body.name ?? '', 200, 'Name').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, HOST_NAME_MOST);
+  const kept = keptOf((await env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, FAILOVER).first<{items: string}>())?.items);
+  const listed = new Set([data.metaUrl || env.AIOM_ORIGIN || '', data.hostUrl || env.UP_ORIGIN || '', ...(data.homesAlso ?? []).map(one => one.url), ...(data.streamsAlso ?? []).map(one => one.url),
+    ...Object.keys(kept.leaving ?? {}).map(key => key.split(' ')[1] ?? '')].filter(Boolean).map(hostIn));
+  if (!listed.has(host)) bad(400, 'That server isn’t on your lists.');
+  const names = Object.fromEntries(Object.entries(data.hostNames ?? {}).filter(([one]) => one !== host && listed.has(one)));
+  if (name) names[host] = name;
+  await env.DB.prepare("UPDATE hubs SET data = json_set(data, '$.hostNames', json(?)), version = version + 1 WHERE id = ?").bind(JSON.stringify(names), who.hub.id).run();
+  forgetHub(who.hub.code);
+  return {v: who.hub.version + 1, name};
+}
 /* The other Streams servers listed, in order (docs/dev/failover.md, Streams): the hub's AIOStreams setup is kept on each, and a stream lookup the
    one in use fails is asked of the next (streams.ts). `list`: their addresses. One new to the list is asked what it is first, as setHost
    asks; the setup there is made by the cron, which this marks behind (native.ts, ready). One taken off has the setup kept there left
@@ -3203,6 +3227,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     if (first === 'host' && second === 'pick' && method === 'POST') return await saved(pickServers(env, who));
     if (first === 'host' && second === 'streams' && method === 'PUT') return reply(await setStreams(env, who, body));
     if (first === 'host' && second === 'homes' && method === 'PUT') return reply(await setHomes(env, who, body));
+    if (first === 'host' && second === 'name' && method === 'PUT') return reply(await setHostName(env, who, body));
     if (first === 'host' && second === 'notify' && !third && method === 'PUT') return reply(await setNotify(env, who, body, url));
     if (first === 'host' && second === 'notify' && third === 'code' && method === 'POST') return reply(await notifyCode(env, who, body, url));
     if (first === 'host' && second === 'notify' && !third && method === 'DELETE') return reply(await dropNotify(env, who));

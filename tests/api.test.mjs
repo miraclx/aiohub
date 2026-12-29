@@ -3547,6 +3547,47 @@ test('a few kinds of the hub’s secrets are read by kind, not by reading every 
     assert.ok(vault.every(one => one.read < 60), JSON.stringify(vault));
   } finally {sql(`DELETE FROM secrets WHERE hub = '${hubId}' AND owner = 'filler'`);}
 });
+test('a server’s own name: the manager names any server on the lists (the one in use too), kept by host, shown over the tracker’s name and the address in everything that names it; cleared, the tracker’s name again, else the address; a hub kept before names reads as before', async () => {
+  const host = new URL(UP).host, hubId = sql('SELECT id FROM hubs')[0].id, state = async () => (await owner('GET', '/api/state')).body.hub;
+  const moved = at => sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', '#hub', 'failover', ${at}, '${JSON.stringify({moved: {at, from: 'gone.example', to: host, people: 1}})}') ON CONFLICT (hub, person, kind) DO UPDATE SET items = excluded.items`);
+  const tracked = list => sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', '#hub', 'uptime', ${Math.floor(Date.now() / 1000)}, '${JSON.stringify(list)}') ON CONFLICT (hub, person, kind) DO UPDATE SET items = excluded.items`);
+  try {
+    // As a hub kept before names: none in its data, none sent, and the move under the list names each server by its host.
+    sql(`UPDATE hubs SET data = json_remove(data, '$.hostNames') WHERE id = '${hubId}'`); moved(Math.floor(Date.now() / 1000) - 60);
+    let hub_ = await state(); assert.equal('hostNames' in hub_, false); assert.deepEqual([hub_.failover.moved.from, hub_.failover.moved.to], ['gone.example', host]);
+    // The tracker's names, when it lists them.
+    tracked([{host: 'gone.example', name: 'Gone', d30: 99}, {host, name: 'Tracked', d30: 99.5}]);
+    hub_ = await state(); assert.deepEqual([hub_.failover.moved.from, hub_.failover.moved.to], ['Gone', 'Tracked']);
+    // Only the manager, only a server on the lists.
+    assert.equal((await guest('PUT', '/api/host/name', {url: UP, name: 'Ours'})).status, 403);
+    let got = await owner('PUT', '/api/host/name', {url: 'https://elsewhere.example', name: 'Ours'}); assert.equal(got.status, 400); assert.equal(got.body.message, 'That server isn’t on your lists.');
+    assert.equal((await owner('PUT', '/api/host/name', {url: 'not an address', name: 'Ours'})).status, 400);
+    // Named: the one name, by host, tidied (spaces, nothing that could be markup, 40 characters at most), over the tracker's.
+    got = await owner('PUT', '/api/host/name', {url: UP, name: '  Home   <box>\n '}); assert.equal(got.status, 200); assert.equal(got.body.name, 'Home box');
+    hub_ = await state(); assert.deepEqual(hub_.hostNames, {[host]: 'Home box'}); assert.deepEqual([hub_.failover.moved.from, hub_.failover.moved.to], ['Gone', 'Home box']);
+    assert.equal((await owner('PUT', '/api/host/name', {url: UP, name: 'x'.repeat(60)})).body.name, 'x'.repeat(40));
+    assert.equal((await owner('PUT', '/api/host/name', {url: UP, name: 'Ours'})).status, 200);
+    // Never a member's to see.
+    assert.equal('hostNames' in (await guest('GET', '/api/state')).body.hub, false);
+    // A page save keeps it (the servers are never a page save's), and a name of a server on neither list goes when one is saved.
+    hub_ = await state(); assert.equal((await owner('PUT', '/api/hub', {...hub_, hostNames: {}})).status, 200); assert.deepEqual((await state()).hostNames, {[host]: 'Ours'});
+    sql(`UPDATE hubs SET data = json_set(data, '$.hostNames."old.example"', 'Old') WHERE id = '${hubId}'`); assert.deepEqual((await state()).hostNames, {[host]: 'Ours', 'old.example': 'Old'});
+    assert.equal((await owner('PUT', '/api/host/name', {url: UP, name: 'Ours'})).status, 200); assert.deepEqual((await state()).hostNames, {[host]: 'Ours'});
+    // Cleared: the tracker's name again; with the tracker silent, the address.
+    got = await owner('PUT', '/api/host/name', {url: UP, name: ''}); assert.equal(got.status, 200); assert.equal(got.body.name, '');
+    hub_ = await state(); assert.equal('hostNames' in hub_, false); assert.equal(hub_.failover.moved.to, 'Tracked');
+    tracked([]); assert.equal((await state()).failover.moved.to, host);
+  } finally {sql(`DELETE FROM rows_cache WHERE kind IN ('uptime', 'failover'); UPDATE hubs SET data = json_remove(data, '$.hostNames')`);}
+});
+/* The names everything that names a server goes by (worker/failover.ts, namer): the manager's, then the tracker's, then the host. */
+test('a server is named as the manager named it, else as the tracker does, else by its host; a name of only spaces is none', {skip: !process.features.typescript}, async () => {
+  const {namer} = await bundled("export {namer} from './worker/failover';");
+  const items = JSON.stringify([{host: 'a.example', name: 'Lighthouse', d30: 99}, {host: 'b.example', name: 'Harbour', d30: 98}]);
+  const name = namer(items, {'b.example': 'Ours', 'c.example': 'Home box', 'a.example': '  '});
+  assert.deepEqual(['https://a.example', 'https://b.example', 'https://c.example', 'https://d.example'].map(name), ['Lighthouse', 'Ours', 'Home box', 'd.example']);
+  assert.deepEqual(['https://a.example', 'https://d.example'].map(namer(items)), ['Lighthouse', 'd.example'], 'a hub with no names of its own');
+});
+
 test('the servers’ uptime: asked of the tracker only when the card or picker opens, with whether each AIOMetadata server has player apps on (once, with it), by a plain GET that says nothing of the hub, kept a day as host, name and 30-day figure for its AIOMetadata and AIOStreams groups alone, each by its exact host; the manager’s alone; nothing shown while it does not answer, asked again later; switched off, never asked', async () => {
   const service = (host, group, d30, hoster, scheme = 'https') => ({id: `x-${host}`, name: `${group} (${hoster})`, url: `${scheme}://${host}/configure/`, group, hoster, last: {state: 'UP'}, uptimeWindows: {h24: 100, d7: 100, d30}, days: [{date: '2026-12-01', uptime: d30}]});
   fake.uptime = {generatedAt: '2026-12-05T00:00:00Z', source: {name: 'IbbyLabs Uptime Tracker', url: 'https://elsewhere.example'}, services: [
