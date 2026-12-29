@@ -16,6 +16,12 @@ Newest first. Dates are the commit dates on `main`.
   seconds to find streams, as your apps do, so a slow source that is working counts as working. And a source in trouble stays
   under **Needs a look** until it works two checks in a row: one that comes back for a moment and drops again keeps its line and its
   time, and doesn’t send you another notification. learned:D-AD-2.
+- **Fairer failure counts.** When a stream source sends its own trouble message instead of a stream (Pithos saying it can’t
+  reach Proteus), **Hub → Sources** now counts that as the source failing, and the line under the Streams list (**Hub → Status → Servers**) no
+  longer counts it as AIOStreams giving none: AIOStreams answered. An app asking again and again for the same title counts once
+  every 10 minutes, for both. And
+  the hub no longer logs “no answer” for a backup request it called off itself because the other Stream server answered first.
+  learned:D-AD-5.
 - **Which apps follow your Audio and Subtitles.** Under **Hub → Playback**, a new card, **Audio and subtitles in each app**, says
   for each app whether it played the audio and subtitle the hub picked: “Played the audio the hub picked in 14 of 16 plays, and the
   subtitle in 9 of 16.” It also says when the track changed partway through a play, when an app doesn’t say what it plays, and

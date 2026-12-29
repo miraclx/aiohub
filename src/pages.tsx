@@ -2443,8 +2443,10 @@ function stateOf(hub: Hub, side: Side, url: string, one: Listed | null, now: num
   const state = serverState(hub, SIDES[side].server, now);
   return {dot: state.dot, text: `In use · ${state.text}`};
 }
-/* The two weeks of what AIOStreams gave, said as it is: each count is a time an app asked for a title's versions, not a title. A title
-   someone here has played that came back with none is AIOStreams failing; one nobody here has played may have none anywhere. */
+/* The two weeks of what AIOStreams gave, said as it is: each count is a time someone's app asked for a title's versions, not a title (the
+   same person's asks for the same title within 10 minutes once: worker/servers.ts, firstAsk). A title someone here has played that came
+   back with none is AIOStreams failing; one nobody here has played may have none anywhere; one with only a stream source's own trouble
+   message is that source's, counted on Sources, not here. */
 function streamsLine({since, asked, failed, none}: NonNullable<Hub['streams']>): string {
   const day = new Date(`${since}T12:00:00Z`).toLocaleDateString(undefined, {day: 'numeric', month: 'short'}), times = (n: number) => n === 1 ? 'once' : `${n} times`;
   return [`Since ${day}, apps asked for streams ${times(asked)}.`,

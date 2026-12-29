@@ -129,35 +129,67 @@ export type Trouble = Omit<Span, 'minutes'> & {server: Server};
 
 /* ---------- AIOStreams, counted from what plays ---------- */
 /* Each person's apps reach AIOStreams only through their own AIOMetadata setup, so the rule above never sees it fail: the app's versions
-   (PlaybackInfo) come back a 200 with none in them (AIOMetadata 4.2.3, jellyfin index.ts, playbackHandler: MediaSources [] with
-   NoCompatibleStream), the reason being said only on a title's details, as a placeholder ("Stream addon not reachable", "did not answer
-   within", "answered 5xx" or 429: streams.ts, fetchStreams), which is read here too should one come. So what each such answer
-   held is counted, a day at a time by hub (stream_counts, migrations/0067): a version to play ('found'); none, AIOStreams' failure
-   ('failed': said so, or a title someone here has played, which has versions); none for a title nobody here has played ('none': an obscure
-   title may truly have none, so it is counted apart, never as trouble). A title's other placeholders ("No streams found", one of
-   AIOStreams' own notices) say nothing of AIOStreams being down. Two weeks of counts decide whether a second AIOStreams is worth it. */
+   (PlaybackInfo) come back a 200 whatever AIOStreams did. What AIOMetadata 4.3.2 answers (read from its source, tag v4.3.2, 29 Dec:
+   jellyfin/index.ts, resolveSourcesFor and attachSources; jellyfin/streams.ts, toNotice and fetchStreams):
+   - the versions, with a placeholder (Type 'Placeholder', Path /jellyfin/placeholder.mp4) after them for each stream that has no
+     address to play (toNotice: no url, infoHash, nzb or the like), named by that stream's own name and title (or description) on two
+     lines: an AIOStreams error stream ("[❌] Torrentio TB"), or a source's own trouble message (Pithos says it can't reach Proteus);
+   - only such placeholders, when every stream was one;
+   - none at all (MediaSources [] with NoCompatibleStream), when AIOStreams gave nothing or failed; why is said only on a title's details,
+     as a placeholder ("Stream addon not reachable", "did not answer within", "answered 5xx" or 429: streams.ts, fetchStreams), which is
+     read here too should one come.
+   So what each such answer held is counted, a day at a time by hub (stream_counts, migrations/0067): a version to play ('found'); none,
+   AIOStreams' failure ('failed': said so, or a title someone here has played, which has versions); none for a title nobody here has played
+   ('none': an obscure title may truly have none, so it is counted apart, never as trouble). Placeholders alone that a stream source sent
+   (named: AIOStreams' answer passing through the hub on its way to AIOMetadata says whose each is, streams.ts, heardOf) are that source
+   failing, counted for it on Sources (source_counts), and the server only asked: it answered. A title's other placeholders ("No streams
+   found", a notice nobody can be named for) say nothing of AIOStreams being down, and count as before. Two weeks of counts decide
+   whether a second AIOStreams is worth it.
+   A person asking again for the same title within ASKED_AGAIN (an app retrying every few seconds, a person pressing play again) is
+   counted once (firstAsk), by the first. */
 export const STREAMS_KEEP = 14;
 const PLACEHOLDER = /\/jellyfin\/placeholder\.mp4$/, DOWN = /^stream addon (not reachable|did not answer|answered (5\d\d|429)\b)/i;
-/* What one PlaybackInfo answer held: 'found', 'failed', or 'empty' (none, and nothing said of why: whether the title is known decides). */
-export function streamed(text: string): 'found' | 'failed' | 'empty' | null {
+/* What one PlaybackInfo answer held: 'found', 'failed', or 'empty' (none, and nothing said of why: whether the title is known decides),
+   with the names of the placeholders it held when it held nothing else (`notices`, as AIOMetadata gave them), but AIOMetadata's own
+   failure placeholders. */
+export function answerOf(text: string): {got: 'found' | 'failed' | 'empty'; notices: string[]} | null {
   let sources: {Type?: string; Path?: string; Name?: string}[];
   try {sources = (JSON.parse(text) as {MediaSources?: typeof sources}).MediaSources ?? [];} catch {return null;}
   if (!Array.isArray(sources)) return null;
-  const real = sources.filter(source => source.Type !== 'Placeholder' && !PLACEHOLDER.test(source.Path ?? ''));
-  return real.length ? 'found' : sources.some(source => DOWN.test(String(source.Name ?? '').trim())) ? 'failed' : 'empty';
+  const real = sources.filter(source => source?.Type !== 'Placeholder' && !PLACEHOLDER.test(source?.Path ?? ''));
+  if (real.length) return {got: 'found', notices: []};
+  const names = sources.map(source => String(source?.Name ?? ''));
+  return names.some(name => DOWN.test(name.trim())) ? {got: 'failed', notices: []} : {got: 'empty', notices: names.filter(Boolean)};
+}
+export const streamed = (text: string) => answerOf(text)?.got ?? null;
+/* Whether this ask is the first of its kind (`key`: always the hub's id, the person's and the title's) in ASKED_AGAIN, as this running
+   copy of the Worker saw it: held in memory, never read or written anywhere, so another copy may count a repeat once more. */
+export const ASKED_AGAIN = 600_000;
+const asks = new Map<string, number>();
+export function firstAsk(key: string, at = Date.now()): boolean {
+  const was = asks.get(key);
+  if (was !== undefined && at >= was && at - was < ASKED_AGAIN) return false;
+  if (asks.size >= 5000) {for (const [one, when] of asks) if (at - when >= ASKED_AGAIN) asks.delete(one); if (asks.size >= 5000) asks.clear();}
+  asks.set(key, at);
+  return true;
 }
 /* One answer counted, after it was given: an empty one is AIOStreams' failure when someone in the hub played or downloaded the title.
    Asked of each person with the people, by their own plays' and fetches' keys (hub, person, item): two looks a person, a few rows
    each answer however many plays the hub has. By the title alone (`WHERE hub = ? AND item = ?`, no index has it) a title nobody
    here has read every play and fetch of the hub (learned:L-CO-03); an index on it would cost a row written with every new play and
-   every title opened, for an answer that only comes when a title has no versions. */
-export async function countStreams(env: Env, hub: string, item: string, text: string, at = Date.now()) {
-  const got = streamed(text); if (!got) return;
+   every title opened, for an answer that only comes when a title has no versions.
+   `named`: whether a stream source can be named for any of the placeholders an answer held alone (streams.ts, noticesNamed: one row
+   read, only for such an answer, and in place of the look above when one can). A repeat within ASKED_AGAIN reads and writes nothing. */
+export async function countStreams(env: Env, hub: string, person: string, item: string, text: string, at = Date.now(), named?: (notices: string[]) => Promise<boolean>) {
+  const read = answerOf(text); if (!read) return;
+  if (!firstAsk(`${hub}/${person}/${item}`, at)) return;
+  // (A source's own trouble, and the server answered: asked, and nothing more.)
+  const theirs = read.got === 'empty' && read.notices.length > 0 && !!named && await named(read.notices).catch(() => false);
   // (`item` in its one form, as plays keep it; fetches keep the same without dashes: versions.ts, canonical.)
   const title = item, flat = item.toLowerCase().replace(/-/g, '');
-  const known = got === 'empty' && !!await env.DB.prepare(`SELECT 1 FROM people p WHERE p.hub = ?1 AND (EXISTS (SELECT 1 FROM plays WHERE hub = ?1 AND person = p.id AND item = ?2)
+  const known = read.got === 'empty' && !theirs && !!await env.DB.prepare(`SELECT 1 FROM people p WHERE p.hub = ?1 AND (EXISTS (SELECT 1 FROM plays WHERE hub = ?1 AND person = p.id AND item = ?2)
     OR EXISTS (SELECT 1 FROM fetches WHERE hub = ?1 AND person = p.id AND item = ?3)) LIMIT 1`).bind(hub, title, flat).first();
-  const failed = got === 'failed' || known ? 1 : 0, none = got === 'empty' && !known ? 1 : 0, day = new Date(at).toISOString().slice(0, 10);
+  const failed = read.got === 'failed' || known ? 1 : 0, none = read.got === 'empty' && !theirs && !known ? 1 : 0, day = new Date(at).toISOString().slice(0, 10);
   await env.DB.batch([
     env.DB.prepare('INSERT INTO stream_counts (hub, day, asked, failed, none) VALUES (?, ?, 1, ?, ?) ON CONFLICT (hub, day) DO UPDATE SET asked = asked + 1, failed = failed + excluded.failed, none = none + excluded.none').bind(hub, day, failed, none),
     env.DB.prepare('DELETE FROM stream_counts WHERE hub = ? AND day < ?').bind(hub, new Date(at - STREAMS_KEEP * 86_400_000).toISOString().slice(0, 10)),

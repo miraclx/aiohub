@@ -1819,6 +1819,100 @@ test('each lookup counts, for each stream source on for whoever looked, whether 
     const now = (await owner('GET', '/api/state')).body.hub; await owner('PUT', '/api/hub', {...now, addons: was.addons, defaults: was.defaults});
   }
 });
+/* A stream source's own trouble message (worker/streams.ts, heardOf; learned:D-AD-5, amended 29 Dec): a stream with no address and a page
+   to open instead, AIOStreams' type 'external' with the source's name as streamData.addon, as Pithos sends when it can't reach Proteus,
+   counts as that source failing, alone or beside real versions; the placeholder AIOMetadata makes of it (its name and title on two lines,
+   4.3.2 toNotice) is noted as that source's, by a hash alone. The same person's lookup of the same title again within 10 minutes counts
+   once; past 10 minutes, again. */
+test('a stream source’s own trouble message counts as that source failing, and a lookup of the same title again within 10 minutes counts once (learned:D-AD-5, amended 29 Dec)', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, was = (await owner('GET', '/api/state')).body.hub, url = playerOf('Ada L').config.jellyfinStreamUrl;
+  const pithos = {id: 'custom-troublepithos', name: 'Pithos', note: 'MovieBox streams.', custom: true, url: 'https://pithos.example/k3y/manifest.json'};
+  const {noticeKey} = await bundled("export {noticeKey} from './worker/streams';");
+  const counts = () => Object.fromEntries(sql(`SELECT source, sum(asked) AS asked, sum(had) AS had, sum(failed) AS failed, sum(late) AS late FROM source_counts WHERE hub = '${hubId}' GROUP BY source`).map(({source, ...rest}) => [source, rest]));
+  const look = async (id, streams, ago = 0) => {
+    fake.streamAnswers = {[id]: {streams}};
+    const got = await fetch(url.replace(/\/manifest\.json$/, `/stream/movie/${id}.json`), {headers: {'user-agent': 'AIOStreams/aiometadata-4.3.2', ...(ago ? {'x-test-ago': String(ago)} : {})}}); assert.equal(got.status, 200); await got.arrayBuffer();
+    // (Written before the answer goes on, at most a second: a moment more all the same.)
+    await new Promise(done => setTimeout(done, 300));
+  };
+  const said = 'Pithos can’t reach your Proteus. Start proteus on its computer, then open this title again.';
+  const notice = {name: 'Pithos', title: said, description: said, externalUrl: 'https://pithos.example/k3y/configure', streamData: {type: 'external', addon: 'Pithos'}};
+  const version = n => ({name: '⚡', url: `https://streams.example/trouble${n}.mkv`, streamData: {type: 'debrid', service: {id: 'torbox'}, addon: 'StremThru Store', parsedFile: {resolution: '1080p'}}});
+  const heard = () => Object.assign({}, ...sql(`SELECT items FROM rows_cache WHERE hub = '${hubId}' AND kind = 'heard'`).map(row => JSON.parse(row.items)));
+  try {
+    assert.equal((await owner('PUT', '/api/hub', {...was, addons: [...was.addons, pithos], defaults: {...was.defaults, sources: [...was.defaults.sources, pithos.id]}})).status, 200);
+    assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
+    sql(`DELETE FROM source_counts WHERE hub = '${hubId}'`);
+    // Pithos's message alone: Pithos failed, and the placeholder AIOMetadata makes of it is noted as Pithos's.
+    await look('tt9000211', [notice]);
+    assert.deepEqual(counts()[pithos.id], {asked: 1, had: 0, failed: 1, late: 0});
+    const key = await noticeKey(hubId, `Pithos\n${said}`); assert.equal(heard()[key]?.n, pithos.id, JSON.stringify(heard()));
+    // Only a hash of it: never the message's words, nor the page's link.
+    const kept = JSON.stringify(sql(`SELECT items FROM rows_cache WHERE hub = '${hubId}' AND kind = 'heard'`)); for (const word of ['Proteus', 'k3y', 'configure']) assert.ok(!kept.includes(word), word);
+    // Beside a real version: Pithos failed all the same, and the library had it.
+    await look('tt9000212', [version(1), notice]);
+    assert.deepEqual([counts()[pithos.id], counts().library], [{asked: 2, had: 0, failed: 2, late: 0}, {asked: 2, had: 1, failed: 0, late: 0}]);
+    // Asked again at once, as an app retrying: nothing more is counted.
+    await look('tt9000212', [version(1), notice]); await look('tt9000211', [notice]);
+    assert.deepEqual([counts()[pithos.id], counts().library.asked], [{asked: 2, had: 0, failed: 2, late: 0}, 2]);
+    // Eleven minutes apart: twice; and a third at once after the second, still twice.
+    await look('tt9000213', [notice], 660); await look('tt9000213', [notice]); await look('tt9000213', [notice]);
+    assert.deepEqual(counts()[pithos.id], {asked: 4, had: 0, failed: 4, late: 0});
+    // A page from a source the hub doesn't list says nothing of anyone.
+    await look('tt9000214', [{...notice, name: 'Elsewhere', streamData: {type: 'external', addon: 'Elsewhere'}}]);
+    assert.equal(counts()[pithos.id].failed, 4); assert.ok(!('Elsewhere' in counts()));
+  } finally {
+    delete fake.streamAnswers; sql(`DELETE FROM source_counts WHERE hub = '${hubId}'`);
+    const now = (await owner('GET', '/api/state')).body.hub; await owner('PUT', '/api/hub', {...now, addons: was.addons, defaults: was.defaults});
+  }
+});
+/* What came back when a title was asked to play (worker/servers.ts, countStreams), as AIOMetadata 4.3.2 answers: placeholders alone that a
+   stream source sent (noted as its own as AIOStreams' answer passed through: noticesNamed) are that source's trouble, never the Stream
+   server's: asked, and nothing more; placeholders nobody can be named for count as before (none, or failed for a title someone here has
+   played); a version beside a source's placeholder is found. The same person asking again for the same title within 10 minutes counts
+   once, with nothing read or written; past 10 minutes, again; another hub's ask is its own. */
+test('placeholders alone that a stream source sent are its trouble, not the Stream server’s; asking again within 10 minutes counts once (worker/servers.ts, countStreams; learned:D-AD-5, amended 29 Dec)', {skip: !process.features.typescript}, async () => {
+  const {env, run, counts} = await memoryDb(), {countStreams, noticesNamed, noticeKey, ASKED_AGAIN} = await bundled("export {countStreams, ASKED_AGAIN} from './worker/servers'; export {noticesNamed, noticeKey} from './worker/streams';");
+  const T = Date.now(), notice = 'Pithos\nPithos can’t reach your Proteus.', held = name => ({Id: 'n1', Type: 'Placeholder', Path: '/jellyfin/placeholder.mp4', Name: name});
+  const of = sources => JSON.stringify({MediaSources: sources}), real = {Id: 'v1', Type: 'Default', Path: 'https://files.test/v.mkv'};
+  run('INSERT INTO people (hub, id, grp, name, data, jf, invite, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ['h', 'p', 'g', 'Pat', '{}', 'jf-p', 'inv-p', 1]);
+  for (const item of ['played', 'unnamed']) run('INSERT INTO plays (hub, person, item, title, updated) VALUES (?, ?, ?, ?, ?)', ['h', 'p', item, 'Played', 1]);
+  run('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?)', ['h', 'p', 'heard', Math.floor(T / 1000), JSON.stringify({[await noticeKey('h', notice)]: {n: 'custom-pithos', t: Math.floor(T / 1000)}})]);
+  const ask = (item, text, at = T, hub = 'h') => countStreams(env, hub, 'p', item, text, at, names => noticesNamed(env, hub, 'p', names));
+  const total = hub => ({...run('SELECT coalesce(sum(asked), 0) AS asked, coalesce(sum(failed), 0) AS failed, coalesce(sum(none), 0) AS none FROM stream_counts WHERE hub = ?', [hub]).results[0]});
+  // Pithos's notice alone, for a title played here: asked, not failed.
+  await ask('played', of([held(notice)])); assert.deepEqual(total('h'), {asked: 1, failed: 0, none: 0});
+  // A notice nobody can be named for, for a title played here: AIOStreams' failure, as before.
+  await ask('unnamed', of([held('💩 Unknown\nSomething else')])); assert.deepEqual(total('h'), {asked: 2, failed: 1, none: 0});
+  // A version and Pithos's notice: found.
+  await ask('mixed', of([real, held(notice)])); assert.deepEqual(total('h'), {asked: 3, failed: 1, none: 0});
+  // Again within 10 minutes: nothing read, nothing written, nothing counted.
+  const before = counts.db; await ask('unnamed', of([held('💩 Unknown\nSomething else')]), T + 60_000); await ask('played', of([held(notice)]), T + ASKED_AGAIN - 1);
+  assert.equal(counts.db, before); assert.deepEqual(total('h'), {asked: 3, failed: 1, none: 0});
+  // Past 10 minutes: counted again.
+  await ask('unnamed', of([held('💩 Unknown\nSomething else')]), T + ASKED_AGAIN); assert.deepEqual(total('h'), {asked: 4, failed: 2, none: 0});
+  // Another hub's ask of a title by the same ids is its own.
+  await ask('mixed', of([real]), T + 60_000, 'other'); assert.deepEqual(total('other'), {asked: 1, failed: 0, none: 0});
+});
+/* A lookup asked of two Stream servers (worker/streams.ts, race): when one answers, the other still being asked is called off as OUTRUN,
+   and that is no failure for the log (failure); none answering in time, each is 'no answer'; a bad status is said by its class. */
+test('a Stream server called off because the other answered first is not logged as no answer; one that never answered in time is', {skip: !process.features.typescript}, async () => {
+  const {race, failure, OUTRUN} = await bundled("export {race, failure, OUTRUN} from './worker/streams';");
+  const body = new TextEncoder().encode('{"streams":[]}').buffer, good = got => !!got && got.status === 200;
+  const asker = signals => (server, signal) => {signals[server.n] = signal; return new Promise(done => {if (server.ms !== null) setTimeout(() => done({status: 200, type: 'application/json', body}), server.ms); signal.addEventListener('abort', () => done(null));});};
+  // The one in use answers after the second was asked too (hedged at 30 ms): the second is called off, unlogged.
+  let signals = []; let got = await race([{n: 0, ms: 150}, {n: 1, ms: 2000}], asker(signals), good, 30, 3000);
+  assert.equal(got.from, 0); assert.equal(signals[1].aborted, true); assert.equal(signals[1].reason, OUTRUN); assert.equal(failure(null, signals[1]), null);
+  // The second answers first: the one in use is called off, unlogged.
+  signals = []; got = await race([{n: 0, ms: 2000}, {n: 1, ms: 50}], asker(signals), good, 30, 3000);
+  assert.equal(got.from, 1); assert.equal(failure(null, signals[0]), null);
+  // Neither in time: each is no answer.
+  signals = []; got = await race([{n: 0, ms: null}, {n: 1, ms: null}], asker(signals), good, 30, 150);
+  assert.equal(got.from, -1); assert.deepEqual(signals.map(signal => failure(null, signal)), ['no answer', 'no answer']);
+  // An answer that failed is said by its class whatever happened after; a good one says nothing.
+  assert.equal(failure({status: 503, type: 'application/json', body}, signals[0]), '5xx'); assert.equal(failure({status: 200, type: 'application/json', body}, new AbortController().signal), null);
+  assert.equal(failure(null, new AbortController().signal), 'no answer');
+});
 /* The window, by the clock (worker/found.ts, sourcesFound): past 30 days of counting, "Last 30 days" (no `since`), and only the last 30
    days' plays; a hub made after counting began counts from its own start. Lookups (learned:D-AD-5) likewise: the last 30 days, of the 35
    kept, said from their first day counted (`looked`) until that is before the window, and from today while there are none. */

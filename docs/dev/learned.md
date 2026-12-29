@@ -4061,6 +4061,35 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   top": the list is by what carries the hub, not when a source was added. "42 is constant": every source on for everyone is asked on
   every lookup, so sources on together show the same lookups; one switched on later counts only the lookups after (checked: nothing
   is written for a source that is off, streams.ts countingOf).
+- Amended 29 Dec, by the owner ("Yes" to: "count a source's own trouble message as that source failing, count repeated plays of
+  the same title by the same person within about 10 minutes as one, and stop logging cancelled backup requests as failures"). Found
+  that day, read-only: AIOStreams answered every lookup (62 of 62), yet the Servers card said it gave none 23 times. AIOMetadata 4.3.2
+  makes a placeholder of any stream with no address to play (read from source, tag v4.3.2: jellyfin/streams.ts toNotice, its name the
+  stream's name and title on two lines; jellyfin/index.ts resolveSourcesFor), and Pithos answers a title it can't get with one such
+  stream carrying its trouble message (it can't reach Proteus); on titles only Pithos had, that placeholder was the whole answer, and
+  servers.ts counted it as AIOStreams failing, while Sources showed Pithos with no failures (heardOf passed over AIOStreams' type
+  'external'). And an app retrying one title every few seconds counted each retry. The rule now:
+  - A source's own trouble message counts as that source failing (source_counts `failed`): a stream with no address that AIOStreams
+    gives as type 'external' with the source's name as streamData.addon (AIOStreams 2.38.1, parser/streams.ts getStreamType: a page to
+    open and no url; transformers/stremio.ts: streamData.addon is the source's name), matched to the hub's list as a version's source
+    is. Alone or beside real versions; a source with a version in the same answer still counts as having had streams.
+  - A placeholder an app's PlaybackInfo holds alone counts for the source that sent it, never as the Stream server giving none: the
+    server answered, so it counts as asked and nothing more. As AIOStreams' answer passes through the hub, each such stream naming a
+    listed source (its own message, or an error stream "[❌] Torrentio TB") is noted under a hash of the placeholder's name as
+    AIOMetadata will make it (streams.ts noticeKey, kept with HEARD a quarter of an hour), and servers.ts countStreams looks the
+    placeholders up there (noticesNamed). A placeholder nobody can be named for counts as before. Mine, not the owner's rule: joining
+    by that hash, not by reading a source's name in the placeholder's text: the placeholder's first line is the stream label the hub
+    gives AIOStreams (its formatter: "💩 Unknown" for a stream with no file), not the source's name, and the first placeholder's Id
+    is replaced by the title's (index.ts withDefaultSourceId), so only its name is the same at both ends.
+  - The same person asking again for the same title within 10 minutes counts once, by the first ask, for stream_counts (asked,
+    failed, none) and for source_counts. Mine: held in each running copy's memory (servers.ts firstAsk, keyed by hub, person and
+    title; at most 5,000 keys), no read or write; another copy of the Worker may count a repeat once more. A window from the first
+    ask, not from the last, so a title retried for an hour counts six times, not once. The per-minute marks for failing over
+    (servers.ts tally) are left as they were.
+  - A lookup the hub called off itself, because the other Stream server answered first (streams.ts race, OUTRUN), is no longer logged
+    as "no answer"; a server that answered badly, or not at all in time, still is (streams.ts failure).
+  Cost: no new read or write on the stream path; a placeholder-only PlaybackInfo reads the HEARD row once (in place of the look for
+  whether the title was played, when a source is named), and a repeat within 10 minutes reads and writes nothing.
 - Reason: D-AD-4's line said what a source found, but nothing of whether it answered at all, or failed. Whether a source pulls its
   weight is first a ranking (who carries the hub), then a funnel (asked, had something, was played, was the only one). The data for
   failures already passed through the hub in every lookup and was thrown away: AIOStreams adds an error stream for each source that
@@ -4114,7 +4143,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   reads anyway, and `on` with the person's stream record it unseals anyway. One upsert a lookup (a row a source on) and one delete,
   in the batch that writes HEARD. GET /api/sources: the counts kept by (hub, day), a row a source a day, 35 days at most, in its one
   batch; the versions read for Offered on is gone. No cron: nothing new under Background work.
-- Code: `worker/streams.ts` (heardOf, countingOf, sourceIn, SOURCE_COUNTS_KEEP), `worker/native.ts` (sourcesOn, SETUPS_VERSION),
+- Code: `worker/streams.ts` (heardOf, countingOf, sourceIn, noticeKey, noticesNamed, failure, SOURCE_COUNTS_KEEP), `worker/servers.ts`
+  (answerOf, firstAsk, countStreams), `worker/native.ts` (sourcesOn, SETUPS_VERSION),
   `worker/found.ts` (sourcesFound), `worker/api.ts` (hub deletion), `worker/backup.ts` (PLACES), `migrations/0122_source_counts.sql`,
   `src/settings.tsx` (SourcesEditor, PlaysBar), `src/data.ts` (SourcesFound, foundWhen, shareOf, SOURCE_HUES, playsBar, sourceSaid, failedSaid), `src/styles.css`,
   `scripts/record-sample.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`

@@ -271,9 +271,11 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   counted yet.", or, switched off, "Off, so nothing is counted for it." ("Off now. Played once while it was on, 1% of plays." when it
   played in the window). A warning line in amber only when it failed ("Failed on 3 of 412 lookups · no answer in time on at least 2").
   Most plays first, those off last, the order kept while the page is open. Had streams: lookups of a title's versions, while it was on
-  for whoever looked, where AIOStreams' answer held a version of it; failed: an error stream naming it in that answer; no answer in
+  for whoever looked, where AIOStreams' answer held a version of it; failed: an error stream naming it in that answer, or its own
+  trouble message (a stream with no file, only a page to open, as Pithos sends when it can't reach Proteus); no answer in
   time: one whose error says it timed out (absence is never counted: Balanced and Fast stop waiting once they have enough). Counted as
-  each lookup passes through the hub (worker/streams.ts, SOURCE_COUNTS: source_counts, by hub, day and source, 35 days), plays from
+  each lookup passes through the hub (worker/streams.ts, SOURCE_COUNTS: source_counts, by hub, day and source, 35 days; the same person's lookup of the same title
+  again within 10 minutes once), plays from
   the version record and what Activity keeps of each play (worker/found.ts), read once as the manager's Sources opens (GET
   /api/sources, the manager's alone). One line under the list says the window: "Counted for everyone in the hub in the last 30 days.",
   "… since 25 Dec.", or "Counted for everyone in the hub: plays since 25 Dec, lookups since 28 Dec." while the two differ. The built-in
@@ -785,7 +787,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Changes always land.** A change saved on the site reaches the apps even if the page was closed or AIOMetadata was down: the
   hub sends it, trying again less often while it can't. After an update, setups are brought up to date by themselves.
 - **What plays brought back.** Under the Streams list, the last two weeks: how many times apps asked for versions, how often
-  AIOStreams gave none for a title played here before (its failing), and how often none for a title nobody here has played. Subtitle counts (no titles) are kept too, for whoever runs the copy; no page shows them.
+  AIOStreams gave none for a title played here before (its failing), and how often none for a title nobody here has played. A
+  stream source's own trouble message alone (Pithos saying it can't reach Proteus) is that source's, counted on Sources, not
+  AIOStreams'; the same person asking again for the same title within 10 minutes counts once (learned:D-AD-5, amended 29 Dec). Subtitle counts (no titles) are kept too, for whoever runs the copy; no page shows them.
 - **Backups.** Download a backup, under Hub, General: the whole hub as one file, locked with a passphrase only the manager
   knows. The card says when they last downloaded one ("You last downloaded one 7 days ago.", or "You haven’t downloaded one yet."). A new copy of the site starts from it with Start from a backup, on its first page, with every sync off.
 - **Delete this hub** offers a backup first, says which server didn't confirm removing its setups, and Delete anyway leaves

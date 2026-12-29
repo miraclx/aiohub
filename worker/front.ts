@@ -39,7 +39,7 @@ import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
 import {SLOW, countStreams, judge, tally} from './servers';
 import {countSetRight, setRight, showAsked} from './nextup';
-import {addressKey, heardAt, race} from './streams';
+import {addressKey, heardAt, noticesNamed, race} from './streams';
 import type {Heard} from './streams';
 import type {Look} from './kept';
 import {noteOpen, noteShown, wayOf} from './shown';
@@ -3179,8 +3179,11 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const strip = (value: unknown): unknown => typeof value === 'string' ? (hosts.some(host => value.includes(host)) ? undefined : value) : Array.isArray(value) ? value.map(strip) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, strip(item)])) : value;
     try {text = JSON.stringify(strip(JSON.parse(text)));} catch {/* leave as is */}
   }
-  // The versions AIOStreams gave through their own setup, counted for the Servers card (servers.ts, countStreams), as they came.
-  if (asked && live?.kind === VIA && !gateSays && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status === 200 && type.includes('json')) ctx.waitUntil(logged('streamed', countStreams(env, hub, canonical(asked[1]), text)));
+  // The versions AIOStreams gave through their own setup, counted for the Servers card (servers.ts, countStreams), as they came: a
+  // placeholder alone is told for a stream source's by what passed through on its way (streams.ts, noticesNamed).
+  if (asked && live?.kind === VIA && !gateSays && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status === 200 && type.includes('json')) {
+    const seat = live; ctx.waitUntil(logged('streamed', countStreams(env, hub, seat.person, canonical(asked[1]), text, whenOf(request, env), notices => noticesNamed(env, hub, seat.person, notices))));
+  }
   if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, kin, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(logged('noteSubtitles', noteSubtitles(env, live!.hub, live!.person, got))) : undefined);
   // The audio each version starts with, by the person's Audio (startingAudio, above), then the subtitle, which goes by that audio, and the
   // user an app reads, by their Subtitles (subtitled, above).
