@@ -483,7 +483,8 @@ const silentOf = (rows: unknown[]) => {
    paused or saying it plays, when last heard, and its reports there), as the manager's lines find paused ones but from the first report,
    not from USED_FROM: theirs is weighed against what is left of their own limit, and told after a while regardless (learned:D-NT-2). `paused` is the hub's one rule for playing nothing now (util.ts, pausedOf,
    as pausedSql): their own pause, their group's, or having left. Within this hub's look, by person. */
-export interface Usage {id: string; count: number; limit: number; paused: boolean; left: boolean; refused?: number; players?: Player[]}
+/* `limit`: their limit with what was added today (0: none); `extra`: what was added today. */
+export interface Usage {id: string; count: number; limit: number; extra?: number; paused: boolean; left: boolean; refused?: number; players?: Player[]}
 /* A person's players left on one spot and still reporting often, from sittingsOf with `often`: the one rule for their notifications
    (members.ts) and their own Needs a look (state). */
 const playersOf = (sittings: unknown[], person: string, time: number): Player[] => (sittings as {person: string; device: string; updated: number; often?: number; rest?: number; stuck?: 1}[])
@@ -517,15 +518,19 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const owedOf = new Map((owed.results as {person: string; owed: number}[]).map(row => [row.person, Math.floor(row.owed / 1000)]));
   const budget = budgetOf(env, data.budget), groupOf = new Map((groups.results as {id: string; data: string}[]).map(group => [group.id, JSON.parse(group.data) as GroupData]));
   const limits = persons.map(row => ({id: row.id, limit: limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupOf.get(row.grp)?.settings?.dailyShare, data.defaults.dailyShare), budget)}));
-  const spent = pastOf(counts.results as CountRow[], limits);
-  if (usage) {const by = new Map((counts.results as CountRow[]).filter(row => row.person).map(row => [row.person, row])); for (const [n, row] of persons.entries()) {const got = by.get(row.id); usage.push({id: row.id, count: got?.count ?? 0, limit: limits[n].limit ? limits[n].limit + (got?.extra ?? 0) : 0, paused: pausedOf({paused: row.paused, left: row.left_at}, groupOf.get(row.grp)), left: !!row.left_at, ...(accountRefused.get(row.id) ? {refused: accountRefused.get(row.id)} : {})});}}
+  const spent = pastOf(counts.results as CountRow[], limits), by = new Map((counts.results as CountRow[]).filter(row => row.person).map(row => [row.person, row]));
+  // Each person's whole today: their limit with what was added to it today (0: none). Their reached line, as told, is keyed by it and the
+  // day (`limit <day> <whole>`, below), as their own near and reached are (members.ts): each new whole is told again (learned:D-NT-9).
+  const wholeOf = new Map(persons.map((row, n) => [row.id, limits[n].limit ? limits[n].limit + (by.get(row.id)?.extra ?? 0) : 0]));
+  if (usage) for (const row of persons) {const got = by.get(row.id); usage.push({id: row.id, count: got?.count ?? 0, limit: wholeOf.get(row.id) ?? 0, ...(got?.extra ? {extra: got.extra} : {}), paused: pausedOf({paused: row.paused, left: row.left_at}, groupOf.get(row.grp)), left: !!row.left_at, ...(accountRefused.get(row.id) ? {refused: accountRefused.get(row.id)} : {})});}
   const quiet = silentOf(silent.results), failingIn = signinOf(signins.results);
   const shown = persons.map(row => {const link = traktOf[row.id], sync = syncOf.get(row.id); return {id: row.id, name: personShown(row.name, (row as {alias?: string | null}).alias, null), groupId: row.grp, paused: !!row.paused, ...(row.left_at ? {left: row.left_at} : {}), made: row.created, ready: linked.has(row.id), over: spent.has(row.id), ...(quiet.has(row.id) ? {silent: quiet.get(row.id)} : {}), ...(failingIn.has(row.id) ? {signin: failingIn.get(row.id)} : {}),
-    ...(owedOf.has(row.id) ? {historyOwed: owedOf.get(row.id)} : {}), history: link ? {again: link.again} : null, level: levelOf.get(row.id) ?? null,
+    ...(owedOf.has(row.id) ? {historyOwed: owedOf.get(row.id)} : {}), ...(by.get(row.id)?.extra ? {added: true} : {}), history: link ? {again: link.again} : null, level: levelOf.get(row.id) ?? null,
     matching: link ? {on: !!sync?.matching, failing: sync?.failing ?? null, why: sync?.why ?? null, ...(told ? {until: told} : {})} : null};});
   const total = hubToday(counts.results as CountRow[], hub.id), reached = budget > 0 && total.count >= budget + total.extra;
-  // Near the budget (src/data.ts, hubNear: past 80% of it with what was added for today, and not at it), once a day, by the day.
-  const near = budget > 0 && !reached && hubNear(total.count, budget + total.extra), day = new Date(time * 1000).toISOString().slice(0, 10);
+  // Near the budget (src/data.ts, hubNear: past 80% of it with what was added for today, and not at it). Near and reached are each told
+  // once for each day and whole (the budget with what was added today: learned:D-NT-9), so after Add 10% today they can be told again.
+  const near = budget > 0 && !reached && hubNear(total.count, budget + total.extra), day = new Date(time * 1000).toISOString().slice(0, 10), ceiling = `${day} ${budget + total.extra}`;
   // The hub's own lines (src/data.ts, hubNeedsOf): old setups still there past 30 days, by server; no backup in BACKUP_EVERY (7 days).
   const fact = facts.results[0] as {created: number; backupAt: number | null; left: number; names: string | null} | undefined, name = namer(fact?.names, data.hostNames);
   const late = fact?.left ? [...new Set((await leftShown(env, hub.id)).filter(one => one.late).map(one => one.host))].map(host => ({host, name: name(`https://${host}`)})) : [];
@@ -533,10 +538,11 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const when = inAbout(untilReset(time)), sittings = await sittingsOf(env, hub.id, undefined, time, time, null, !!usage), left = leftOf(sittings, time);
   // (Each left player's `rest`, since when it has been at that spot, and `stuck` when it says it plays: sittingsOf, `often`.)
   if (usage) for (const one of usage) {const players = playersOf(sittings, one.id, time); if (players.length) one.players = players;}
-  return [...(reached ? [own(HUB_NEED, hubReached(when))] : []), ...(near ? [own(`near ${day}`, hubNearSaid(total.count, budget + total.extra, when))] : []),
+  return [...(reached ? [own(`${HUB_NEED} ${ceiling}`, hubReached(when, total.extra > 0))] : []), ...(near ? [own(`near ${ceiling}`, hubNearSaid(total.count, budget + total.extra, when))] : []),
     // (The database's line once a day, by the day, as the near line's: reads.ts.)
     ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, when} : null)(readsOf(env, readRows.results)), traktApp: appOf(appRows.results)}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${day}` : one.key, one.text)),
-    ...needsOfPeople(shown, left, time * 1000, [...groupOf].map(([id, group]) => ({id, paused: !!group.paused})))];
+    // (Someone's reached line keyed by the day and their whole, as told: the page keys it `limit` alone.)
+    ...needsOfPeople(shown, left, time * 1000, [...groupOf].map(([id, group]) => ({id, paused: !!group.paused}))).map(need => need.key === 'limit' ? {...need, key: `limit ${day} ${wholeOf.get(need.person.id) ?? 0}`} : need)];
 }
 /* ---------- profile circles (migrations/0101_circles.sql, 0102_circle_order.sql) ---------- */
 /* A circle is a set of people in one hub that signs in to an AIOStreams-type app as one gate: the app signs in with the circle's
@@ -1178,7 +1184,7 @@ async function state(env: Env, given: Who) {
     const limit = limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget);
     const group = (one => one ? JSON.parse(one.data) as GroupData : undefined)((groups.results as unknown as GroupRow[]).find(one => one.id === row.grp));
     const players = playersOf(await sittingsOf(env, hub.id, mine, time, time, {people: [mine], groups: []}, true), mine, time), quiet = silentOf(silentRows.results).get(mine) ?? [];
-    const lines = linesOf({id: mine, count: got?.count ?? 0, limit: limit ? limit + (got?.extra ?? 0) : 0, paused: pausedOf({paused: row.paused, left: 0}, group), left: false,
+    const lines = linesOf({id: mine, count: got?.count ?? 0, limit: limit ? limit + (got?.extra ?? 0) : 0, ...(got?.extra ? {extra: got.extra} : {}), paused: pausedOf({paused: row.paused, left: 0}, group), left: false,
       needs: [...(history[mine]?.again ? ['trakt-again'] : []), ...quiet.map(one => `silent ${one.device}`)], ...(refused ? {refused} : {}), ...(players.length ? {players} : {})}, time);
     const circleName = (id: string) => allCircles.find(one => one.id === id)?.name ?? '';
     ownNeeds = [...(pinWaitRows.results as {circle: string; person: string; count: number; reset: number; tv: string}[]).filter(one => one.person === mine).map(one => ({kind: 'pin' as const, key: `pin ${one.circle}`, circle: one.circle, until: one.reset - PIN_FORGET + pinWait(one.count), wrong: one.count, tv: one.tv || circleName(one.circle)})).filter(one => one.until > time),

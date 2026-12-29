@@ -1,6 +1,6 @@
 # Limits
 
-Thursday, Theo, who is ten, reads “You’ve used 80% of today’s limit.” on their phone, and later the limit is reached with ten
+Thursday, Theo, who is ten, reads “You’ve used 80% of today’s limit, with 20% left.” on their phone, and later the limit is reached with ten
 minutes of a film left. **Needs a look** says so to Sam, who runs the hub, with **Add 10% today** beside it, and Theo sees the
 ending.
 
@@ -27,10 +27,11 @@ Theo’s Kids limit was set on Theo’s own **Playback**. Someone may change the
 budget, from 5% to 100% or **No limit**, said as watching time, such as “40% · enough to watch all day”. Each person in a group gets
 that share of their own, so shares may add up to more than 100%. A new hub gives everyone 40%.
 
-- At 80% of it, they get a notification, if they turned them on.
+- At 80% of it, they get a notification, if they turned them on, and another when they reach it.
 - Past it, they can still browse, and each title says how long until they can play again. The day starts again at midnight UTC.
 - **Needs a look** then says “Reached today’s limit.” beside their name. **Add 10% today** gives them a tenth more, for today only,
-  and reaches their apps within 20 seconds. Pressed again, it’s **Add 10% more**.
+  and reaches their apps within 20 seconds. Pressed again, it’s **Add 10% more**. Past 80% of their new limit, they hear how much
+  is left, and when they reach it, you both hear again.
 
 Each person sees their own limit as hours of watching, never the hub’s budget. What they see when it applies is on
 [Press play](playing.md#when-a-limit-applies).

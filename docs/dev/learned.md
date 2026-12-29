@@ -922,7 +922,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   what was added for today) and not at it, "The hub has used about 32,000 of today’s 40,000. It resets in about 6 hours." (hubNear,
   hubNearSaid), on top of Needs a look where the reached line goes, with Add 10% today, and told once a day, keyed by the day (`near
   <day>`), under the budget's switch (D-NT-6). It goes once the reached line takes over, or the day starts again; told already that
-  day, it is not told again after Add 10% today brings it back. Mine, beyond the owner's words: 80% (Today's own "near" point), the
+  day, it is not told again after Add 10% today brings it back (changed the same day, D-NT-9: each whole, the budget with what was
+  added, gets its own near and reached). Mine, beyond the owner's words: 80% (Today's own "near" point), the
   words, the count said as about to two figures as Today says it, and removing the busy day whole (its line, People's bar, Background
   work's line, its notification, the state's `busy`), as it measured the wrong number. Since then the manager's page reads only this
   hub's counts, not every hub's on the copy, and nothing says several hubs' total against the site's allowance (each hub's budget is
@@ -1157,6 +1158,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   none hears too. Two left at once are each told: `paused` no longer keeps to one of the kind a day. Stuck: "Strand on your Mac has been
   stopped at the same spot for 3 hours."; no limit left to save (none, or past it): "Leave the player if you’re done; you’ll pick up where
   you left off." The manager's line keeps its own rule.
+- Amended 29 Dec, by the owner (D-NT-9): the two limits are once for each day and whole (their limit with what was added today), so
+  after Add 10% today they are warned and told again; free of the kind's day-long hold.
 - Evidence (23 to 24 Dec, prod, read 25 Dec): a member's Strand on a Mac paused at 22:17 UTC and reported about every 11.5 s until 15:55
   the next day (5,527 reports), against a daily limit of 12,000; their own device had notifications on and took every other send ('ok').
   At that pace a player uses at most about 7,500 a day, so `usesUp` (members.ts) never held from 22:32 (1 h 43 min to the reset) through
@@ -1279,6 +1282,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   own line "#hub addon <id> <since>" (hubKindOf, sentKindOf).
 - Amended 29 Dec (D-CO-1, on the owner's "the 100k is irrelevant"): the budget's kind is the hub near its budget (`#hub near <day>`) and
   at it; the busy day is gone. Its title, "The hub near or at its daily budget", is mine.
+- Amended 29 Dec (D-NT-9): the budget's lines are keyed `#hub near <day> <whole>` and `#hub budget <day> <whole>`, someone's limit
+  `<person> limit <day> <whole>`; hubKindOf reads these and the keys kept before.
 - Code: `src/data.ts` (HUB_KINDS, hubKindOf), `src/push.tsx` (ThisDevice), `worker/api.ts` (push `off`, the state's `push.off`), `worker/needs.ts`, `worker/failover.ts` (send: `gate`), `worker/addons.ts`, `tests/api.test.mjs`
 - Home: [features.md](features.md), Notifications.
 
@@ -1306,6 +1311,39 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `worker/push.ts` (sentOf, SENT_PAGE, NOTES_KEEP: it imports nothing of the site's, as the tests load it alone), `worker/api.ts` (push `sent`, with sentKindOf), `src/data.ts` (SentNote, sentKindOf, sentKindTitle),
   `src/push.tsx` (RecentNotes, agoSaid), `src/pages.tsx` (Notifications, the person's You), `src/sample/fake.ts` (sentSample), `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
+
+### D-NT-9 Someone who runs out is told each time, and warned before: a daily limit or budget raised today is a new whole
+- Decided: 29 Dec, by the owner: "did the user see the failure? If so then why not count it. Someone saw that". Someone who runs out
+  has to be told every time they run out, and warned before.
+- Reason (29 Dec, prod): a member was told "You’ve used 86% of today’s limit." at 08:15 UTC and "You’ve reached today’s limit." at
+  09:00. The manager then pressed Add 10% today for them (extra 14,400 on their row), they played on, and that evening reached the
+  raised limit; nobody was told. Their near and reached lines were keyed by the day alone (`near <day>`, `limit <day>`), and a kind was
+  held a whole day after its last send (`last`), so the second reach was already "told". The manager's line about them ("Reached today’s
+  limit.", key `<person> limit`) was held for a day after it was told too, and the hub's own near and reached lines (`near <day>`,
+  `budget`) had the same shape: the hub's Add 10% today (28,000 added that day) could be used up just as silently. The day-long hold on
+  a key without a day also kept a reach the next day (under 24 hours after the last) untold.
+- Rule: a person's near and reached lines (to their own devices, members.ts), the manager's line about them (needs.ts, from api.ts's
+  needsNow) and the hub's own near and reached lines are each keyed by the UTC day and the whole they are measured against: the daily
+  limit or budget with what was added to it today (`near <day> <whole>`, `limit <day> <whole>`, `budget <day> <whole>`, kept under the
+  person and in the hub's rows_cache '#hub' NEEDS `told` as before). Each whole gets its own near (80%) and its own reached, once each;
+  never again for one whole, however long it stays, and never just because time passed. A person's two limit lines are free of their
+  kind's day-long hold (`last`), as a left player is: their key says when they may come again. Someone's line on the manager's page
+  keeps its key `limit`; only what is told carries the day and the whole (hubKindOf reads both, and the old `budget` and `limit` kept
+  before this change).
+- Mine, beyond the owner's words: a raise that leaves them past 80% of the new whole (Add 10% today at 100% leaves them at about 91%) is
+  told the near line for the new whole at once, rather than nothing until they reach it, saying what is left: "More was added to today’s
+  limit. You’ve used 91% of it, with 9% left." The near line always says what is left now ("You’ve used 82% of today’s limit, with 18%
+  left."; the hub's "The hub has used about 32,000 of today’s 40,000, with about 7,600 left. It resets in about 6 hours.", each figure
+  rounded on its own as Today rounds). With something added today, the reached lines say so: "You’ve reached today’s limit, with what
+  was added today. Plays start again in about 3 hours.", the manager's "Ada: Reached today’s limit, with what was added today.", the
+  hub's "The hub reached today’s budget, with what was added today. ..." (on the page too). A raise that still leaves them past the new
+  whole is that whole's reached line: still out, told so. The page's line about someone stays "Reached today’s limit." (it has Add 10%
+  today beside it and says in place what was added). A whole changed another way the same day (their share or the budget changed) is a
+  new whole too. At the first look after this ships, anyone past or near a whole today is told once more under the new keys.
+- Supersedes: in part, D-CO-1's 29 Dec amendment, "told already that day, it is not told again after Add 10% today brings it back",
+  and D-NT-2's "the two limits once a UTC day".
+- Code: `worker/members.ts` (linesOf, pick, KEYED), `worker/needs.ts`, `worker/api.ts` (needsNow, Usage `extra`, wholeOf), `src/data.ts` (hubKindOf, needsOf `added`, hubReached, hubNearSaid), `src/pages.tsx` (NeedsLook), `tests/api.test.mjs`, `tests/aiom.test.mjs`
+- Home: [features.md](features.md), Notifications; [limits.md](limits.md).
 
 ## People in a hub
 

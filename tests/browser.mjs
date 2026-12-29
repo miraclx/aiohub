@@ -689,11 +689,11 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   // with the servers' lines, saying when plays come back in this browser's time, linked to the budget, with Add 10% today for the hub;
   // pressed, a tenth of the budget more for today, said in place as a person's is, the Reached line gone, the button then Add 10% more,
   // and Today counts against the budget with it.
-  // Before it, past 80% of it (learned:D-CO-1, 29 Dec): the same place, saying how much of it is used (about, as Today says it) and when the
+  // Before it, past 80% of it (learned:D-CO-1, 29 Dec): the same place, saying how much of it is used and left (about, as Today says it) and when the
   // count starts again, with Add 10% today for the hub; the reached line takes its place once at it.
   sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 8500)`);
   await owner.goto(BASE + '/#/'); await owner.reload(); const nearing = owner.locator('.card.needs > ul > li.with-action', {hasText: 'The hub has used about'}); await nearing.waitFor();
-  assert.match(await nearing.getByRole('link').innerText(), /^The hub has used about 8,[56]00 of today’s 10,000\. It resets in (under an hour|about an hour|about \d+ hours)\.$/);
+  assert.match(await nearing.getByRole('link').innerText(), /^The hub has used about 8,[56]00 of today’s 10,000, with about 1,[45]00 left\. It resets in (under an hour|about an hour|about \d+ hours)\.$/);
   assert.equal(await nearing.getByRole('link').getAttribute('href'), '#/hub/status'); await nearing.getByRole('button', {name: 'Add 10% today for the hub'}).waitFor();
   assert.equal(await owner.locator('.card.needs > ul > li').first().evaluate(el => el.classList.contains('with-action')), true, 'on top'); await shot(owner, '5h-needs-hub-near');
   sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 10000)`);

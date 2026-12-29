@@ -12312,16 +12312,17 @@ test('Needs a look told: each new line sent once to the notification address, na
     // (Someone else past it already at the first look: noted, never told.)
     sql(`UPDATE hubs SET data = json_set(data, '$.budget', 100, '$.defaults.dailyShare', 5) WHERE id = '${one.hub}'`); past(0); past(9, two);
     notified.calls = []; await look(at); assert.deepEqual(notified.calls, [], 'the first look notes what is there');
-    assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(`${two.id} limit`));
+    // (Kept by the person, the day and their whole: a limit of 5 with nothing added.)
+    assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(`${two.id} limit ${new Date(at).toISOString().slice(0, 10)} 5`));
     past(9); at += 60_000; await look(at); assert.deepEqual(limits(), [], 'not before its quarter hour');
     at += 900_000; await look(at); assert.deepEqual(limits(), [`${one.name}: Reached today’s limit.`]); assert.ok(!notified.calls.some(call => call.body.startsWith(`${two.name}: `)), 'what was there at first is never told');
     const [call] = notified.calls.filter(one_ => one_.body.endsWith('limit.')); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-test', 'AIOHub: Needs a Look']);
     // (Nothing any line says is what anyone watched: no title held here is in any.)
     const titles = sql('SELECT DISTINCT title FROM plays WHERE length(title) > 3').map(row => row.title);
     for (const line of notified.calls.map(one_ => one_.body)) for (const title of titles) assert.ok(!line.includes(title), line);
-    const kept = JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items); assert.ok(Object.keys(kept.told).includes(`${one.id} limit`), JSON.stringify(kept));
+    const kept = JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items); assert.ok(Object.keys(kept.told).some(key => key.startsWith(`${one.id} limit `)), JSON.stringify(kept));
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(limits(), [], 'not again while it stays');
-    for (let n = 0; n < 2; n++) {at += 13 * 3_600_000; await look(at);} assert.deepEqual(limits(), [], 'not again while it stays, over a day');
+    for (let n = 0; n < 3; n++) {at += 900_000; await look(at);} assert.deepEqual(limits(), [], 'not again while it stays, however many looks');
     // Gone, and back within the day: not new. Gone for over a day: new again.
     past(0); at += 900_000; await look(at); past(9); at += 900_000; await look(at); assert.deepEqual(limits(), [], 'back within the day');
     past(0); at += 900_000; await look(at); past(9); at += 86_400_000 + 900_000; await look(at); assert.deepEqual(limits(), [`${one.name}: Reached today’s limit.`]);
@@ -12335,8 +12336,38 @@ test('Needs a look told: each new line sent once to the notification address, na
     assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   }
 });
+/* Someone who runs out is told each time (owner, 29 Dec: "did the user see the failure? If so then why not count it. Someone saw that";
+   learned:D-NT-9): the manager's line about them is kept by the day and their whole (their limit with what was added today), so after
+   Add 10% today, reaching the new whole is told again; never again for the same whole. */
+test('Needs a look told: someone reaching their limit, given more today and reaching it again, is told again for each new whole, saying what was added; never twice for one whole', async () => {
+  const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
+  const [one] = sql(`SELECT p.id, p.name, p.hub FROM people p JOIN hubs h ON h.id = p.hub WHERE h.code = '${hub.code}' ORDER BY p.created, p.id LIMIT 1`), before = sql(`SELECT data FROM hubs WHERE id = '${one.hub}'`)[0].data, day = new Date().toISOString().slice(0, 10);
+  const used = count => sql(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${one.hub}', '${one.id}', ${count}) ON CONFLICT (day, hub, person) DO UPDATE SET count = excluded.count`);
+  const theirs = () => notified.calls.map(call => call.body).filter(line => line.startsWith(`${one.name}: Reached`));
+  sql(`DELETE FROM rows_cache WHERE kind = 'needs'; DELETE FROM requests_people WHERE hub = '${one.hub}'`); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
+  let at = Date.now();
+  try {
+    sql("DELETE FROM attempts WHERE key LIKE 'notify%'"); assert.equal((await notifyAt('https://ntfy.sh/needs-again-test')).status, 200);
+    // (Everyone a daily limit of 100 today: 10% of 1,000.)
+    sql(`UPDATE hubs SET data = json_set(data, '$.budget', 1000, '$.defaults.dailyShare', 10) WHERE id = '${one.hub}'`); used(50);
+    notified.calls = []; await look(at);
+    used(100); at += 900_000; await look(at); assert.deepEqual(theirs(), [`${one.name}: Reached today’s limit.`]);
+    // Add 10% today: the line goes; at the new whole (110), told again, saying what was added; not again while it stays.
+    assert.deepEqual((await owner('POST', `/api/people/${one.id}/extra`, {})).body, {added: 10, extra: 10, limit: 100, used: 100});
+    at += 900_000; await look(at); assert.equal(theirs().length, 1, 'under the new whole: nothing');
+    used(110); at += 900_000; await look(at); assert.deepEqual(theirs(), [`${one.name}: Reached today’s limit.`, `${one.name}: Reached today’s limit, with what was added today.`]);
+    for (let n = 0; n < 3; n++) {used(111 + n); at += 900_000; await look(at);} assert.equal(theirs().length, 2, 'once for that whole');
+    const told = Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).filter(key => key.startsWith(`${one.id} limit `)).sort();
+    assert.deepEqual(told, [`${one.id} limit ${new Date(at).toISOString().slice(0, 10)} 100`, `${one.id} limit ${new Date(at).toISOString().slice(0, 10)} 110`]);
+    // Its kind is the manager's "Someone reached their daily limit" switch, as before.
+    assert.deepEqual(sql(`SELECT kind FROM notes_sent WHERE hub = '${one.hub}' AND key LIKE '${one.id} limit %' GROUP BY kind`), [{kind: 'needs'}]);
+  } finally {
+    sql(`UPDATE hubs SET data = '${before.replaceAll("'", "''")}' WHERE id = '${one.hub}'; DELETE FROM requests_people WHERE hub = '${one.hub}'; DELETE FROM rows_cache WHERE kind = 'needs'`);
+    assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
+  }
+});
 /* The hub at its daily budget (worker/requests.ts, the cap), told as Needs a look's other lines are: its own line, naming nobody, once. */
-test('Needs a look told: the hub at its daily budget is one line of its own, naming nobody, sent once; gone once more is added for today', async () => {
+test('Needs a look told: the hub at its daily budget is one line of its own, naming nobody, sent once for each whole; more added for today tells near at once, and reached again at the new whole', async () => {
   const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
   const [{id}] = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`), before = sql(`SELECT data FROM hubs WHERE id = '${id}'`)[0].data, day = new Date().toISOString().slice(0, 10);
   // (When plays start again: how long until 00:00 UTC from the look's time, src/data.ts, inAbout, never a clock time.)
@@ -12353,13 +12384,22 @@ test('Needs a look told: the hub at its daily budget is one line of its own, nam
     sql(`UPDATE requests SET count = 100 WHERE day = '${day}' AND hub = '${id}'`);
     at += 900_000; await look(at); assert.equal(lines().length, 1); assert.match(lines()[0], LINE);
     const [call] = notified.calls.filter(one => LINE.test(one.body)); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-hub-test', 'AIOHub: Needs a Look']);
-    assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes('#hub budget'));
+    assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(`#hub budget ${new Date(at).toISOString().slice(0, 10)} 100`));
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(lines(), [], 'not again while it stays');
-    // A tenth more for today: the line goes, and nothing is sent.
+    // A tenth more for today: the reached line goes; past 80% of the new whole (110), the near line for it is told at once, with what is
+    // left (learned:D-NT-9).
     // (`used`: the hub's count today, the manager's own page requests counted too, so at least what is there now.)
     const counted = sql(`SELECT coalesce(sum(count), 0) AS n FROM requests WHERE day = '${day}' AND hub = '${id}'`)[0].n, {used, ...gave} = (await owner('POST', '/api/hub/extra', {})).body;
     assert.deepEqual(gave, {added: 10, extra: 10, budget: 100}); assert.ok(used >= counted && counted >= 100, `used ${used} of ${counted}`);
-    at += 900_000; await look(at); assert.deepEqual(lines(), []);
+    // (Odin's count set so the hub's whole is 100 again, the manager's own page requests with it.)
+    const total = n => {const others = sql(`SELECT coalesce(sum(count), 0) AS n FROM requests WHERE day = '${day}' AND hub = '${id}' AND app != 'Odin'`)[0].n; sql(`UPDATE requests SET count = ${n - others} WHERE day = '${day}' AND hub = '${id}' AND app = 'Odin'`);};
+    const near = () => notified.calls.map(call => call.body).filter(line => line.startsWith('The hub has used about'));
+    total(100); notified.calls = []; at += 900_000; await look(at); assert.deepEqual(lines(), []);
+    assert.deepEqual(near().map(line => line.replace(/It resets .*$/, '')), ['The hub has used about 100 of today’s 110, with about 10 left. ']);
+    total(105); at += 900_000; await look(at); assert.equal(near().length, 1, 'once for that whole');
+    // At the new whole: reached again, told again, saying what was added; then not again without another raise.
+    total(110); at += 900_000; await look(at); assert.equal(lines().length, 1); assert.match(lines()[0], /^The hub reached today’s budget, with what was added today\. Plays start again in (under an hour|about an hour|about \d+ hours)\.$/);
+    notified.calls = []; for (let n = 0; n < 3; n++) {at += 900_000; await look(at);} assert.deepEqual([...lines(), ...near()], [], 'not again while it stays');
   } finally {
     sql(`UPDATE hubs SET data = '${before.replaceAll("'", "''")}' WHERE id = '${id}'; DELETE FROM requests WHERE hub = '${id}'; DELETE FROM requests_people WHERE hub = '${id}'; DELETE FROM rows_cache WHERE kind = 'needs'`);
     assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
@@ -12367,12 +12407,12 @@ test('Needs a look told: the hub at its daily budget is one line of its own, nam
 });
 /* The hub near its daily budget (owner, 29 Dec: learned:D-CO-1): past 80% of it with what was added for today, and not at it, told once
    a day by the day, as the budget's kind; and the address's line on the Notifications card says how that send went, after a refused test. */
-test('Needs a look told: the hub near its daily budget once a day, from 80% of it with what was added today, not below, not once at it; the address’s line then says it went through', async () => {
+test('Needs a look told: the hub near its daily budget once for each day and whole, from 80% of it with what was added today, not below, not once at it; the address’s line then says it went through', async () => {
   const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
   const [{id}] = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`), before = sql(`SELECT data FROM hubs WHERE id = '${id}'`)[0].data, day = new Date().toISOString().slice(0, 10);
   // (The manager's own page requests are counted too, as 'site': Odin's set so the hub's whole is the number asked for, just before a look.)
   const total = n => {const others = sql(`SELECT coalesce(sum(count), 0) AS n FROM requests WHERE day = '${day}' AND hub = '${id}' AND app != 'Odin'`)[0].n; sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', ${n - others}) ON CONFLICT (day, hub, app) DO UPDATE SET count = excluded.count`);};
-  const NEAR = /^The hub has used about ([\d,]+) of today’s ([\d,]+)\. It resets in (under an hour|about an hour|about \d+ hours)\.$/, near = () => notified.calls.map(call => call.body).filter(line => NEAR.test(line));
+  const NEAR = /^The hub has used about ([\d,]+) of today’s ([\d,]+), with about ([\d,]+) left\. It resets in (under an hour|about an hour|about \d+ hours)\.$/, near = () => notified.calls.map(call => call.body).filter(line => NEAR.test(line));
   const reached = () => notified.calls.map(call => call.body).filter(line => line.startsWith('The hub reached today’s budget.'));
   sql(`DELETE FROM rows_cache WHERE kind = 'needs'; DELETE FROM requests WHERE hub = '${id}'; DELETE FROM requests_people WHERE hub = '${id}'`); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   let at = Date.now();
@@ -12387,21 +12427,22 @@ test('Needs a look told: the hub near its daily budget once a day, from 80% of i
     total(799); at += 900_000; await look(at); assert.deepEqual(near(), [], 'under 80%');
     // At 80%: told once, the hub's own line alone, naming nobody, under the budget's switch; kept by the day.
     total(800); at += 900_000; await look(at); assert.equal(near().length, 1, notified.calls.map(call => call.body).join('\n'));
-    assert.deepEqual(NEAR.exec(near()[0]).slice(1, 3), ['800', '1,000']); assert.deepEqual(reached(), []);
-    const key = `#hub near ${new Date(at).toISOString().slice(0, 10)}`; assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(key));
+    assert.deepEqual(NEAR.exec(near()[0]).slice(1, 4), ['800', '1,000', '200']); assert.deepEqual(reached(), []);
+    const key = `#hub near ${new Date(at).toISOString().slice(0, 10)} 1000`; assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(key));
     assert.deepEqual(sql(`SELECT kind, key, delivered FROM notes_sent WHERE hub = '${id}' AND key = '${key}'`), [{kind: 'needs', key, delivered: 1}]);
     // The address's line is that send's now: through, after the refused test.
     const shown = (await shownHomes()).failover.notify; assert.equal(shown.result, 'ok'); assert.ok(shown.at >= refused.at, JSON.stringify([shown, refused]));
     // Further on the same day: not again.
-    notified.calls = []; total(900); at += 900_000; await look(at); assert.deepEqual(near(), [], 'once a day');
+    notified.calls = []; total(900); at += 900_000; await look(at); assert.deepEqual(near(), [], 'once for that whole');
     // At the budget: the reached line takes over; the near line is not said with it.
     total(1000); at += 900_000; await look(at); assert.equal(reached().length, 1); assert.deepEqual(near(), []);
-    // A tenth more for today: 1,000 of 1,100 is near again, but told already today: nothing.
+    // A tenth more for today: 1,000 of 1,100 is near the new whole, told at once with what is left (learned:D-NT-9); then not again.
     assert.deepEqual((await owner('POST', '/api/hub/extra', {})).body.extra, 100);
-    notified.calls = []; total(1000); at += 900_000; await look(at); assert.deepEqual(near(), [], 'not again the same day');
+    notified.calls = []; total(1000); at += 900_000; await look(at); assert.equal(near().length, 1); assert.deepEqual(NEAR.exec(near()[0]).slice(1, 4), ['1,000', '1,100', '100']);
+    notified.calls = []; total(1050); at += 900_000; await look(at); assert.deepEqual(near(), [], 'once for that whole');
     // The next day (by the look's own day), near again: told again, against the whole with what was added (1,100).
     const today = new Date(at).toISOString().slice(0, 10); do {at += 6 * 3_600_000; total(1000); await look(at);} while (new Date(at).toISOString().slice(0, 10) === today);
-    assert.equal(near().length, 1); assert.deepEqual(NEAR.exec(near()[0]).slice(1, 3), ['1,000', '1,100']);
+    assert.equal(near().length, 1); assert.deepEqual(NEAR.exec(near()[0]).slice(1, 4), ['1,000', '1,100', '100']);
   } finally {
     notified.status = 200;
     sql(`UPDATE hubs SET data = '${before.replaceAll("'", "''")}' WHERE id = '${id}'; DELETE FROM requests WHERE hub = '${id}'; DELETE FROM requests_people WHERE hub = '${id}'; DELETE FROM rows_cache WHERE kind = 'needs'`);

@@ -11,6 +11,12 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-29
 
+- **Told again after more is added today.** When someone was given **Add 10% today** and then used that up too, nobody heard: the
+  notifications that day had already gone. Now each new limit for the day gets its own warning and its own “reached”: past 80% of it
+  they hear how much is left (“More was added to today’s limit. You’ve used 91% of it, with 9% left.”, at once when the extra still
+  leaves them past 80%), and at it they hear “You’ve reached today’s limit, with what was added today.” Your **Needs a look**
+  notification about them comes again the same way, and so do the hub’s own budget notifications after **Add 10% today** for the
+  hub. The 80% notifications now say what’s left too. learned:D-NT-9.
 - **Anime opens in Japanese.** On **Original language**, the default, the stream at the top now has the language the title was made
   in when you don’t speak it. Before, an English dub with only English inside often came first on anime, because dubs say “English”
   in their names and Japanese releases often say nothing, and there was no Japanese track to switch to. Now a dual-audio release, or

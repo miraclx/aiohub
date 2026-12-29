@@ -92,7 +92,8 @@ All daily counts start again at midnight UTC. If a copy ever passed one, the app
 then, and nothing would be lost.
 
 Cloudflare does not warn you before the daily limit, so the hub keeps under it: each hub's daily budget is at most
-`DAILY_REQUESTS`, and its manager is told once a day past 80% of that budget (src/data.ts, hubNear). On a paid plan set it to
+`DAILY_REQUESTS`, and its manager is told past 80% of that budget, once for each day and whole (the budget with what was added
+today: src/data.ts, hubNear; learned:D-NT-9). On a paid plan set it to
 what the plan allows (`setup.mjs` asks). Unset, nobody is limited by it. Several hubs on one copy share the allowance; nothing
 says their total against it (learned:D-CO-1, 29 Dec).
 
@@ -259,7 +260,7 @@ hub until midnight UTC, whatever is left of their own share: each title offers t
 still works. Needs a look says "The hub reached today's budget. Plays start again in about 2 hours." (how long until then, never a clock
 time: learned:D-CO-2), with
 Add 10% today for the hub: a tenth of the budget more, for today only, as often as pressed, kept on the hub's own row for the day so
-it goes by itself at midnight UTC; a notification says it once. Today offers the same button under the hub's count, by the rule Needs
+it goes by itself at midnight UTC; a notification says it once, and again if the hub reaches the new whole too (learned:D-NT-9). Today offers the same button under the hub's count, by the rule Needs
 a look goes by (past 80% of the budget, or at it). With no budget, there is no cap. The count is the one under Today:
 a budget under 2,000 holds to the request (every request of a signed-in app counted, as a small limit is); above that it is the one
 in twenty, so the cap holds to within about 3% at 20,000 and 1.4% at 100,000 (one standard deviation either way), and each running
@@ -272,7 +273,8 @@ count starts again at midnight UTC. A pause says its own words, and plays its ow
 counted to the request until it is reached; a larger one is estimated from one request in twenty. People shows who is past theirs,
 and Needs a look has a line for each, with Add 10% today: a tenth of that person's limit more, for today only (kept on their row for
 the day, so it goes by itself at midnight UTC), as often as pressed; Today offers it too beside anyone at 80% of theirs. It reaches
-their apps within twenty seconds. Beside the share, the setting says about how many hours of
+their apps within twenty seconds. Their notifications and the manager's start again for the new whole: warned past 80% of it (at once,
+when the raise still leaves them past that) and told when they reach it (learned:D-NT-9). Beside the share, the setting says about how many hours of
 watching a day it buys ("40% · about 4 hours of watching a day"), at the hub's own rate over the last week (requests per
 hour of watching, on days with both), or at 400 requests an hour until three hours have been watched.
 

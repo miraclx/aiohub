@@ -756,8 +756,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   device's Turn on notifications first (or how, on an iPhone), then the address's line. An address with nothing sent yet is not
   trouble. Nothing set up, it shows how to set it up.
   **Members** turn them on under You (offered once after joining too: "Turn on notifications on this device?", with Not now), and get
-  their own (learned:D-NT-2), each with a switch on each device: "You’ve used 80% of today’s limit." (from 80%), "You’ve reached today’s
-  limit. Plays start again in about 6 hours." (how long, never a clock time), "Trakt needs you to sign in again.", and "Looks like you’re
+  their own (learned:D-NT-2), each with a switch on each device: "You’ve used 80% of today’s limit, with 20% left." (from 80%), "You’ve reached today’s
+  limit. Plays start again in about 6 hours." (how long, never a clock time), each once for each day and whole: given more today (Add 10%
+  today), they are warned and told again for the new whole, at once when it still leaves them past 80% ("More was added to today’s
+  limit. You’ve used 91% of it, with 9% left.", then "You’ve reached today’s limit, with what was added today. ..."; learned:D-NT-9), "Trakt needs you to sign in again.", and "Looks like you’re
   watching on Strand, but it isn’t sending your progress. Check it’s up to date."; a player of theirs left on one spot for over 30
   minutes, paused or saying it plays, and still reporting often, told once each time it is left, when at its pace there it would use up
   the rest of their daily limit before it starts again or once it has been left 2 hours whatever their limit ("Strand on your Mac has
@@ -781,9 +783,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   stopped answering for 3 people.") or needs the manager (titled Needs a Look), the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Nora: Reached today's
   limit."), or the hub's own ("The hub reached today's budget. Plays start again in about 2 hours."), sent once: not again while it stays, nor within a day of going.
-  Before that, once a day, the hub past 80% of its budget as the manager sees it (with what was added for today) and not at it ("The hub
-  has used about 32,000 of today's 40,000. It resets in about 6 hours.", learned:D-CO-1), on top of Needs a look with Add 10% today, under
-  the budget's switch; it goes once the reached line takes over, or the day starts again.
+  Before that, the hub past 80% of its budget as the manager sees it (with what was added for today) and not at it ("The hub
+  has used about 32,000 of today's 40,000, with about 7,600 left. It resets in about 6 hours.", learned:D-CO-1), on top of Needs a look with Add 10% today, under
+  the budget's switch; it goes once the reached line takes over, or the day starts again. Someone's reached line and the hub's near and
+  reached lines are told once for each day and whole (the limit or budget with what was added today): after Add 10% today, reaching
+  the new whole is told again ("Nora: Reached today's limit, with what was added today."), and the hub past 80% of its new whole hears
+  so at once (learned:D-NT-9).
   Besides the lines above: a person's app that stopped reporting plays ("Jonah: Looks like they're watching on Strand on Mac, but it
   isn't sending their progress (none since 17 Nov). Ask them to check it's up to date.": plays it did not report on 3 days or more of the last week, and no report from it in that
   week; until it reports again), or that sends their progress and then plays on without it twice or more in a week ("... but it stops

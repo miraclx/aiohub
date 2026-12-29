@@ -334,12 +334,13 @@ export const HUB_KINDS: readonly {id: string; title: string}[] = [
   {id: 'addons', title: 'A stream source having trouble'},
 ];
 /* Which of HUB_KINDS a Needs a look line is (worker/needs.ts), by whose it is (`hub`: the hub's own) and its key: the hub at its budget or
-   near it (`near <day>`: hubNear); someone past their limit; a paused player of theirs (`paused <device>`); someone who left;
+   near it (`budget <day> <whole>`, `near <day> <whole>`: hubNear; `budget` alone as kept before 29 Dec); someone past their limit (`limit
+   <day> <whole>` as told, `limit` on the page); a paused player of theirs (`paused <device>`); someone who left;
    anything else of someone's (Trakt to sign in to again, MDBList refusing their key, a profile that can't sign in to an app, an app not
    sending progress, apps failing to sign in) needs a hand; a stream source having trouble (`addon <id> <since>`, the hub's own:
    worker/addons.ts) is its own. None: no switch. */
-export const hubKindOf = (hub: boolean, key: string) => hub ? key === HUB_NEED || key.startsWith('near ') ? 'budget' : key.startsWith('addon ') ? 'addons' : undefined
-  : key === 'limit' ? 'limit' : key.startsWith('paused ') ? 'paused' : key === 'left' ? 'left' : 'hand';
+export const hubKindOf = (hub: boolean, key: string) => hub ? key === HUB_NEED || key.startsWith(`${HUB_NEED} `) || key.startsWith('near ') ? 'budget' : key.startsWith('addon ') ? 'addons' : undefined
+  : key === 'limit' || key.startsWith('limit ') ? 'limit' : key.startsWith('paused ') ? 'paused' : key === 'left' ? 'left' : 'hand';
 /* A notification the hub sent, as the Recent list under each person's own notifications shows it (worker/push.ts, sentOf; learned:D-NT-7):
    when (unix seconds), its title and words as sent, its kind (sentKindOf), and `missed` when it reached none of the places it went to. */
 export interface SentNote {at: number; title: string; body: string; kind: string; missed?: true}
@@ -1866,7 +1867,7 @@ export const backSaid = (name: string) => `${name} is back. Their apps need to s
    one (unix seconds; null for never); `partway`, one that reports a play and then goes on playing without sending its progress. `signin`: their apps failing to sign in (worker/front.ts, signInFailed): the first failure since
    the last good sign-in, and the latest (unix seconds). */
 export const SIGNIN_FOR = 1800, SIGNIN_LAST = 86400, SIGNIN_SAID = 'Their apps can’t sign in. Check their debrid account and their setup.';
-export interface NeedPerson {id: string; name: string; groupId?: string; left?: number; paused?: boolean; over?: boolean; made?: number; ready?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; signin?: {since: number; at: number};
+export interface NeedPerson {id: string; name: string; groupId?: string; left?: number; paused?: boolean; over?: boolean; added?: boolean; made?: number; ready?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; signin?: {since: number; at: number};
   history?: {again: boolean} | null; matching?: {on?: boolean; failing?: number | null; why?: string | null; until?: number} | null; level?: {failing?: number | null; why?: string | null} | null}
 /* A paused player still using up requests (worker/api.ts, `used`), by device; never what was playing. */
 export interface Left {person: string; device: string; since: number; used: number; now: number}
@@ -1895,8 +1896,9 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
     // Owner, 11 Dec: learned:D-ST-2.)
     if (person.ready === false && person.made && time - person.made > LOOK_AFTER) add('profile', 'connect', 'Their apps can’t sign in yet.');
     // Past today's limit (worker/requests.ts): the manager can give them a little more for today. Not while they play nothing anyway:
-    // paused, or their group paused (pausedOf).
-    if (person.over && !pausedOf(person, groupOf.get(person.groupId ?? ''))) add('limit', 'settings', 'Reached today’s limit.', true);
+    // paused, or their group paused (pausedOf). Past it with something added today (`added`, as the notification reads it: worker/api.ts,
+    // needsNow), it says so, as it is told again for each new whole (learned:D-NT-9).
+    if (person.over && !pausedOf(person, groupOf.get(person.groupId ?? ''))) add('limit', 'settings', person.added ? 'Reached today’s limit, with what was added today.' : 'Reached today’s limit.', true);
     for (const item of left) if (item.person === person.id) add(`paused ${item.device}`, 'connect', `${item.device ? item.device.replace(' · ', ' on ') : 'An app'} has been paused for ${span(item.now - item.since)} and has used about ${roughly(item.used)} requests.`);
     // An app that plays without reporting (learned:L-DL-05): until it reports again. The date in UTC, as a notification says it too.
     // One that reports a play and then plays on without sending progress (`partway`): said so, as its own case.
@@ -1962,18 +1964,20 @@ export const paceSaid = (out: number, time: number) => `At today’s pace, it ru
 export const readsToday = (reads: {read: number; share: number}) => `AIOHub has used ${reads.share}% of today’s database allowance (about ${roughly(reads.read)} of 5,000,000 reads).`;
 export const readsSaid = (share: number, when: string) => `AIOHub has used ${share}% of today’s database allowance. If it runs out, apps and this site stop until the day starts again, ${when}.`;
 /* The hub at its daily budget (worker/requests.ts, the cap): one line of its own on top of Needs a look, with Add 10% today for the hub
-   (src/pages.tsx, NeedsLook), told once as the others are (worker/needs.ts, by HUB_NEED). `when`: when plays come back (inAbout), on the
-   page and in a notification alike. */
+   (src/pages.tsx, NeedsLook), told once for each day and whole as the near line is (worker/needs.ts, `budget <day> <whole>`: HUB_NEED, the
+   day, the budget with what was added today; learned:D-NT-9), so reached again after Add 10% today, it is told again. `when`: when plays
+   come back (inAbout), on the page and in a notification alike; `added`: something was added for today, said so. */
 export const HUB_NEED = 'budget';
-export const hubReached = (when: string) => `The hub reached today’s budget. Plays start again ${when}.`;
+export const hubReached = (when: string, added = false) => `The hub reached today’s budget${added ? ', with what was added today' : ''}. Plays start again ${when}.`;
 /* The hub near its daily budget (owner, 29 Dec: learned:D-NT-6): past HUB_NEAR of it as the manager sees it (`whole`: budgetOf, with what was
    added for today) and not at it, so they hear before plays stop. A line of its own in the reached line's place, with Add 10% today
-   beside it (src/pages.tsx, NeedsLook), told once a day by the day (`near <day>`: worker/api.ts, needsNow), to the devices with the
-   budget's switch on (hubKindOf). It goes once the reached line takes over, or the day starts again. The count is an estimate, so it is
-   said as about, to two figures (roughly), as Today says it; `when`: when the count starts again (inAbout). */
+   beside it (src/pages.tsx, NeedsLook), told once for each day and whole (`near <day> <whole>`: worker/api.ts, needsNow; learned:D-NT-9),
+   to the devices with the budget's switch on (hubKindOf): Add 10% today that leaves the hub past 80% of its new whole tells it at once,
+   with what is left. It goes once the reached line takes over, or the day starts again. The count is an estimate, so it and what is left
+   are said as about, to two figures (roughly), as Today says it; `when`: when the count starts again (inAbout). */
 export const HUB_NEAR = 0.8;
 export const hubNear = (count: number, whole: number) => whole > 0 && count >= whole * HUB_NEAR && count < whole;
-export const hubNearSaid = (count: number, whole: number, when: string) => `The hub has used about ${roughly(count)} of today’s ${whole.toLocaleString('en-US')}. It resets ${when}.`;
+export const hubNearSaid = (count: number, whole: number, when: string) => `The hub has used about ${roughly(count)} of today’s ${whole.toLocaleString('en-US')}, with about ${roughly(whole - count)} left. It resets ${when}.`;
 /* The paused players still using up requests, from Activity's sittings (worker/api.ts, sittingsOf: `used` on those): only those still on. */
 export const leftOf = <T extends Heard & {used?: number; since?: number | null}>(sittings: T[], now: number): Left[] =>
   sittings.filter(play => heardNow(play, now)).flatMap(play => play.used && play.since ? [{person: play.person, device: play.device, since: play.since, used: play.used, now}] : []);

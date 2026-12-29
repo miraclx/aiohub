@@ -3,15 +3,20 @@
    person's name and the line ("Ada: Reached today's limit.", "Jonah: Looks like they're watching on Strand on Mac, but it isn't sending their progress ..."), a line
    that names them itself as it is ("Ada left the hub.": api.ts, leave), or the hub's
    own line alone ("The hub reached today's budget. Plays start again in about 2 hours.", or before it, "The hub has used about 32,000 of today's
-   40,000. It resets in about 6 hours.", keyed by the day so it is told once a day; old setups still there past 30 days, no backup in BACKUP_EVERY
+   40,000, with about 7,600 left. It resets in about 6 hours."; old setups still there past 30 days, no backup in BACKUP_EVERY
    (7 days), the database past 70% of today's reads, by the day too, Trakt refusing the hub's own app: api.ts, needsNow; src/data.ts, hubNear, hubNeedsOf), never what anyone watched.
    A line is new when it was not there at the hub's
    last look, or not within a day: each line still there has its time kept (by hub, rows_cache '#hub', NEEDS, `told`, by person and what it
    is about, the same however its words change), so it is never sent again while it stays, nor within a day of going if it comes back.
+   Someone's reached line and the hub's near and reached lines are about the day and the whole they are measured against (`limit <day>
+   <whole>`, `near <day> <whole>`, `budget <day> <whole>`: the limit or budget with what was added today), so after Add 10% today the new
+   whole is told of again, near and reached, once each; never again for one whole (owner, 29 Dec: learned:D-NT-9). A raise that leaves the
+   hub past 80% of its new whole tells its near line at once, with what is left.
    The first look at a hub (no row yet) notes what is there and sends nothing: those lines are not new, and are on the page already.
    A member with notifications on a device is told their own lines in the same look (members.ts: their daily limit near or reached,
    Trakt to sign in to again, an app that stopped reporting plays, a player of theirs left on one spot: members.ts), each kind
-   at most once a day (a left player once for each time it is left), to the devices with that kind on. Each one sent is kept 30 days
+   at most once a day (their limit's near and reached once for each day and whole, a left player once for each time it is left), to the
+   devices with that kind on. Each one sent is kept 30 days
    (push.ts, noteSent: to whom, its kind and key, what it said, how many places it reached).
    Where it runs: the cron, beside the steps (index.ts), only for hubs whose manager has notifications on (a device of theirs with Web
    Push, push.ts, or a confirmed notification address), or a member a device, a hub's turn every EVERY

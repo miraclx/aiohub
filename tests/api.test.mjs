@@ -2744,8 +2744,8 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   } finally {sql(`UPDATE people SET left_at = 0 WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'`);}
   // Which kind each line is: by whose it is and its key.
   const {hubKindOf} = await bundled("export {hubKindOf} from './src/data';");
-  assert.deepEqual([[true, 'budget'], [true, 'near 2026-12-25'], [true, 'backup'], [true, 'reads 2026-12-25'], [true, 'addon custom-x 1798166700'], [false, 'limit'], [false, 'paused Strand · Mac'], [false, 'left'], [false, 'trakt-again'], [false, 'signin'], [false, 'silent Strand · Mac'], [false, 'profile']].map(([hub_, key]) => hubKindOf(hub_, key)),
-    ['budget', 'budget', undefined, undefined, 'addons', 'limit', 'paused', 'left', 'hand', 'hand', 'hand', 'hand']);
+  assert.deepEqual([[true, 'budget'], [true, 'near 2026-12-25'], [true, 'backup'], [true, 'reads 2026-12-25'], [true, 'addon custom-x 1798166700'], [false, 'limit'], [false, 'limit 2026-12-29 14400'], [true, 'budget 2026-12-29 308000'], [true, 'near 2026-12-29 308000'], [false, 'paused Strand · Mac'], [false, 'left'], [false, 'trakt-again'], [false, 'signin'], [false, 'silent Strand · Mac'], [false, 'profile']].map(([hub_, key]) => hubKindOf(hub_, key)),
+    ['budget', 'budget', undefined, undefined, 'addons', 'limit', 'limit', 'budget', 'budget', 'paused', 'left', 'hand', 'hand', 'hand', 'hand']);
   // A device its push service no longer has (410, as for one that dropped it) is forgotten at the first send; one busy (429) is kept.
   const tablet = madeSignIn({account}), gone = deviceFor('tablet-gone'), busy = deviceFor('laptop-busy'), laptop = madeSignIn({account});
   assert.equal((await tablet.ask('PUT', '/api/push', gone.json)).status, 200); assert.equal((await laptop.ask('PUT', '/api/push', busy.json)).status, 200);
@@ -2844,9 +2844,9 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
   const midnight = Date.UTC(2026, 11, 9) / 1000;
   const at = midnight + 17 * 3600 + 40 * 60, ada = {id: 'ada', count: 0, limit: 1000, needs: []}, said = lines => lines.map(line => [line.kind, line.key, line.title, line.body, line.open]);
   assert.deepEqual(said(linesOf({...ada, count: 799}, at)), []);
-  assert.deepEqual(said(linesOf({...ada, count: 800}, at)), [['near', 'near 2026-12-09', 'Daily Limit', 'You’ve used 80% of today’s limit.', '#/me/you']]);
-  assert.equal(linesOf({...ada, count: 999}, at)[0].body, 'You’ve used 99% of today’s limit.', 'the share used, rounded down: never 100% short of the limit');
-  assert.deepEqual(said(linesOf({...ada, count: 1000}, at)), [['limit', 'limit 2026-12-09', 'Daily Limit', 'You’ve reached today’s limit. Plays start again in about 6 hours.', '#/me/you']]);
+  assert.deepEqual(said(linesOf({...ada, count: 800}, at)), [['near', 'near 2026-12-09 1000', 'Daily Limit', 'You’ve used 80% of today’s limit, with 20% left.', '#/me/you']]);
+  assert.equal(linesOf({...ada, count: 999}, at)[0].body, 'You’ve used 99% of today’s limit, with 1% left.', 'the share used, rounded down: never 100% short of the limit');
+  assert.deepEqual(said(linesOf({...ada, count: 1000}, at)), [['limit', 'limit 2026-12-09 1000', 'Daily Limit', 'You’ve reached today’s limit. Plays start again in about 6 hours.', '#/me/you']]);
   assert.equal(linesOf({...ada, count: 1000}, midnight + 23.5 * 3600)[0].body, 'You’ve reached today’s limit. Plays start again in under an hour.');
   assert.deepEqual(said(linesOf({...ada, limit: 0, count: 5000}, at)), [], 'no limit, nothing');
   assert.deepEqual(said(linesOf({...ada, needs: ['trakt-again', 'silent Strand · Mac', 'limit', 'owed']}, at)), [['trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts'], ['silent', 'silent Strand · Mac', 'Your Apps', 'Looks like you’re watching on Strand, but it isn’t sending your progress. Check it’s up to date.', '#/me/connect']]);
@@ -2871,19 +2871,41 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
   assert.deepEqual(said(linesOf({...ada, refused: 420}, at)).map(line => line[3]), ['Trakt isn’t taking your plays: a list or your watchlist is full on Trakt.']);
   assert.deepEqual(said(linesOf({...ada, refused: 426}, at)), []); assert.deepEqual(said(linesOf({...ada, refused: 423, needs: ['trakt-again']}, at)).map(line => line[0]), ['trakt']);
   assert.ok(linesOf({...ada, count: 1000, needs: ['trakt-again', 'silent Strand · Mac']}, at).every(line => !/\d{1,2}:\d\d|paus|back|episode/i.test(line.body)), 'no clock time, nothing of being paused by the manager, coming back or new episodes');
-  // Each kind once a day: told, a line is not sent again while it stays; a kind is not sent within a day of its last; a limit's key is its day.
+  // Each kind once a day: told, a line is not sent again while it stays; a kind is not sent within a day of its last; a limit's key is its
+  // day and its whole (the limit with what was added today), and the limits keep to their keys alone (learned:D-NT-9).
   let kept = {}; const step = (lines, time) => {const got = pick(lines, kept, time); kept = got.kept; return got.send.map(line => `${line.person} ${line.key}`);};
   const near = linesOf({...ada, count: 850}, at), limit = linesOf({...ada, count: 1000}, at + 600), trakt = linesOf({...ada, needs: ['trakt-again']}, at);
-  assert.deepEqual(step([...near, ...trakt], at), ['ada near 2026-12-09', 'ada trakt-again']);
+  assert.deepEqual(step([...near, ...trakt], at), ['ada near 2026-12-09 1000', 'ada trakt-again']);
   assert.deepEqual(step([...near, ...trakt], at + 900), [], 'not again while they stay');
-  assert.deepEqual(step([...limit, ...trakt], at + 1800), ['ada limit 2026-12-09'], 'the limit, a kind of its own');
+  assert.deepEqual(step([...limit, ...trakt], at + 1800), ['ada limit 2026-12-09 1000'], 'the limit, a kind of its own');
   assert.deepEqual(step([...limit, ...trakt], at + 2700), []);
   assert.deepEqual(step([], at + 3600), []); assert.deepEqual(step(trakt, at + 4000), [], 'gone and back within a day: not again');
   const next = midnight + 86400 + 17 * 3600 + 50 * 60, nearNext = linesOf({...ada, count: 850}, next), silentA = linesOf({...ada, needs: ['silent Strand · Mac', 'silent Infuse · iPhone']}, next);
-  assert.deepEqual(step([...nearNext, ...silentA], next), ['ada near 2026-12-10', 'ada silent Strand · Mac'], 'the next day; one of a kind a day');
+  assert.deepEqual(step([...nearNext, ...silentA], next), ['ada near 2026-12-10 1000', 'ada silent Strand · Mac'], 'the next day; one of a kind a day');
   assert.deepEqual(step(silentA, next + 3600), []); assert.deepEqual(step(silentA, next + 86400 + 1), ['ada silent Infuse · iPhone'], 'the other, a day after');
   // People apart: Ben's lines are his.
-  kept = {}; assert.deepEqual(step([...linesOf({...ada, count: 900}, at), ...linesOf({...ada, id: 'ben', count: 900}, at)], at), ['ada near 2026-12-09', 'ben near 2026-12-09']);
+  kept = {}; assert.deepEqual(step([...linesOf({...ada, count: 900}, at), ...linesOf({...ada, id: 'ben', count: 900}, at)], at), ['ada near 2026-12-09 1000', 'ben near 2026-12-09 1000']);
+  // Run out, raised, and run out again (owner, 29 Dec: "did the user see the failure? If so then why not count it. Someone saw that";
+  // learned:D-NT-9). Each whole today gets its own near and its own reached, once each: 80%, then at it; Add 10% today (1,000 to 1,100)
+  // leaves her at 90% of the new whole, told at once with what is left; at 1,100, reached again; nothing more without another raise, however
+  // long it stays. The words say what was added.
+  {
+    kept = {}; const morning = midnight + 8 * 3600, raised = {...ada, limit: 1100, extra: 100}, run = [];
+    const look = (facts, time) => {const got = pick(linesOf(facts, time), kept, time); kept = got.kept; run.push(...got.send.map(line => [line.key, line.body]));};
+    look({...ada, count: 700}, morning); look({...ada, count: 820}, morning + 900); look({...ada, count: 900}, morning + 1800); look({...ada, count: 1000}, morning + 2700); look({...ada, count: 1010}, morning + 3600);
+    look({...raised, count: 1010}, morning + 4500); look({...raised, count: 1050}, morning + 5400);
+    for (let n = 0; n < 40; n++) look({...raised, count: 1100 + n}, morning + 6300 + n * 900);
+    assert.deepEqual(run, [['near 2026-12-09 1000', 'You’ve used 82% of today’s limit, with 18% left.'], ['limit 2026-12-09 1000', 'You’ve reached today’s limit. Plays start again in about 15 hours.'],
+      ['near 2026-12-09 1100', 'More was added to today’s limit. You’ve used 91% of it, with 9% left.'], ['limit 2026-12-09 1100', 'You’ve reached today’s limit, with what was added today. Plays start again in about 14 hours.']]);
+    // Raised again while still past it (1,100 to 1,210, 1,150 used: 95%): near for the newest whole, then reached for it.
+    look({...ada, limit: 1210, extra: 210, count: 1150}, morning + 50000); look({...ada, limit: 1210, extra: 210, count: 1210}, morning + 51000); look({...ada, limit: 1210, extra: 210, count: 1300}, morning + 52000);
+    assert.deepEqual(run.slice(4).map(([key]) => key), ['near 2026-12-09 1210', 'limit 2026-12-09 1210']);
+    // A raise that leaves her past the new whole too (1,300 used of 1,210 + 100): reached for that whole, said with what was added.
+    look({...ada, limit: 1310, extra: 310, count: 1320}, morning + 53000); assert.deepEqual(run.slice(6).map(([key]) => key), ['limit 2026-12-09 1310']);
+    // The next morning, under a day after the last near and reached: told again, a new day (the kind's day-long hold is not theirs).
+    run.length = 0; look({...ada, count: 850}, morning + 86400); look({...ada, count: 1000}, morning + 86400 + 900);
+    assert.deepEqual(run.map(([key]) => key), ['near 2026-12-10 1000', 'limit 2026-12-10 1000']);
+  }
   // A player of hers left (api.ts, needsNow, `players`): at one spot for over 30 minutes, paused or saying it plays, and still reporting often.
   // Told, by device, when at the pace it has kept there (its reports over how long) it would use up what is left of her daily limit before
   // it starts again at 00:00 UTC (only with a limit, and not past it), or once it has been left 2 hours, whatever her limit. Its app on her
@@ -2955,13 +2977,21 @@ test('a member is told on their devices: nearing their limit, then reaching it, 
     sql(`UPDATE groups SET data = json_set(data, '$.paused', json('true')) WHERE hub = '${hubId}' AND id = '${grp}'`); await step();
     sql(`UPDATE groups SET data = json_remove(data, '$.paused') WHERE hub = '${hubId}' AND id = '${grp}'; UPDATE people SET paused = 1 WHERE hub = '${hubId}' AND id = 'ada'`); await step();
     assert.equal(pushed().length, from, 'not while she or her group is paused'); sql(`UPDATE people SET paused = ${wasPaused} WHERE hub = '${hubId}' AND id = 'ada'`); await step();
-    assert.deepEqual(opened_(from, phone, '/ada-member-phone'), [{said: {title: 'Daily Limit', body: 'You’ve used 82% of today’s limit.', open: '#/me/you'}, ttl: '21600'}]);
+    assert.deepEqual(opened_(from, phone, '/ada-member-phone'), [{said: {title: 'Daily Limit', body: 'You’ve used 82% of today’s limit, with 18% left.', open: '#/me/you'}, ttl: '21600'}]);
     assert.deepEqual(opened_(from, laptopDevice, '/ada-member-laptop'), [], 'turned off on the laptop');
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once that day');
     sql(`UPDATE requests_people SET count = 1000 WHERE hub = '${hubId}' AND person = 'ada' AND day = '${day}'`); await step();
     const reached = [...opened_(from, phone, '/ada-member-phone'), ...opened_(from, laptopDevice, '/ada-member-laptop')];
     assert.equal(reached.length, 2, 'both devices have it on'); for (const one of reached) assert.match(one.said.body, /^You’ve reached today’s limit\. Plays start again in (under an hour|about an hour|about \d{1,2} hours)\.$/);
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once that day');
+    // Add 10% today (1,000 to 1,100): at 90% of the new whole, told at once what is left (the phone alone: near is off on the laptop);
+    // at 1,100, reached again on both, with what was added; then nothing more without another raise (learned:D-NT-9).
+    assert.deepEqual((await owner('POST', '/api/people/ada/extra', {})).body, {added: 100, extra: 100, limit: 1000, used: 1000}); await step();
+    assert.deepEqual([...opened_(from, phone, '/ada-member-phone'), ...opened_(from, laptopDevice, '/ada-member-laptop')].map(one => one.said.body), ['More was added to today’s limit. You’ve used 90% of it, with 10% left.']);
+    from = pushed().length; sql(`UPDATE requests_people SET count = 1100 WHERE hub = '${hubId}' AND person = 'ada' AND day = '${day}'`); await step();
+    const again = [...opened_(from, phone, '/ada-member-phone'), ...opened_(from, laptopDevice, '/ada-member-laptop')];
+    assert.equal(again.length, 2); for (const one of again) assert.match(one.said.body, /^You’ve reached today’s limit, with what was added today\. Plays start again in (under an hour|about an hour|about \d{1,2} hours)\.$/);
+    from = pushed().length; await step(); await step(); assert.equal(pushed().length, from, 'once for that whole');
     // Trakt refusing her account (noted by worker/trakt.ts, ACCOUNT_REFUSED, as a call of hers is answered 423): told on her devices,
     // once; never the manager (learned:D-ST-2).
     sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'trakt-refused', unixepoch(), '{"status":423}') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`); await step();
@@ -3681,8 +3711,8 @@ test('the hub near its daily budget: from 80% of the budget with what was added 
   assert.deepEqual([34_000, 35_200, 43_999, 44_000].map(count => hubNear(count, 44_000)), [false, true, true, false]);
   // No budget, nothing.
   assert.deepEqual([hubNear(0, 0), hubNear(500, 0)], [false, false]);
-  assert.equal(hubNearSaid(32_417, 40_000, 'in about 6 hours'), 'The hub has used about 32,000 of today’s 40,000. It resets in about 6 hours.');
-  assert.equal(hubNearSaid(85, 100, 'in under an hour'), 'The hub has used about 85 of today’s 100. It resets in under an hour.');
+  assert.equal(hubNearSaid(32_417, 40_000, 'in about 6 hours'), 'The hub has used about 32,000 of today’s 40,000, with about 7,600 left. It resets in about 6 hours.');
+  assert.equal(hubNearSaid(85, 100, 'in under an hour'), 'The hub has used about 85 of today’s 100, with about 15 left. It resets in under an hour.');
   // Its key, by the day, is the budget's kind; the switch's title says both.
   assert.equal(hubKindOf(true, 'near 2026-12-29'), 'budget'); assert.equal(HUB_KINDS.find(kind => kind.id === 'budget').title, 'The hub near or at its daily budget');
 });

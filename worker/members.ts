@@ -1,8 +1,14 @@
 /* What a member of a hub is told on their own devices (learned:D-NT-2; src/data.ts, MEMBER_KINDS, each with a switch per device), worked out
    in the same look as the manager's Needs a look lines (needs.ts, from api.ts's needsNow), so it reads nothing more:
-   - near: past NEAR of their daily limit today and not at it: "You’ve used 80% of today’s limit." (the share used, whole, rounded down).
-   - limit: at it: "You’ve reached today’s limit. Plays start again in about 6 hours." A length of time, never a clock time (src/data.ts, inAbout,
+   - near: past NEAR of their daily limit today and not at it: "You’ve used 80% of today’s limit, with 20% left." (the share used, whole,
+     rounded down, and the rest of the 100). With something added to it today (`extra`: Add 10% today), "More was added to today’s limit.
+     You’ve used 90% of it, with 10% left.": a raise that leaves them past NEAR of the new whole is told at once, so they hear what is left.
+   - limit: at it: "You’ve reached today’s limit. Plays start again in about 6 hours.", or with something added today "You’ve reached
+     today’s limit, with what was added today. ..." A length of time, never a clock time (src/data.ts, inAbout,
      as everywhere the reset is said): the hub cannot be sure of a device's time zone. Limits start again at 00:00 UTC (requests.ts).
+     Both are keyed by the UTC day and the whole they are measured against (`limit`: their limit with what was added today), so each
+     whole they have today gets its own near and its own reached, once each (learned:D-NT-9: someone who runs out is told each time,
+     and warned before). Never again just because time passed.
    - trakt: Trakt asked them to sign in again (the Needs a look line 'trakt-again'): opens their Accounts.
    - silent: an app of theirs stopped reporting plays (the line `silent <device>`): "Looks like you’re watching on Strand, but it isn’t sending
      your progress. Check it’s up to date."
@@ -24,14 +30,16 @@
      hours, or minutes under one (src/data.ts, spanSaid).
    Not while they play nothing (`paused`: Pause playing, theirs or their group's, or they left: the one rule, util.ts, pausedOf,
    beside the seat's pausedSql), and never about any of it: every kind here is about playing, and a group's pause is a pause too.
-   Each kind but `paused` at most once a day for each person (by `last`, the kind's last send); the two limits once a UTC day (their key
-   holds the day); `paused` once for each player each time it is left; the others once while they stay, as Needs a look lines are told, and again only a day after going. Pure: what to send, and what is kept, from what is given. */
+   Each kind but the two limits and `paused` at most once a day for each person (by `last`, the kind's last send); the two limits once for
+   each day and whole (their key holds both); `paused` once for each player each time it is left; the others once while they stay, as
+   Needs a look lines are told, and again only a day after going. Pure: what to send, and what is kept, from what is given. */
 import {inAbout, spanSaid, untilReset} from '../src/data';
 export const NEAR = 0.8, DAY = 86400;
 /* A player of theirs left on one spot and still reporting often (api.ts, needsNow), by device: since when it has been at that spot and when it
    was last heard (unix seconds), its reports there, and `stuck` when it says it plays (else it is paused). */
 export interface Player {device: string; since: number; heard: number; reports: number; stuck?: boolean}
-export interface Facts {id: string; count: number; limit: number; paused?: boolean; left?: boolean; needs: string[]; refused?: number; players?: Player[]}
+/* `limit`: their daily limit with what was added to it today (0: none); `extra`: what was added today (requests_people, `extra`). */
+export interface Facts {id: string; count: number; limit: number; extra?: number; paused?: boolean; left?: boolean; needs: string[]; refused?: number; players?: Player[]}
 // A player is left once its reports have kept one spot for over LEFT (seconds): a shorter stop is someone stepping away. Told whatever
 // their limit once left LONG.
 export const LEFT = 1800, LONG = 7200;
@@ -50,8 +58,13 @@ const day = (time: number) => new Date(time * 1000).toISOString().slice(0, 10);
 export function linesOf(person: Facts, time: number): Line[] {
   if (person.paused || person.left) return [];
   const out: Line[] = [], line = (kind: Line['kind'], key: string, title: string, body: string, open: string) => out.push({person: person.id, kind, key, title, body, open});
-  if (person.limit > 0 && person.count >= person.limit) line('limit', `limit ${day(time)}`, 'Daily Limit', `You’ve reached today’s limit. Plays start again ${inAbout(untilReset(time))}.`, '#/me/you');
-  else if (person.limit > 0 && person.count >= person.limit * NEAR) line('near', `near ${day(time)}`, 'Daily Limit', `You’ve used ${Math.floor(person.count / person.limit * 100)}% of today’s limit.`, '#/me/you');
+  // (Keyed by the day and the whole: a whole raised today is a new one, with its own near and reached.)
+  const added = (person.extra ?? 0) > 0, ceiling = `${day(time)} ${person.limit}`;
+  if (person.limit > 0 && person.count >= person.limit) line('limit', `limit ${ceiling}`, 'Daily Limit', `You’ve reached today’s limit${added ? ', with what was added today' : ''}. Plays start again ${inAbout(untilReset(time))}.`, '#/me/you');
+  else if (person.limit > 0 && person.count >= person.limit * NEAR) {
+    const used = Math.floor(person.count / person.limit * 100);
+    line('near', `near ${ceiling}`, 'Daily Limit', added ? `More was added to today’s limit. You’ve used ${used}% of it, with ${100 - used}% left.` : `You’ve used ${used}% of today’s limit, with ${100 - used}% left.`, '#/me/you');
+  }
   if (person.needs.includes('trakt-again')) line('trakt', 'trakt-again', 'Trakt', 'Trakt needs you to sign in again.', '#/me/accounts');
   else if (person.refused && REFUSED_SAID[person.refused]) line('refused', `refused ${person.refused}`, 'Trakt', REFUSED_SAID[person.refused], '#/me/accounts');
   for (const need of person.needs) if (need.startsWith('silent ')) {const device = need.slice(7), app = device.split(' · ')[0] || 'one of your apps'; line('silent', need, 'Your Apps', `Looks like you’re watching on ${app}, but it isn’t sending your progress. Check it’s up to date.`, '#/me/connect');}
@@ -64,8 +77,9 @@ export function linesOf(person: Facts, time: number): Line[] {
 /* What is kept between looks, by person and key (`told`) and by person and kind (`last`). */
 export interface Told {told: Record<string, number>; last: Record<string, number>}
 /* Which of `lines` to send now, and what is kept after: a line already told while it stays is not sent again; nor is a kind sent within a
-   day of its last, but for `paused`, one for each player each time it is left (its key says which). What went over a day ago is forgotten.
-   One a kind a person a look, `paused` aside. */
+   day of its last, but for those whose key says when they may come again (KEYED): the two limits, once for each day and whole, and
+   `paused`, one for each player each time it is left. What went over a day ago is forgotten. One a kind a person a look, KEYED aside. */
+const KEYED: readonly Line['kind'][] = ['near', 'limit', 'paused'];
 export function pick(lines: Line[], kept: Partial<Told>, time: number): {send: Line[]; kept: Told} {
   const told: Record<string, number> = {}, last: Record<string, number> = {};
   for (const [key, at] of Object.entries(kept.told ?? {})) if (time - at < DAY) told[key] = at;
@@ -74,7 +88,7 @@ export function pick(lines: Line[], kept: Partial<Told>, time: number): {send: L
   for (const line of lines) {
     const key = `${line.person} ${line.key}`, kind = `${line.person} ${line.kind}`;
     if (told[key]) {told[key] = time; continue;}
-    if (last[kind] && line.kind !== 'paused') continue;
+    if (last[kind] && !KEYED.includes(line.kind)) continue;
     send.push(line); told[key] = time; last[kind] = time;
   }
   return {send, kept: {told, last}};
