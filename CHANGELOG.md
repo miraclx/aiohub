@@ -8,6 +8,10 @@ Newest first. Dates are the commit dates on `main`.
   started, in order. Activity says them in the details, such as “1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library”, and
   **Hub → Sources** says in amber how often each source’s streams were left for another, and how many of those before they played:
   “Switched away from 3 times, 2 before it played”. Before, a play kept only the stream it ended on. learned:D-VR-3.
+- **Past the limit, a paused play stops at once.** When someone past today’s limit pressed play on something they had paused partway
+  in, some apps tried to carry on from the middle of the file, got an answer they couldn’t use, and asked again over and over: Strand
+  asked about 1,700 times in 18 minutes, with nothing on screen. Now the hub answers so the app stops at once; press play again and
+  the limit’s message plays. learned:L-PL-12.
 
 ## 2026-12-29
 

@@ -1550,19 +1550,28 @@ function spent(): Says {
   return {lines: [LIMIT_REACHED, `${back}.`], video: LIMIT_REACHED.slice(0, -1), audio: back, clip: CLIPS[LIMIT_CLIP]};
 }
 /* A clip (`path`: GATE_CLIP, LIMIT_CLIP or TOGETHER_CLIP), with a part of it when a part is asked for (Range: bytes=a-b, a-, -n), as players that stream
-   mp4 expect. */
+   mp4 expect. Every Range gets an answer a player can take, never 416 (learned:L-PL-12; 29 Dec, a bug seen on prod: Strand, paused partway into
+   an episode, carried on from about 69 MB in once past the limit, was sent here, answered 416 and asked again about 1,700 times in 18 minutes):
+   - one that starts past the clip's end (an app carrying on in the middle of the title's own file) is answered 206 at the place asked for,
+     with the clip's bytes from its start, as much as was asked, up to the whole clip, and that place plus them given as the whole length
+     (bytes a-(a+n-1)/(a+n)), so the app reads to an end there and its play of the title stops, rather than failing and trying again;
+     pressed again, the play asks for the title's versions, and the gate's version plays the clip from its start;
+   - one that makes no sense (bytes=500-100, or several parts) is ignored, as HTTP allows: the whole clip, 200. */
 export const isClip = (path: string) => path in CLIPS;
 export async function gateClip(request: Request, env: Env, path = GATE_CLIP): Promise<Response> {
   const file = await env.ASSETS.fetch(new Request(new URL(`/${path.split('/').pop()}`, request.url)));
   if (!file.ok || !(file.headers.get('content-type') ?? '').startsWith('video/')) return new Response(null, {status: 404});
   const bytes = new Uint8Array(await file.arrayBuffer()), size = bytes.length, head = request.method === 'HEAD';
   const plain = {'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'cache-control': 'public, max-age=86400', 'access-control-allow-origin': '*'};
-  const asked = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') ?? '');
-  if (!asked || (asked[1] === '' && asked[2] === '')) return new Response(head ? null : bytes, {headers: {...plain, 'content-length': String(size)}});
-  const start = asked[1] === '' ? Math.max(0, size - Number(asked[2])) : Number(asked[1]), end = asked[1] !== '' && asked[2] !== '' ? Math.min(Number(asked[2]), size - 1) : size - 1;
-  if (start >= size || start > end) return new Response(null, {status: 416, headers: {...plain, 'content-range': `bytes */${size}`}});
-  const part = bytes.subarray(start, end + 1);
-  return new Response(head ? null : part, {status: 206, headers: {...plain, 'content-length': String(part.length), 'content-range': `bytes ${start}-${end}/${size}`}});
+  const asked = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') ?? ''), whole = () => new Response(head ? null : bytes, {headers: {...plain, 'content-length': String(size)}});
+  if (!asked || (asked[1] === '' && asked[2] === '') || (asked[1] !== '' && asked[2] !== '' && Number(asked[2]) < Number(asked[1]))) return whole();
+  const partOf = (from: number, part: Uint8Array, length: number) => new Response(head ? null : part, {status: 206, headers: {...plain, 'content-length': String(part.length), 'content-range': `bytes ${from}-${from + part.length - 1}/${length}`}});
+  // (bytes=-0 asks for nothing of it: the whole clip, as for no Range.)
+  if (asked[1] === '') return Number(asked[2]) > 0 ? partOf(Math.max(0, size - Number(asked[2])), bytes.subarray(Math.max(0, size - Number(asked[2]))), size) : whole();
+  const start = Number(asked[1]), end = asked[2] !== '' ? Number(asked[2]) : Infinity;
+  if (start < size) return partOf(start, bytes.subarray(start, Math.min(end, size - 1) + 1), size);
+  const part = bytes.subarray(0, Math.min(size, end - start + 1));
+  return partOf(start, part, start + part.length);
 }
 // The gate's version, in the form of the server's own (32 hex digits), and the start of every play of it the hub hands out.
 const GATE_ID = '6a7e0000000000000000000000000000', GATE_PLAY = '6a7e00006a7e0000';

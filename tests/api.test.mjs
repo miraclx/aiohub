@@ -1400,7 +1400,18 @@ test('paused, a person or their whole group is offered one version that says it 
   const clip = await fetch(CLIP); assert.equal(clip.status, 200); assert.equal(clip.headers.get('content-type'), 'video/mp4');
   const part = await fetch(CLIP, {headers: {range: 'bytes=0-1023'}}); assert.equal(part.status, 206); assert.equal(part.headers.get('content-range'), `bytes 0-1023/${file.length}`); assert.equal((await part.arrayBuffer()).byteLength, 1024);
   const tail = await fetch(CLIP, {headers: {range: 'bytes=-100'}}); assert.equal(tail.status, 206); assert.equal(Buffer.from(await tail.arrayBuffer()).equals(file.subarray(file.length - 100)), true);
-  assert.equal((await fetch(CLIP, {headers: {range: `bytes=${file.length}-`}})).status, 416);
+  // Never 416 (learned:L-PL-12): a part past its end, as an app carrying on in the middle of the title's own file asks for, is the clip
+  // from its start at the place asked for, the whole length ending there, so the app reads to an end rather than asking again; a part
+  // that makes no sense is the whole clip.
+  const past = async (range, from, length) => {
+    const got = await fetch(CLIP, {headers: {range}}), body = Buffer.from(await got.arrayBuffer());
+    assert.deepEqual([got.status, got.headers.get('content-range'), got.headers.get('content-length')], [206, `bytes ${from}-${from + length - 1}/${from + length}`, String(length)], range);
+    assert.ok(body.equals(file.subarray(0, length)), `${range}: the clip's own bytes from its start`);
+  };
+  await past(`bytes=${file.length}-`, file.length, file.length); await past('bytes=69000000-', 69_000_000, file.length); await past('bytes=69000000-69000099', 69_000_000, 100);
+  for (const range of ['bytes=500-100', 'bytes=0-1,5-9', 'bytes=-0']) {const got = await fetch(CLIP, {headers: {range}}); assert.equal(got.status, 200, range); assert.ok(Buffer.from(await got.arrayBuffer()).equals(file), range);}
+  const head = await fetch(CLIP, {method: 'HEAD', headers: {range: 'bytes=69000000-'}}); assert.deepEqual([head.status, head.headers.get('content-range')], [206, `bytes 69000000-${69_000_000 + file.length - 1}/${69_000_000 + file.length}`]);
+  const start = await fetch(CLIP, {headers: {range: 'bytes=0-'}}); assert.deepEqual([start.status, start.headers.get('content-range')], [206, `bytes 0-${file.length - 1}/${file.length}`]); assert.ok(Buffer.from(await start.arrayBuffer()).equals(file));
   assert.ok(Buffer.from(await clip.arrayBuffer()).equals(file), 'the file itself, not the page');
   // Ada's apps, each signed in afresh (a token's person is kept twenty seconds in each running copy, so a new one reads the pause).
   let devices = 0;
@@ -4011,6 +4022,12 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   assert.deepEqual([part.status, part.headers.get('content-range'), (await part.arrayBuffer()).byteLength], [206, `bytes 0-99/${file.length}`, 100]);
   const refused = await ask(app, 'GET', '/Items/film-gate/Download'); assert.deepEqual([refused.status, refused.body.Message], [403, back().join(' ')]);
   for (const path of ['/Sessions/Playing', '/Sessions/Playing/Progress', '/Sessions/Playing/Stopped']) assert.equal((await ask(app, 'POST', path, {ItemId: 'film-gate', MediaSourceId: GATE, PositionTicks: 4e7})).status, 204, path);
+  // An app paused partway into a play carries on past the limit (learned:L-PL-12): its read from the middle goes to the clip, which
+  // answers at the place asked for, and it is asked no more.
+  for (let n = 0; n < 3; n++) {
+    const resumed = await ask(app, 'GET', '/Videos/film-gate/stream.mkv?static=true', undefined, {range: 'bytes=69000000-'}); assert.deepEqual([resumed.status, resumed.location], [302, LIMIT]);
+    const read = await fetch(resumed.location, {headers: {range: 'bytes=69000000-'}}); assert.deepEqual([read.status, read.headers.get('content-range')], [206, `bytes 69000000-${69_000_000 + file.length - 1}/${69_000_000 + file.length}`]); await read.arrayBuffer();
+  }
   await idle(); assert.deepEqual(served(asked), [], 'nothing asked of her server'); assert.equal(noted(), was, 'nothing noted');
   // Browsing answers as before; a title's own details come from her server with the gate as its only version.
   const browsing = await ask(app, 'GET', `/Users/${app.me}/Items/film-9`); assert.equal(browsing.status, 200); assert.equal(browsing.body.Name, 'Paper Kites');

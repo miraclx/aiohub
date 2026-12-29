@@ -2188,6 +2188,37 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   that the add-on's cue is gone from a SubSource track and the translator's first line is there (if the cue stays, its layout differs
   from the one matched: cue.ts); after an add-on update, the same.
 
+### L-PL-12 A player paused partway into a file carries on from the middle, into the gate's clip
+- Tags: players, gate, cost
+- Seen (29 Dec, a bug on prod, read only): the owner, past today's daily limit, pressed play in Strand on an episode it had paused
+  partway in. Strand carried on where it was: it asked the episode's file for a part about 69 MB in. The gate sent that read to the
+  limit's clip (front.ts, gateFor), whose server (gateClip) cannot give 69 MB of a 46 KB file and answered 416. Strand asked again
+  about 1,700 times in 18 minutes (21:03 to 21:21 UTC), until he stopped it, and showed nothing of use. Each of those reads passed the
+  gate's address under /h/, so each was counted on his limit (the one in twenty).
+  The same shape on 8 Dec (L-MK-03): past the limit mid-play, Strand's reads of an episode went to the limit's clip for about 5 minutes.
+- Evidence: Workers logs and prod's request counts for 29 Dec, read only, kept privately under this id.
+- Confidence: measured, one case of the loop; what Strand does with the new answer is not yet seen.
+- Read from source (29 Dec), how players take the answers: ExoPlayer (Android TV; media3 DefaultHttpDataSource) fails a 416 unless the
+  part asked for starts at the file's end, and retries the failure a few times; a 200 to a part asked from the middle makes it skip
+  that far into what came, and fail when it runs out; a 206 it takes as given, without checking where it starts. FFmpeg's http
+  (mpv and the players built on it) fails a 416 of a file whose length is known, fails a 200 or a 206 that does not start where it
+  asked ("Unexpected offset"), takes a 206 that does, and reads to the end the answer states; it asks again on an error only when its
+  player turns that on. Apple's AVPlayer is closed: not read.
+- Led to (29 Dec, mine; the bug's fix, within the gate's rules above, L-MK-03 and D-CO-1):
+  - The clip answers every Range, never 416. A part starting past its end is answered 206 at the place asked for, with the clip's own
+    bytes from its start (as much as was asked, up to the whole clip), and that place plus them as the whole length:
+    `bytes a-(a+n-1)/(a+n)`. Of the answers weighed, it is the one every player above accepts as given and reads to an end: no error
+    for an app to ask again on, so its play of the title stops; pressed again, a play asks for the title's versions, and the gate's
+    version plays the clip from its start, with the message. A 200 with the whole clip (which HTTP allows) or a 206 of the clip's own
+    bytes 0 to its end would each be an error in ExoPlayer or FFmpeg, and an error is what Strand looped on. An app that takes the end
+    for the end of the title may tick it watched: that tick is the clip's, dropped (L-MK-03, the clip kept as its file was sent there).
+    A part that makes no sense (bytes=500-100, several parts, bytes=-0) is ignored, as HTTP allows: the whole clip, 200.
+- Rule (29 Dec, by the owner): the gate's answers keep counting on the person's limit, as every request of their apps does: "whatever
+  they do, they did." The fix is that the app stops asking, never that its asking is excused.
+- Re-check: the next time someone past their limit, or paused, carries on a play in Strand, Odin or an Android TV app: Workers logs
+  show a few reads of the clip, not hundreds, and the app stops or shows the clip; a press of play then shows the message.
+- Code: `worker/front.ts` (gateClip), `tests/api.test.mjs`, `tests/aiom.test.mjs`
+
 ### L-PX-01 Asking AIOStreams for a poster is slow
 - Tags: cost
 - Seen: 0.2 to 1.8 s a poster.

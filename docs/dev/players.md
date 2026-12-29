@@ -100,7 +100,9 @@ What this means for the hub:
   refusal well (one shows no versions, one says no streams, one crashes), so playing it plays a clip of the message (8 s; watching
   together's 3 s). A clip is not the title (learned:L-MK-03): for 10 minutes after it was handed to a device, or until that device is
   given the title's own versions or file, that device's reports of the title and its ticks of it (Strand ticks the clip at its end) are
-  answered and dropped.
+  answered and dropped. An app paused partway into a file that carries on once the gate is up asks the clip for a part far past its
+  end; the clip answers every part with something it can read to an end, never 416, which Strand asked again for about 1,700 times
+  in 18 minutes (learned:L-PL-12).
 - **The first version plays by itself** in most apps, so the hub orders versions (worker/versions.ts): probably another
   title below the rest, then one the person can follow first (their audio, or a subtitle in their languages), among
   those ready to play the same way, as AIOStreams, Comet and Umbrella put cached files first (one still to be fetched

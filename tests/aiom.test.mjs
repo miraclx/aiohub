@@ -2444,7 +2444,7 @@ test('a clip served in place of a title is not that title (learned:L-MK-03): pau
   const pw = (await owner('GET', '/api/people/ada/signin')).body.password;
   const strand = async n => {
     const head = `MediaBrowser Client="Strand", Device="Clip ${n}", DeviceId="clip-aiom-${n}"`, signed = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: 'Ada', Pw: pw}), headers: {authorization: head}})).text);
-    return {on: `Strand · Clip ${n}`, ask: (method, path, body) => raw(path, signed.AccessToken, {method, ...(body === undefined ? {} : {body: JSON.stringify(body)}), headers: {authorization: `${head}, Token="${signed.AccessToken}"`}})};
+    return {on: `Strand · Clip ${n}`, ask: (method, path, body, headers = {}) => raw(path, signed.AccessToken, {method, ...(body === undefined ? {} : {body: JSON.stringify(body)}), headers: {authorization: `${head}, Token="${signed.AccessToken}"`, ...headers}})};
   };
   // (Her server's answer for a title it has no versions of has none: never the gate's.)
   const versions = async (app, item = CLIPPED) => JSON.parse((await app.ask('POST', `/Items/${item}/PlaybackInfo?UserId=${jf}`, {DeviceProfile: {}})).text).MediaSources ?? [];
@@ -2510,6 +2510,16 @@ test('a clip served in place of a title is not that title (learned:L-MK-03): pau
       assert.equal(clips().length, 1);
       // Still past it, the tick at the clip's end: dropped.
       assert.equal((await spent.ask('POST', `/Users/${jf}/Items/${CLIPPED}/UserData`, {Played: true})).status, 204);
+      // 29 Dec, seen on prod (learned:L-PL-12): Strand, paused about 69 MB into a file, carried on past the limit; the clip answered 416
+      // and Strand asked again some 1,700 times. Now the clip answers at the place asked for, the whole length ending there, a part an
+      // app can read to its end, so it stops asking.
+      for (let n = 0; n < 3; n++) {
+        const resumed = await spent.ask('GET', `/Videos/${CLIPPED}/stream?static=true`, undefined, {range: 'bytes=69206016-'}); assert.equal(resumed.status, 302); assert.ok(resumed.location.endsWith('/api/limit.mp4'), resumed.location);
+        const read = await fetch(resumed.location, {headers: {range: 'bytes=69206016-'}}), bytes = (await read.arrayBuffer()).byteLength;
+        assert.deepEqual([read.status, read.headers.get('content-range')], [206, `bytes 69206016-${69206016 + bytes - 1}/${69206016 + bytes}`]); assert.ok(bytes > 10_000, `${bytes} bytes`);
+      }
+      // A play from its start plays the whole clip.
+      const start = await fetch(`${BASE}/api/limit.mp4`, {headers: {range: 'bytes=0-'}}), whole = (await start.arrayBuffer()).byteLength; assert.deepEqual([start.status, start.headers.get('content-range')], [206, `bytes 0-${whole - 1}/${whole}`]);
     } finally {sql(`UPDATE hubs SET data = '${data.replaceAll("'", "''")}' WHERE id = '${hubId}'; UPDATE people SET data = '${hers.replaceAll("'", "''")}' WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM requests_people WHERE hub = '${hubId}' AND person = 'ada'`);}
     // (Her saved person again, so every running copy reads her limit anew: forgetSeats.)
     await paused(false);
