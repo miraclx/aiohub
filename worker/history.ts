@@ -81,14 +81,15 @@ type Setup = {uuid: string; password: string};
 // No answer, or too busy for now (429, 503): asked again later. Anything else that is not what was asked: it will not be.
 const later = (got: Response | null) => !got || got.status === 429 || got.status >= 500;
 /* A session on their own page there: its token, 'off' (refused: pages off there, or the setup unknown) or 'later'. One call. */
-async function session(origin: string, setup: Setup, wait = WAIT): Promise<string> {
+export async function session(origin: string, setup: Setup, wait = WAIT): Promise<string> {
   const got = await fetch(`${origin}/api/own-page/${setup.uuid}/session`, {method: 'POST', headers: HEADERS, body: JSON.stringify({password: setup.password}), signal: AbortSignal.timeout(wait)}).catch(() => null);
   if (later(got)) {await got?.body?.cancel(); return 'later';}
   return (got!.status === 200 ? ((await got!.json().catch(() => null)) as {token?: string} | null)?.token : await got!.body?.cancel().then(() => '')) || 'off';
 }
-/* Their whole history as their server exports it: the file, or 'off' or 'later'. Two calls. */
-export async function exported(origin: string, setup: Setup, wait = WAIT): Promise<Uint8Array | 'off' | 'later'> {
-  const token = await session(origin, setup, wait);
+/* Their whole history as their server exports it: the file, or 'off' or 'later'. Two calls; one with a session already open there
+   (`page`: brought.ts, which has one from the import it follows). */
+export async function exported(origin: string, setup: Setup, wait = WAIT, page = ''): Promise<Uint8Array | 'off' | 'later'> {
+  const token = page || await session(origin, setup, wait);
   if (token === 'off' || token === 'later') return token;
   const got = await fetch(`${origin}/api/dashboard/jellyfin/${setup.uuid}/export`, {headers: {...HEADERS, 'x-own-page': token}, signal: AbortSignal.timeout(WAIT * 3)}).catch(() => null);
   if (later(got) || got!.status !== 200) {const why = later(got) ? 'later' : 'off'; await got?.body?.cancel(); return why;}

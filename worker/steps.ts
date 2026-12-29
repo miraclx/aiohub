@@ -42,6 +42,7 @@ import {yearStep, yearTold} from './year';
 import {available} from './available';
 import {addonChecks} from './addons';
 import {creditsStep} from './credits';
+import {broughtStep} from './brought';
 
 export interface Step {name: string; node?: NodeId; shares?: true; late?: number; when?: (time: number, every: number) => boolean; run: (env: Env, time: number, every: number) => Promise<unknown>}
 /* How long, in seconds, time-sensitive work may wait for a run (`late`, above). */
@@ -76,6 +77,9 @@ export const STEPS: Step[] = [
   // A change to someone's For you or Right now rows is picked for now, the oldest change first (foryou.ts, pickChanged): ahead of every
   // step that follows, so the time the site gave holds. Never two runs in a row, and a few runs a change at most.
   {name: PICK_STEP, node: 'picks', late: NOW, run: (env, time) => pickChanged(env, time)},
+  // History someone brought from another app whose page closed before it was read back (brought.ts): one person a run, four calls at
+  // most, so what they brought is left out of their suggestions within minutes.
+  {name: 'brought', late: NOW, run: env => broughtStep(env)},
   // The hub's AIOStreams setup given to the other Streams servers listed (native.ts, ready): one hub a run, two servers at most.
   {name: 'streams', node: 'ready', late: SOON, run: env => ready(env)},
   // Each person's AIOMetadata setup kept on the other Home servers listed (native.ts, homesReady): one hub a run, a few people.

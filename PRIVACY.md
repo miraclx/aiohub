@@ -30,7 +30,7 @@ The manager can see:
 - the settings your hub keeps on its servers for your apps, which include your MDBList key if you gave one
 
 They can’t see the password you chose for this site, which browsers you’re signed in on, the notifications your hub sent you, your
-Trakt sign-in, or the list of what was synced for you.
+Trakt sign-in, the list of what was synced for you, or what you brought from other apps once you’ve joined.
 
 Your hub doesn’t keep what you search for in your apps. The hosting service’s request log does hold your searches for three to
 seven days, and the manager can read that log.
@@ -190,6 +190,27 @@ One key is one SubSource account’s daily allowance (SubSource sets its own lim
 A manager can download a backup of the hub under **Hub → General**: people, groups, settings, the keys the hub itself holds, everyone’s app passwords, and what Activity shows. It is locked in the manager’s browser with a passphrase the site never sees. What only a person may see (their own sign-in to the site, their MDBList key and their own setup, what was synced, saved or dropped for them, the titles they asked never to be picked) is in it locked again with this site’s own key, so it opens only on a site with that key; the manager’s file holds it only as ciphertext. Trakt sign-ins are never in it. The site keeps nothing of the file, only when the last one was made.
 
 A backup can start a new site that has no hub yet. Nobody’s Trakt or MDBList sync is on after it, and Trakt is connected again by each person, so a restored hub sends nothing anywhere until someone turns a sync on.
+
+## History brought from other apps
+
+A person can bring what they watched in another app into their history here, from **Accounts → Bring your history** on their page
+(their manager can do it with them only before they join).
+
+- **Stremio:** their page signs in to Stremio from their browser, with the email and password they type there. The password goes
+  to Stremio alone; the hub never receives it, and neither does their own AIOMetadata setup. The page reads their library, signs
+  every Stremio session it opened out again at once, and sends the library on as one file.
+- **A file** (from AIOStreams, AIOMetadata, Trakt, Letterboxd, or a list of their own): the page sends it to the hub, and the hub
+  sends it on, as it came, to their own AIOMetadata setup’s import. The hub doesn’t read the file or keep it, and doesn’t log it.
+  Their setup matches each title (by name and year, with TMDB, for a file without ids), and shows what would change before anything is
+  written. It only adds, the newer of the two winning for each title.
+- **Kept, once it is in:** their setup holds what came over, as it holds what they watch in their apps. The hub reads their history
+  there once, keeps it as the copy of their history (above), and keeps for that person alone the ids of the films and shows
+  watched there that it knew no other way, so their suggestions leave them out. With them, the latest import’s source (such as
+  Stremio), its day and its counts, for their card. No titles, dates or ratings of their own are kept for it beyond the copy.
+- **Nothing goes to Trakt or MDBList**, and none of it shows on Activity or in Your year. Once they’ve joined, the manager isn’t
+  told whether they brought anything, or what. Background work shows the manager when history was last brought in by anyone and
+  how many wait to be read back, never whose.
+- It goes with the person when they are removed, and with the hub.
 
 ## Moving to another server
 

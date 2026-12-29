@@ -135,6 +135,16 @@ export function settle(hub: Hub, job: Job, v: number | undefined, shown?: Hub) {
   if (shown) orderPeople(hub);
 }
 
+/* A file sent to the hub as it is (src/bring.tsx: a history file, which the hub sends on to their own setup and never reads), and its
+   answer as `call` gives one. In the preview the pretend hub answers it, with no file sent anywhere. */
+export async function upload<T = Record<string, unknown>>(path: string, file: Blob): Promise<T> {
+  const as = asWho(), headers: Record<string, string> = {'content-type': 'application/octet-stream', ...(as ? {'x-as': as} : {})};
+  const answer = await (SAMPLE ? sample().then(found => found.answer(path, {method: 'POST', headers})) : fetch(path, {method: 'POST', credentials: 'same-origin', headers, body: file})).catch(() => {throw new Refused(0, 'Could not reach the hub. Check your connection.');});
+  const data = await answer.json().catch(() => null) as (T & {message?: string}) | null;
+  if (!answer.ok) throw new Refused(answer.status, data?.message ?? 'That did not work');
+  return (data ?? {}) as T;
+}
+
 /* Passkeys. The browser makes and keeps the key; the site only ever sees the public half and signatures. */
 const packed = (bytes: ArrayBuffer | null) => bytes ? btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') : '';
 const unpacked = (text: string) => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));

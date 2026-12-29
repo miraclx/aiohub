@@ -14,7 +14,7 @@ The manager can see:
 - the settings your hub keeps on its servers for your apps, which include your MDBList key if you gave one
 
 They can’t see the password you chose for this site, which browsers you’re signed in on, the notifications your hub sent you, your
-Trakt sign-in, or the list of what was synced for you.
+Trakt sign-in, the list of what was synced for you, or what you brought from other apps once you’ve joined.
 
 Your hub doesn’t keep what you search for in your apps. The hosting service’s request log does hold your searches for three to
 seven days, and the manager can read that log.

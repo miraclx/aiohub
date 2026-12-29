@@ -404,6 +404,25 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   app is never turned away. The Sync line says how many are waiting and when they go; Show them lists them.
 - **What was synced** and **What sync does**, at the foot of Accounts, list what crossed and say plainly what crosses from each
   site and what stays there. [Privacy](../../PRIVACY.md) has every detail.
+- **Bring your history** (learned:D-HI-1; worker/brought.ts, src/bring.tsx). A card on Accounts ("Bring your history", then the
+  latest one's source, day and counts, with Bring more) and a first-day step on Home ("Bring what you’ve watched", until something
+  is brought or Not now, kept on that browser). The flow replaces the tab: Where from (Stremio, AIOStreams, AIOMetadata, Trakt's
+  export, Letterboxd, a list as CSV or JSON), Your history, Check, Bring, then done. Stremio is read by the page from Stremio with
+  the person's email and password (sent to Stremio alone; every Stremio session opened is signed out once the library is read),
+  each profile chosen, a PIN asked where one is set, and sent on as one library file; a file is chosen or dropped, with each
+  source's own steps. The hub sends the file as it came to their own AIOMetadata setup's import (4.3 or later: the card shows
+  only then), first to look (counts by kind, already-here count, what couldn't be matched and why, films whose name and year fit
+  more than one to pick), then with Bring it over to import. Each profile in the file is theirs (Me) or left out, the hub making
+  the map itself, all into their setup's main profile; two or more asks once. A switch for each kind: watched and where they
+  stopped together, the watchlist, ratings, shows stopped. Progress shows while the page is open; closed, it carries on there.
+  Refusals in place: a newer file, too big (32 MB, their setup's own limit), not readable ("Check it’s the one from step 3"),
+  nothing new, nothing matched, one already running, can't reach. Once it is done there their history is read once: the titles
+  watched there that the hub knew no other way are kept by hub and person (rows_cache `brought`) and left out of suggestions
+  like Trakt's watched (seen.ts), the read is kept as their history copy, and Home is marked changed. The page reads it back as it
+  waits; a page closed first is read back by a run within minutes (Background work: History brought in, shown once anyone has
+  brought something: when last, and how many wait). Never sent to Trakt or MDBList, never on Activity or the year. The person
+  only, or their manager until they join; after that the manager's Accounts says only "Nora brings their own history from other
+  apps, from their page." No undo in the first version: a title brought by mistake is marked unwatched in an app.
 
 ## Your year
 

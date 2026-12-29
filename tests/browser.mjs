@@ -4398,9 +4398,21 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // Connecting Trakt goes through the real page's steps, with Trakt itself pretended: connected, then asked about sync.
   await sample.goto(`${BASE}/?sample#/me/accounts`); await sample.locator('li', {has: sample.getByRole('heading', {name: 'Trakt Free'})}).getByRole('button', {name: 'Connect'}).click(); await said('Trakt connected as theo_watches');
   await sample.locator('.sync-card').getByText('Recommended').waitFor(); await sample.getByRole('switch', {name: 'Trakt sync'}).click(); await said('Trakt sync is on'); await sample.locator('.sync-card').getByText(/^Last checked /).waitFor();
+  // Bring your history (src/bring.tsx): from the card, a Letterboxd file, a look at what will come over, then brought over; the card
+  // says what came, with Bring more. The preview takes any file as a short diary.
+  await sample.getByRole('heading', {name: 'Bring your history'}).waitFor(); await sample.locator('.bring-card').getByRole('link', {name: 'Choose'}).click();
+  await sample.getByRole('heading', {name: 'Where are you coming from?'}).waitFor(); await sample.getByRole('button', {name: /^Letterboxd/}).click();
+  await sample.getByRole('heading', {name: 'Get your file from Letterboxd'}).waitFor(); await sample.locator('.drop input[type=file]').setInputFiles({name: 'letterboxd.zip', mimeType: 'application/zip', buffer: Buffer.from('PK')});
+  await sample.getByRole('heading', {name: 'Here’s what will come over'}).waitFor(); await sample.getByText('212 films and episodes, 240 viewings with their dates').waitFor();
+  await sample.getByRole('button', {name: 'See why'}).click(); await sample.getByText('Not found under this name and year').waitFor(); await sample.getByRole('button', {name: '‹ What will come over'}).click();
+  await sample.getByRole('button', {name: 'Bring it over'}).click(); await sample.getByRole('heading', {name: 'Your history is here'}).waitFor({timeout: 10_000}); await snap('bring-done');
+  await sample.getByRole('button', {name: 'Done'}).click(); await sample.locator('.bring-card').getByText(/^From Letterboxd on .+: 212 films and episodes, 31 on your watchlist, 148 ratings\.$/).waitFor();
+  await sample.locator('.bring-card').getByRole('link', {name: 'Bring more'}).waitFor();
   await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
   await at('/person/theo'); await sample.locator('.rows .row').first().waitFor(); await offNow('Trending Movies');
   await sample.reload(); await offNow('Trending Movies'); await at('/person/theo/accounts'); await sample.locator('.who', {hasText: 'theo_watches'}).waitFor();
+  // Theo has joined: their manager is told only that they bring their own.
+  await sample.getByText('Theo brings their own history from other apps, from their page.').waitFor(); assert.equal(await sample.locator('.bring-card').count(), 0);
   // The other way round: what the manager changes shows on the person's own page. Theo's name, and Priya allowed to change playback.
   await at('/person/theo/settings'); await sample.getByLabel('Name', {exact: true}).fill('Theodore'); await sample.getByLabel('Name', {exact: true}).press('Enter'); await said('Renamed'); await sample.waitForTimeout(700);
   await sample.goto(`${BASE}/?sample#/join/sample-theo`); await throughGate('Theodore'); await sample.getByRole('heading', {name: 'Theodore', exact: true}).waitFor(); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();

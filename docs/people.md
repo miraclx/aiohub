@@ -20,6 +20,9 @@ only they know, and [Your first day](first-day.md) takes them from there.
 - Forgot their password? **Reset**, beside **Forgotten password** in their **Settings**, makes a new invite link for them to
   choose a new one with. Their apps stay signed in.
 - Renaming them: change their **Name**, and their app login follows.
+- Bringing what they watched elsewhere: until they join, a card on their **Accounts** brings it in with them, from their Stremio
+  or a file. After they join, only they can, from their page, and you aren’t told what they brought.
+  [Bring your history](trakt-and-mdblist.md#bring-your-history)
 
 Press a name on **People** to open their page, with **Settings** at the end, which only you have. Their **Connect** holds their app
 login, app password included, so you can help them sign in an app. [Who sees what](who-sees-what.md) is what each person is told you

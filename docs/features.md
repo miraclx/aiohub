@@ -69,6 +69,7 @@ Every feature in one line, grouped as the pages are, each linked to where it’s
 - [A late finish keeps its time](trakt-and-mdblist.md#sync): Trakt down at the credits? The finish is added later, dated when it ended.
 - [Your see-now list](trakt-and-mdblist.md#your-see-now-list): it leads your Watchlist row, and a title leaves once you start it.
 - [Lists shared with the hub](trakt-and-mdblist.md#lists-shared-with-the-hub): share a Trakt list, and anyone can add it as a row.
+- [Bring your history](trakt-and-mdblist.md#bring-your-history): what you watched in Stremio, Letterboxd and other apps, into your history here.
 
 ## Your apps
 

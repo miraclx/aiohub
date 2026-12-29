@@ -11,6 +11,12 @@ Newest first. Dates are the commit dates on `main`.
   already learned: only Odin says which audio and subtitle it plays, so the other apps could only ever read “Doesn’t say”. The card
   and its counting are removed, and what was counted is deleted within an hour of updating. The hub still picks each stream’s
   starting audio and subtitle as before. Privacy says so. learned:D-AU-2.
+- **Bring your history.** What you watched in Stremio, Letterboxd and other apps can now come into your history here, so your apps
+  carry on where you left off and your suggestions skip what you’ve seen. **Accounts → Bring your history** (or **Bring what you’ve
+  watched** on your Home, your first days): sign in to Stremio, or choose a file from AIOStreams, AIOMetadata, Trakt, Letterboxd or a
+  list of your own. You see what will come over before anything changes, and choose which profiles are you. It only adds, and
+  nothing goes to Trakt or MDBList. Your manager can bring it in with you before you join; after that it’s yours alone. It needs
+  your hub’s AIOMetadata on 4.3 or later. learned:D-HI-1.
 - **How each play went for the person.** Every time someone opens a title to play it, the hub now notes how it went for them:
   something to play on the first try, only after trying again, or nothing; whether it started playing within 10 minutes; and how
   long they waited. Counted by day and app, never the title or who. No page shows it yet: it's for the new Status and Sources rows.

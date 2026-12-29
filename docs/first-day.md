@@ -64,7 +64,9 @@ Your page holds everything of yours in the hub, in tabs:
 - **Activity**: what you watched, on which device and how far.
 - **You**: your name, picture, password and notifications.
 
-Until an app is signed in, **Home** starts with **Watch on a device**, which takes you to **Connect**. When something is yours to
+Until an app is signed in, **Home** starts with **Watch on a device**, which takes you to **Connect**. Below it, **Bring what
+you’ve watched** brings your history from Stremio, Letterboxd and other apps, so your apps carry on where you left off:
+[Bring your history](trakt-and-mdblist.md#bring-your-history). **Not now** puts it away. When something is yours to
 put right, such as Trakt asking you to sign in again, **Needs a look** says so at the top of the page.
 
 ## Notifications

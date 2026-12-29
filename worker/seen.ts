@@ -6,6 +6,9 @@
      kept by hub and person (rows_cache, SEEN) as ids alone, and read again once a day at most, in the person's own turn in the cron
      (refreshSeen: ahead of their For you pick, or of their Recommended rows), PAGES pages a run. (Level's reader of the same lists,
      level.ts, takes neither pages nor shows without their seasons, and needs each episode: a show's id is enough here.)
+   - What they brought from other apps (brought.ts: Stremio, a file from Letterboxd, Trakt and the like, put into their own setup by an
+     import): read back from their setup once each import is done, the titles watched there that nothing else here had, kept by hub
+     and person (rows_cache, BROUGHT) as words alone, as Trakt's are, and read beside them. Never plays: not on Activity or a year.
    - The rest is in this database already, so it is read as it stands when asked, never copied: their MDBList history (rows.ts,
      mdb_history) and the pages of their Trakt history read since, every title they finished or ticked here however long ago (one row
      a title, in SQL), and their downloads and the plays their app did not report (rows.ts, downloadsOf). A finish, a tick, an un-mark or an account change counts at once.
@@ -27,6 +30,7 @@ import type {Download} from './rows';
 import {LINK, readPages} from './trakt';
 import type {Link} from './trakt';
 import {unpacked} from './here';
+import {BROUGHT, broughtIn} from './brought';
 import {FIND_OF, askFor, found, peekAnswer, readAhead} from './foryou';
 
 export const SEEN = 'seen';
@@ -60,7 +64,7 @@ export const seenLast = <T>(titles: T[], seen: (title: T) => boolean, watched: W
    time is when the Trakt lists kept were read (the read's start). */
 interface Kept {trakt?: string[]; read?: {list: 'movies' | 'shows'; page: number; ids: string[]; at: number}; tmdb: Record<string, number>; left?: number; tried?: number}
 const keptOf = (text: string | null | undefined): Kept => {try {const kept = JSON.parse(text ?? '') as Partial<Kept>; return {...kept, tmdb: kept.tmdb ?? {}};} catch {return {tmdb: {}};}};
-const word = (type: Type, ids: Ids | undefined) => {const tmdb = Number(ids?.tmdb) || 0, imdb = /^tt\d+$/.test(ids?.imdb ?? '') ? ids!.imdb! : ''; return tmdb || imdb ? `${type === 'movie' ? 'm' : 's'}${tmdb || ''}${imdb}` : '';};
+export const word = (type: Type, ids: Ids | undefined) => {const tmdb = Number(ids?.tmdb) || 0, imdb = /^tt\d+$/.test(ids?.imdb ?? '') ? ids!.imdb! : ''; return tmdb || imdb ? `${type === 'movie' ? 'm' : 's'}${tmdb || ''}${imdb}` : '';};
 export interface Seen {
   keys: Set<string>; whole: boolean;
   // When a show was last watched, as far as is known here, by its keys (Pick back up: foryou.ts).
@@ -71,7 +75,8 @@ export interface Seen {
 /* What it is read from, as statements to put in a batch a reader makes anyway (seenFrom takes their answers, in this order). */
 export const seenAsk = (env: Env, hub: string, person: string) => [
   env.DB.prepare("SELECT kind, value FROM secrets WHERE hub = ? AND owner = ? AND kind IN (?, 'mdblist')").bind(hub, person, LINK),
-  env.DB.prepare('SELECT at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, person, SEEN),
+  // Trakt's lists kept, and what they brought from other apps (brought.ts): one read, the two rows told apart by their kind.
+  env.DB.prepare('SELECT kind, at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (?, ?)').bind(hub, person, SEEN, BROUGHT),
   // The kept pages, each title's ids and day alone: as kept beside each page when it was written (`ids`, migration 0083), else taken
   // out of the page here. By the pages' own keys, never every row kept for them.
   env.DB.prepare(`SELECT kind, coalesce(ids, (SELECT json_group_array(json_array(json_extract(value, '$.id'), json_extract(value, '$.type'), json_extract(value, '$.tmdb'), json_extract(value, '$.at'))) FROM json_each(CASE WHEN json_valid(items) THEN items ELSE '[]' END))) AS items
@@ -109,7 +114,7 @@ function once(plays: Played[]): Played[] {
 export async function seenFrom(env: Env, hub: string, person: string, got: D1Result[]): Promise<Seen> {
   const rows = <T>(n: number) => got[n].results as T[];
   const link = await linkIn(env, hub, person, got[0]), lists = !!(await secretIn<{key?: string}>(env, hub, person, got[0], 'mdblist'))?.key;
-  const row = rows<{at: number; items: string}>(1)[0], kept = keptOf(row?.items), at = row?.at ?? 0, gone = new Map(rows<{id: string; at: number}>(5).map(item => [Number(item.id), item.at]));
+  const row = keptRow(got[1]), kept = keptOf(row?.items), at = row?.at ?? 0, gone = new Map(rows<{id: string; at: number}>(5).map(item => [Number(item.id), item.at]));
   // `when`: the watch an un-mark since undoes (none for what was finished here, which an un-mark ends by itself, or downloaded);
   // `last`: when it was watched, where that is known.
   const all: {type: Type; tmdb: number; imdb: string; when: number; last: number}[] = [], add = (type: Type, ids: Ids, when = Infinity, last = 0) => {
@@ -118,6 +123,9 @@ export async function seenFrom(env: Env, hub: string, person: string, got: D1Res
   };
   // Trakt's lists kept say nothing of when: one read before the un-mark gives way to it, and one read after had it taken out (refreshSeen).
   if (link) for (const said of kept.trakt ?? []) {const part = /^([ms])(\d*)(tt\d+)?$/.exec(said); if (part) add(part[1] === 'm' ? 'movie' : 'series', {tmdb: Number(part[2]), imdb: part[3]}, at);}
+  // What they brought (brought.ts), as of when it was last read back from their setup: an un-mark in an app since then undoes a film.
+  const brought = broughtIn((got[1].results as {kind: string; items: string}[]).find(one => one.kind === BROUGHT)?.items);
+  for (const said of brought.ids) {const part = /^([ms])(\d*)(tt\d+)?$/.exec(said); if (part) add(part[1] === 'm' ? 'movie' : 'series', {tmdb: Number(part[2]), imdb: part[3]}, brought.read);}
   let listed = false;
   for (const page of rows<{kind: string; items: string | null}>(2)) {
     const theirs = page.kind === 'mdb_history'; if (theirs) listed = true;
@@ -146,6 +154,8 @@ export async function seenFrom(env: Env, hub: string, person: string, got: D1Res
   }
   return {keys, last, whole: (!link || !!link.again || !!kept.trakt) && (!lists || listed), apart: [...apart].map(([id, type]) => ({id, type})), kept, at, gone, trakt: !!link && !link.again};
 }
+/* Trakt's lists kept, from seenAsk's second answer (which holds what they brought too). */
+const keptRow = (got: D1Result) => (got.results as {kind?: string; at: number; items: string}[]).find(one => one.kind === SEEN);
 const keptIds = (text: string | null): Ids | null => {try {const ids = JSON.parse(text ?? '') as Ids | null; return ids && (ids.imdb || ids.tmdb) ? ids : null;} catch {return null;}};
 const foundIn = (at: {m?: number; s?: number} | null, type: Type): number | undefined => at ? (type === 'movie' ? at.m : at.s) ?? 0 : undefined;
 export const seenOf = async (env: Env, hub: string, person: string): Promise<Seen> => seenFrom(env, hub, person, await env.DB.batch(seenAsk(env, hub, person)));
@@ -171,7 +181,7 @@ export const seenDue = (time: number, at: number, kept: {trakt?: unknown; read?:
 async function refreshSeen(env: Env, hub: string, person: string): Promise<boolean> {
   // Whether it is due, from what is kept and their link alone; what they have seen is read whole only then (the pick after reads it
   // again: one read of their plays a pick, learned:L-CO-03).
-  const time = now(), asks = seenAsk(env, hub, person), head = await env.DB.batch(asks.slice(0, 2)), row = head[1].results[0] as {at: number; items: string} | undefined, link = await linkIn(env, hub, person, head[0]);
+  const time = now(), asks = seenAsk(env, hub, person), head = await env.DB.batch(asks.slice(0, 2)), row = keptRow(head[1]), link = await linkIn(env, hub, person, head[0]);
   if (!seenDue(time, row?.at ?? 0, keptOf(row?.items), !!link && !link.again)) return false;
   const was = await seenFrom(env, hub, person, [...head, ...await env.DB.batch(asks.slice(2))]), {kept, trakt, gone} = was;
   let calls = 0, at = trakt ? was.at : time;

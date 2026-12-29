@@ -16,6 +16,7 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import {GroupOrder, Grip, HomeEditor, moved} from './home';
 import type {AppRowsRead} from './home';
+import {Bring, BringCard, BringStep, bringing} from './bring';
 import {Catalogs, DailyLimit, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEditor} from './settings';
 import type {EditorProps} from './settings';
 import {addPasskey, beAs, canPasskey, hubCode, leave, leaveAs, outside, own, passkeyOffer, picture, resetIn, usePasskey} from './live';
@@ -981,8 +982,10 @@ const Who = ({name}: {name: string}) => <p className="who" title={name || undefi
      sync and the Trakt watchlist in their apps; Trakt sync waits for them.
    What each switch drives has one owner, made here once (useTraktSync, useListsSync) and read by the cards: the page's rounds of
    catching up must never run twice. */
-function Accounts({page, person, mine}: {page: PageProps; person: Person; mine: boolean}) {
+function Accounts({page, person, mine, base}: {page: PageProps; person: Person; mine: boolean; base: string}) {
   const {hub} = page, group = hub.groups.find(item => item.id === person.groupId)!;
+  // Bring your history (src/bring.tsx): its steps in place of the tab, from its card. Theirs, or their manager's before they join.
+  if (bringing() && (mine || !person.joined)) return <Bring key={person.id} page={page} person={person} mine={mine} base={base}/>;
   const trakt = useTraktSync(page, person, mine), lists = useListsSync(page, person, mine || !person.joined);
   const linked = !!person.history || person.lists || !!person.listsKept || !!person.moving, sync = {page, person, mine, trakt, lists};
   return <section>
@@ -993,6 +996,8 @@ function Accounts({page, person, mine}: {page: PageProps; person: Person; mine: 
       <MdbList page={page} person={person} mine={mine} sync={lists}>{linked && <SyncRows part="mdblist" {...sync}/>}</MdbList>
     </ul>
     {linked && <SyncRows part="foot" {...sync}/>}
+    {/* What they watched elsewhere, brought into their history here (src/bring.tsx). */}
+    <BringCard page={page} person={person} mine={mine} base={base}/>
     {/* A member is not told which service streams come through (no servers or debrid in their words: owner, 11 Dec). */}
     <p className="muted small foot">{mine && !hub.manager ? 'Streams are taken care of by the manager. Nothing to set up.' : `Streams play through the shared ${resolve(hub, group, person).values.debrid} account. Nothing to set up.`}</p>
   </section>;
@@ -1607,7 +1612,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
     {tab === 'activity' && <YearCard live={page.live} person={person.id} mine={mine}/>}
     {tab === 'activity' && <Activity hub={hub} personId={person.id} toast={toast} live={page.live}/>}
     {tab === 'connect' && <Connect page={page} person={person} mine={mine}/>}
-    {tab === 'accounts' && <Accounts page={page} person={person} mine={mine}/>}
+    {tab === 'accounts' && <Accounts page={page} person={person} mine={mine} base={base}/>}
   </>;
 }
 /* New link (worker/api.ts, newInvite): for a link that went somewhere it shouldn't. The old one stops opening anything; their password,
@@ -2054,6 +2059,10 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
     {name: 'Keeping history safe', line: 'Keeps a locked copy of what each person watched, saved, dropped and rated on their server, so it comes back if their setup has to be made again or moves to another server. After a move, checks it reached each person’s new setup.', every: waits('history'),
       last: `${ran(jobs.historyAt ?? null)}${jobs.historyKept ? ` · ${jobs.historyKept} kept` : ''}${jobs.historyBig ? ` · ${jobs.historyBig} too big to keep now, ${jobs.historyBig === 1 ? 'its' : 'their'} last copy kept` : ''}`,
       next: jobs.historyMoving ? `${jobs.historyMoving} still being brought over · ${soon}` : jobs.historyToCopy ? `${jobs.historyToCopy} ${jobs.historyToCopy === 1 ? 'person' : 'people'} still to copy · ${soon}` : 'after someone watches or saves something'},
+    // History brought from another app (worker/brought.ts): read back once each import is done, by the page that started it, or by a
+    // run within minutes when that page was closed first. Shown once anyone here has brought some. Counts only, never whose.
+    ...(jobs.broughtAt || jobs.broughtDue ? [{name: 'History brought in', line: 'When someone brings their history from another app, reads it once so suggestions leave out what they’ve seen.', every: 'Within minutes of each one, if its page was closed before it finished.',
+      last: ran(jobs.broughtAt ?? null), next: jobs.broughtDue ? `${jobs.broughtDue} to read back · ${soon}` : 'when someone brings their history'}] : []),
     // "Sync my watchlist too" (worker/hearts.ts): in the same background run, one person each run, for whoever has
     // it on: a few titles saved or un-saved on their server to match their Trakt watchlist, and now and then their saves counted.
     ...(hub.scrobble ? [{name: 'Syncing watchlists', line: 'Keeps your apps in line with your Trakt watchlist.', every: 'One person at a time, each every 20 minutes while they’re using their apps and hourly otherwise.', last: jobs.hearting ? `${ran(jobs.hearted || null)} · ${jobs.hearting} ${jobs.hearting === 1 ? 'person' : 'people'}` : 'Nobody has it on yet',
@@ -2966,6 +2975,8 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
     {tab === 'home' && !person.devices.length && <div className="todo">
       <a href={`#${base}/connect`}><span className="check" aria-hidden="true">→</span><span><strong>Watch on a device</strong><small>Phone, TV or laptop. Takes a minute.</small></span></a>
     </div>}
+    {/* Their first days: what they watched elsewhere, until they've brought some or said Not now (src/bring.tsx). */}
+    {tab === 'home' && <BringStep page={page} person={person} base={base}/>}
     <PersonSections page={page} person={person} tab={tab === 'playback' && !person.can.playback ? 'home' : tab} mine base={base}/>
     {tab === 'you' && <section className="you-page">
       <div className="card settings you-profile">

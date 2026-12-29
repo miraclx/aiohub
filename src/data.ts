@@ -467,6 +467,8 @@ export interface Hub {
     /* Copies of people's history on their own servers (worker/history.ts), only once there is one: when the last was made (unix seconds), how many are
        kept, and how many were too big to keep (the copy kept before stays). */
     historyAt?: number; historyKept?: number; historyBig?: number; historyToCopy?: number; historyMoving?: number; historyMoved?: number;
+    // History brought from other apps (worker/brought.ts): when one was last read back here (seconds), and how many wait to be.
+    broughtAt?: number | null; broughtDue?: number;
     // When the last backup was begun (worker/backup.ts), once there was one; when the hub was made (unix seconds), for Needs a look's
     // backup line (hubNeedsOf).
     backupAt?: number; made?: number;
@@ -1808,7 +1810,7 @@ export const STEP_JOBS: Record<string, string> = {
   match: 'Trakt sync: Trakt to apps', hearts: 'Syncing watchlists', drift: 'Keeping Trakt and MDBList matched', moments: 'What’s going on in film',
   foryou: 'Daily rows', leftovers: 'Filling gaps in MDBList', nightly: 'Recommended, Up Next and New for you', year: 'Year in review',
   available: 'Telling people a saved film is out', level: 'Copying watch history', services: 'Services and Genres', titles: 'Ready-made rows',
-  lists: 'Ready-made lists', kept: 'Homes ready to open', history: 'Keeping history safe', rate: 'Ratings for content limits',
+  lists: 'Ready-made lists', kept: 'Homes ready to open', history: 'Keeping history safe', rate: 'Ratings for content limits', brought: 'History brought in',
 };
 /* The same length in words, in a sentence to a member (worker/members.ts, a paused player): minutes under an hour, as span has them, else
    whole hours however many ("45 minutes", "1 hour", "30 hours"). */

@@ -4186,3 +4186,48 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `src/settings.tsx` (SourcesEditor, PlaysBar), `src/data.ts` (SourcesFound, foundWhen, shareOf, SOURCE_HUES, playsBar, sourceSaid, failedSaid), `src/styles.css`,
   `scripts/record-sample.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), What each stream source did; [running-your-hub.md](../running-your-hub.md); [PRIVACY.md](../../PRIVACY.md), Stream lookups.
+
+## Bring your history
+
+### D-HI-1 What someone watched in another app comes into their own setup through the hub, theirs alone
+- Decided: 29 Dec, by the owner, on the clickable mock-up (28 screens, failure screens included). Asked "History import: build it
+  as in the mock-up (in the hub, no undo at first, imports never sent to Trakt, you importing for someone only before they join)?",
+  the owner answered "Yes".
+- Reason: a new member's Home starts empty of them: their apps can't carry on where they left off, and suggestions offer what
+  they've already seen. Their history already lives in another app, and AIOMetadata 4.3 can take it in (its own page's import).
+  The hub gives them that import on their own page, in its words, with the one choice that matters made plain: which profiles are
+  them.
+- Rule (the owner's):
+  - In the hub: a card on Accounts, and a first-day step on Home.
+  - No undo in the first version.
+  - Never sent to Trakt or MDBList.
+  - Their manager brings it in for them only before they join; after that only they can.
+- Rule (mine, building it; each open to change):
+  - Sources: Stremio by sign-in in the browser (as AIOMetadata's own page does, stremioAccount.ts at v4.3.2: the password goes to
+    Stremio alone, every session opened is signed out once the library is read); files from AIOStreams (its Jellyfin history
+    export), AIOMetadata, Trakt's data export (offered with Connect it instead), Letterboxd, or a list as CSV or JSON.
+  - One import into one person: each profile in a file is Me or Leave out, into their setup's main profile; the map is made by the
+    hub from the page's `me`, and a page's own `map` is refused, so nothing a page sends names another profile. A name matching the
+    person's, else the main profile, starts on; a second turned on asks once.
+  - Pass-through: the file goes on as it came (application/octet-stream) and is never read or kept here. A look first (no `apply`),
+    then Bring it over (`apply=1`). Only `name`, `picks`, `skip`, `map` and `apply` go on, each checked.
+  - Read back: once the job there ends, their history is exported once; the films and shows watched in their main profile that the
+    hub knows no other way (or kept before and still watched) are kept by hub and person as words (rows_cache `brought`), read by
+    seen.ts beside Trakt's watched; the export is kept as their history copy (history.ts, storing) and Home is marked changed
+    (graph.ts, played). The job's line there is cleared. A page waiting reads it back; one closed is read back by the cron step
+    `brought` (late: NOW, one person a run, about four calls), with a Background work row, History brought in, counts only.
+  - Imported titles stay off Activity and the year: plays here are what was played here.
+  - The card shows only when their Home server says it is 4.3 or later (GET /api/config, addonVersion); one that says it is older is
+    asked again each time, one that is new enough is taken to be for an hour.
+  - Differences from the design, found in AIOMetadata 4.3.2's source: the own-page import takes 32 MB (ownPageImportMb), not 64;
+    watched and where they stopped are one kind there (playstate), so they are one switch and one count; the "Check it's the one from
+    step N" line names each source's own step.
+  - A session there is reused by this copy of the Worker for ten minutes, as a file still matching (Letterboxd, a list without ids) is
+    sent again every 10 seconds and each import counts toward the 30 heavy calls an hour their setup allows one person.
+- Not done: an undo; imported plays on Activity or the year; Stremio accounts signed in with Google, Apple or Facebook (the page
+  asks for a password set on stremio.com); the brought words in a backup (rows_cache is kept by server only).
+- Code: `worker/brought.ts`, `worker/seen.ts`, `worker/history.ts`, `worker/api.ts`, `worker/steps.ts`, `src/bring.tsx`,
+  `src/pages.tsx`, `src/live.ts`, `src/data.ts`, `src/styles.css`, `src/sample/fake.ts`, `public/_headers`, `tests/aiom.test.mjs`,
+  `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), Bring your history; [trakt-and-mdblist.md](../trakt-and-mdblist.md#bring-your-history);
+  [PRIVACY.md](../../PRIVACY.md), History brought from other apps.

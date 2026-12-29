@@ -1289,3 +1289,53 @@ label.sheet-sub { display: block; }
 .card-tvs li > button { flex: none; }
 .accounts .pin-wait { margin-top: 4px; }
 .accounts .pin-wait .link { font-size: inherit; }
+
+/* Bring your history (src/bring.tsx): its steps, in place of the Accounts tab, and its card and first-day step. */
+.bring-card { margin-top: 14px; }
+.bring-card li.col { flex-direction: column; align-items: flex-start; gap: 12px; }
+.todo.bring-step .not-now { display: inline; justify-self: end; margin-top: -4px; padding: 4px 0; background: none; color: var(--muted); }
+.bring .back { display: inline-block; margin-bottom: 14px; }
+.bring .wide-btn { width: 100%; margin-top: 22px; }
+.bring .under { margin-top: 10px; }
+.bring .center-text { text-align: center; }
+.bring .card.pad { padding: 14px 16px; }
+.bring .setting.column { flex-direction: column; align-items: stretch; gap: 12px; }
+.bring .setting-line { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.bring .pin-field { display: grid; gap: 6px; }
+.bring .pin-field input { max-width: 160px; }
+.bring .accounts.gap { margin-top: 14px; }
+.bring .accounts.reasons li, .bring .accounts.lines li { padding: 12px 16px; }
+.bring .accounts.reasons h3 { font-size: 15px; }
+.bring .notice.ask { background: color-mix(in srgb, var(--warn) 12%, var(--surface)); margin: 14px 0; }
+.bring input.bad { border-color: var(--danger); }
+.bring .error { color: var(--danger); font-size: 14px; font-weight: 550; }
+.bring .stack.actions { margin-top: 24px; }
+.bring .choices button:hover { border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.bring .choice-name { display: flex; align-items: center; gap: 10px; }
+.bring .choice-name .mark { width: 24px; height: 24px; padding: 0; border-radius: 7px; display: grid; place-items: center; font-size: 13px; font-weight: 800; color: #0d0e12; }
+.bring .m-stremio { background: #8a6cf0; } .bring .m-aiostreams { background: #5fb3d3; } .bring .m-aiometadata { background: #a58bff; }
+.bring .m-trakt { background: #ed4f5e; } .bring .m-letterboxd { background: #f2a33b; } .bring .m-list { background: #9a9daa; }
+.bring .howto { margin-bottom: 20px; gap: 12px; }
+.bring .howto li::marker { color: var(--muted); }
+.bring .drop { border: 1.5px dashed var(--line); border-radius: 14px; padding: 22px 16px; display: grid; gap: 12px; justify-items: center; text-align: center; color: var(--muted); }
+.bring .drop.over { border-color: var(--accent); }
+.bring .drop.has-error { border-color: var(--danger); }
+.bring .drop.has-error strong { color: var(--text); }
+.bring .level-head { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; }
+.bring .bar { margin-top: 10px; }
+.bring .bar i { transition: width .25s linear; }
+.bring .bar.warn i { background: var(--warn); }
+.bring .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--raised); border-top-color: var(--accent); animation: bring-spin .9s linear infinite; }
+@keyframes bring-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .bring .spinner { animation: none; } }
+.bring .waiting { padding: 70px 0 0; gap: 12px; }
+.bring :is(.done-head, .fail-head) { padding: 50px 0 26px; gap: 10px; }
+.bring .big-check { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-size: 30px; font-weight: 800; background: color-mix(in srgb, var(--ok) 20%, var(--surface)); color: var(--ok); margin-bottom: 6px; }
+.bring .big-check.warn { background: color-mix(in srgb, var(--warn) 18%, var(--surface)); color: var(--warn); }
+.bring .pick-list { display: grid; gap: 10px; }
+.bring .pick { display: flex; gap: 14px; align-items: flex-start; text-align: left; background: var(--surface); border: 2px solid transparent; border-radius: 14px; padding: 12px; }
+.bring .pick.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
+.bring .pick .poster { flex: 0 0 54px; width: 54px; aspect-ratio: 2 / 3; border-radius: 7px; background: var(--raised); object-fit: cover; }
+.bring .pick > span:last-child { display: grid; gap: 3px; }
+.bring .pick small { color: var(--muted); font-size: 13px; }
+.bring .pick.neither { padding: 14px 16px; }

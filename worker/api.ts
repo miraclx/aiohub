@@ -59,6 +59,7 @@ import {DOWN_FOR, downAnswer, isDown} from './down';
 import type {Env} from './util';
 import {keepZone, knownZone, yearOf} from './year';
 import {availableQuery} from './available';
+import {bring, broughtJobs, broughtState} from './brought';
 import {knownUptimes, pickableOf, reachOf, shuffled, uptimeOf, uptimeOff} from './uptime';
 import type {Uptime} from './uptime';
 import {TESTING, TOOK, USED, WAITED, allowance, runEvery, blocked, stayed, pausedOf, checkPassword, failed, getSecret, guesses, hashPassword, hosted, logged, loggedOn, newCode, newId, newKey, newPassword, newPin, newRecoveryCode, newToken, now, plain, putSecret, routeOf, same, seal, sha, stamp, unseal, webPlayer} from './util';
@@ -374,12 +375,14 @@ const homesShown = (data: HubData, counts: {homesBehind?: string; homesPeople?: 
 /* The Streams servers listed whose setup is behind (native.ts, BEHIND), as kept; or the listed servers that keep refusing the hub's setup
    (native.ts, REFUSED), as their kinds. */
 const behindOf = (items: unknown): string[] => {try {const got = JSON.parse(String(items ?? '[]')); return Array.isArray(got) ? got.map(String) : [];} catch {return [];}};
-const jobsOf = ({failover: _failover, readyHosts: _ready, movedOn: _moved, refused: _refused, health: _health, names: _names, homesAt, homesDue, homesBehind: _homes, homesPeople: _people, streamsAt, streamsBehind, syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, historyToCopy, historyMoving, historyMoved, used, took, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
+const jobsOf = ({failover: _failover, readyHosts: _ready, movedOn: _moved, refused: _refused, health: _health, names: _names, homesAt, homesDue, homesBehind: _homes, homesPeople: _people, streamsAt, streamsBehind, syncAll, noticeHost, noticeAt, noticeResult, noticeWanted, noticeRetry, setups, listsBad, servicesMissed, leftAt, leftDue, backupAt, historyAt, historyKept, historyBig, historyToCopy, broughtAt, broughtDue, historyMoving, historyMoved, used, took, traktWaited, ...rest}: Record<string, unknown>, hours: {forYouHour: number; dailyHour: number; recsHour: number; every: number}, address: string) => ({...rest, ...hours,
   used: usedOf(used), took: tookOf(took), traktWaited: Math.max(0, Number(traktWaited) || 0),
   // Copies of people's history on their own servers (history.ts): only once there is one.
   ...(historyAt ? {historyAt: Math.floor(Number(historyAt)), historyKept: Number(historyKept) || 0, historyBig: Number(historyBig) || 0} : {}),
   // And how many people with a setup of their own have no copy yet (the first copies are made a few a run).
   ...(Number(historyToCopy) ? {historyToCopy: Number(historyToCopy)} : {}),
+  // History brought from another app (brought.ts): when one was last read back here, and how many wait to be; once anyone has brought any.
+  ...(broughtAt || Number(broughtDue) ? {broughtAt: broughtAt ? Math.floor(Number(broughtAt)) : null, broughtDue: Number(broughtDue) || 0} : {}),
   // After a move (native.ts, moveHome; history.ts, verify): how many people's history is seen on their new setup, of those switched with
   // the last move (within a day of its last switch), and how many are still being brought over. Counts only, while some are still being
   // brought over and for a day after the last arrived: a move's line, not a standing one (it read on for 30 days, under a move long done).
@@ -1013,6 +1016,7 @@ async function state(env: Env, given: Who) {
       (SELECT json_extract(items, '$.owed') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'credits' AND json_valid(items)) AS creditsOwed, (SELECT json_extract(items, '$.spread') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'credits' AND json_valid(items)) AS creditsSpread,
       (SELECT json_extract(items, '$.searched') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'credits' AND json_valid(items)) AS creditsSearched, (SELECT json_extract(items, '$.continued') FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'credits' AND json_valid(items)) AS creditsContinued,
       (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'backup') AS backupAt, (SELECT max(at) FROM years WHERE hub = ?1) AS yearAt, (SELECT count(*) FROM years WHERE hub = ?1 AND facts <> '') AS yearMade, (SELECT max(told) FROM years WHERE hub = ?1) AS yearToldAt, (SELECT count(*) FROM years WHERE hub = ?1 AND told > 0) AS yearTold, ${availableQuery}, (SELECT created FROM hubs WHERE id = ?1) AS made, (SELECT at FROM rows_cache WHERE hub = ?1 AND person = '#hub' AND kind = 'needs') AS needsAt, (SELECT max(at) FROM addon_checks WHERE hub = ?1) AS addonsAt,
+      ${broughtJobs},
       (SELECT max(at) / 1000 FROM server_history WHERE hub = ?1) AS historyAt, (SELECT count(*) FROM server_history WHERE hub = ?1 AND body IS NOT NULL) AS historyKept, (SELECT count(*) FROM server_history WHERE hub = ?1 AND big > 0) AS historyBig,
       (SELECT count(*) FROM secrets s WHERE s.kind = 'aiom' AND s.hub = ?1 AND ${stayed('s.hub', 's.owner')} AND NOT EXISTS (SELECT 1 FROM server_history c WHERE c.hub = s.hub AND c.person = s.owner AND (c.body IS NOT NULL OR c.big > 0))) AS historyToCopy,
       (SELECT count(*) FROM server_history c WHERE c.hub = ?1 AND c.owed > 0 AND ${stayed('c.hub', 'c.person')}) AS historyMoving, (SELECT count(*) FROM server_history WHERE hub = ?1 AND owed = 0 AND verified > 0 AND switched > (SELECT max(switched) FROM server_history WHERE hub = ?1) - 86400000
@@ -1599,6 +1603,13 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   // Trakt (either way of connecting it), and only they save or remove their MDBList key. Their manager still sees whether each is
   // connected, and can remove them from the hub, which removes the hub's copies and sends nothing to any account.
   const theirs = (what: 'sync' | 'accounts' = 'sync') => {if (who.person !== id && row.joined) bad(403, `${row.name} manages their own ${what}.`);};
+  // Bring your history (brought.ts; learned:D-HI-1): from their own page, or with their manager while they have not joined, as their
+  // accounts. Once they have, the manager is told nothing of it: not whether it ran, nor what came over.
+  if (action === 'import' && !rest) {
+    if (who.person ? who.person !== id : row.joined) bad(403, `${row.name} brings their own history, from their page.`);
+    if (request.method === 'GET') return await broughtState(env, who.hub, id);
+    if (request.method === 'POST') {const got = await bring(env, who.hub, id, request, new URL(request.url)); if (got.status !== 200) bad(got.status, String(got.body.message)); return got.body;}
+  }
   if (action === 'signin' && request.method === 'GET') {
     const invite = await getSecret<string>(env, hub, id, 'invite');
     // Their login as it is kept, the one thing that signs an app in: what Connect shows and copies (learned:D-PE-18).
@@ -2853,7 +2864,9 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     const path = url.pathname.slice(5).split('/').map(decodeURIComponent), [first, second, third, fourth] = path, method = request.method;
     // Anything that changes something must come from this site's own pages.
     if (method !== 'GET' && request.headers.get('origin') !== url.origin) bad(403, 'Not allowed');
-    const body = method === 'GET' || method === 'DELETE' ? {} : await request.json().catch(() => bad(400, 'Not valid')) as Body;
+    // (A history file brought in goes on to their own setup as it came, never read here: brought.ts.)
+    const raw = method === 'POST' && first === 'people' && !!second && third === 'import' && !fourth;
+    const body = method === 'GET' || method === 'DELETE' || raw ? {} : await request.json().catch(() => bad(400, 'Not valid')) as Body;
     if (!body || typeof body !== 'object') bad(400, 'Not valid');
     if (first === 'open' && method === 'GET') {
       const signup = await hubCount(env) < Number(env.MAX_HUBS ?? 1), hub = newCode();

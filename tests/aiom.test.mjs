@@ -21,7 +21,9 @@ function client() {
   let cookie = '';
   return async (method, path, body, headers = {}) => {
     if (method !== 'GET' && PUSHES.test(path)) pushedAt = Date.now();
-    const answer = await fetch(BASE + path, {method, headers: {origin: BASE, 'content-type': 'application/json', ...(cookie ? {cookie} : {}), ...headers}, body: body === undefined ? undefined : JSON.stringify(body)});
+    // (Bytes go as they are: a file brought in, worker/brought.ts.)
+    const bytes = body instanceof Uint8Array;
+    const answer = await fetch(BASE + path, {method, headers: {origin: BASE, 'content-type': bytes ? 'application/octet-stream' : 'application/json', ...(cookie ? {cookie} : {}), ...headers}, body: body === undefined ? undefined : bytes ? body : JSON.stringify(body)});
     const set = answer.headers.get('set-cookie'); if (set) cookie = set.split(';')[0];
     return {status: answer.status, body: await answer.json().catch(() => null)};
   };
@@ -435,7 +437,8 @@ const standIn = async (request, answer) => {
   const cue = kind && fake.during?.[fake.asked.at(-1)]; if (cue) {delete fake.during[fake.asked.at(-1)]; await cue();}
   if (kind && fake.dead.has(`${on}:${kind}`)) return request.socket.destroy();
   // What a server says it is, as the hub asks before keeping its address (api.ts, setHost).
-  if (request.url === '/api/config' && request.method === 'GET') return send(200, {addonVersion: '4.2.3'});
+  // (`aiomVersion`: what it says it is, 4.3.2 unless a test says otherwise: the version with the import a person brings history by.)
+  if (request.url === '/api/config' && request.method === 'GET') return send(200, {addonVersion: fake.aiomVersion ?? '4.3.2'});
   // Whether people's own pages are on there (`ownPages` false: off), as AIOMetadata 4.2.3 says it (ownPage.ts, ownPageStatus).
   if (request.url === '/api/own-page/status') return send(200, {enabled: fake.ownPages !== false, hours: 12});
   // A setup's own page and its history, as AIOMetadata 4.2.3 has them (ownPage.ts, historyTransfer.ts; shapes as the server gave them, 4 Dec):
@@ -443,28 +446,51 @@ const standIn = async (request, answer) => {
   // history is the setup's own (`history` on it), what the server holds for that person; an import adds only, the newer state of a title
   // winning and a viewing never twice. Each call is noted in `fake.pages` ('<server> <what> <setup>'). `importAs`: the state a job is
   // left in ('running', 'failed'); `importRefuse`: what an import answers instead.
-  const own = /^\/api\/own-page\/([0-9a-f-]{36})\/session$/.exec(request.url), board = /^\/api\/dashboard\/jellyfin\/([0-9a-f-]{36})\/(export|import)(\?apply=1)?$/.exec(request.url);
+  // As 4.3.2 has the import (historyTransfer.ts, receiveHistoryImport): what it is asked by (`asked`: name, map, picks, skip, apply), a
+  // preview that writes nothing and answers what would change, or with apply=1 the job; DELETE clears the job once it is over. A file
+  // is an AIOMetadata export, or a Stremio library (stremio-library: each profile's items, those watched as watched films); each source
+  // profile goes where `map` says ('' their main profile; null, or one it does not name, left out), with no map the main to the main.
+  // `importAsked`: each import's query. `ambiguous`: films a name and year fit more than one of (their keys, picked by `picks`);
+  // `unmatched`: titles it could not place. `importSay`: {status, error} it answers instead.
+  const own = /^\/api\/own-page\/([0-9a-f-]{36})\/session$/.exec(request.url), board = /^\/api\/dashboard\/jellyfin\/([0-9a-f-]{36})\/(export|import)(\?.*)?$/.exec(request.url);
   if (own || board) {
-    const uuid = (own ?? board)[1], home = fake.homes.get(uuid), what = own ? 'session' : `${request.method === 'GET' && board[2] === 'import' ? 'state' : board[2]}${board?.[3] ? '+apply' : ''}`; fake.pages.push(`${on} ${what} ${uuid}`);
+    const asked = new URLSearchParams(board?.[3]?.slice(1) ?? ''), apply = asked.get('apply') === '1';
+    const uuid = (own ?? board)[1], home = fake.homes.get(uuid), what = own ? 'session' : `${request.method === 'GET' && board[2] === 'import' ? 'state' : request.method === 'DELETE' ? 'clear' : board[2]}${apply ? '+apply' : ''}`; fake.pages.push(`${on} ${what} ${uuid}`);
     if (fake.ownPages === false) return send(own ? 404 : 401, {error: 'Personal Jellyfin pages are off on this server'});
     if (!home || (home.server ?? 'one') !== on) return send(own ? 401 : 404, {});
     if (own) return home.password === body.password ? send(200, {token: `page-${uuid}`, profiles: [{key: '', name: 'Main', locked: false, open: true}]}) : send(401, {});
     if (request.headers['x-own-page'] !== `page-${uuid}`) return send(401, {error: 'Sign in again'});
     if (board[2] === 'export') return send(200, {format: 'aiometadata-history', version: 1, exportedAt: new Date().toISOString(), profiles: [{key: '', name: 'Main'}], ...structuredClone(home.history ?? {playstate: [], watches: [], ratings: [], watchlist: [], dropped: []}), matches: [], playlists: []});
     if (request.method === 'GET') return send(200, {job: home.job ?? null});
+    if (request.method === 'DELETE') {if (home.job?.status === 'running') return send(409, {error: 'An import is still running'}); home.job = null; return send(200, {ok: true});}
+    (fake.importAsked ??= []).push(Object.fromEntries(asked));
     if (fake.importRefuse) return send(fake.importRefuse, {error: 'refused'});
-    if (request.headers['content-type'] !== 'application/octet-stream' || body.format !== 'aiometadata-history') return send(400, {error: 'This is not a watch history export'});
-    const held = home.history ??= {playstate: [], watches: [], ratings: [], watchlist: [], dropped: []};
+    if (fake.importSay) return send(fake.importSay.status, {error: fake.importSay.error});
+    if (home.job?.status === 'running' && apply) return send(409, {error: 'An import is already running'});
+    if (request.headers['content-type'] !== 'application/octet-stream' || !['aiometadata-history', 'stremio-library'].includes(body.format)) return send(400, {error: 'This is not a watch history export'});
+    const library = body.format === 'stremio-library', sources = library ? body.profiles.map(({key, name}) => ({key, name})) : body.profiles ?? [{key: '', name: 'Main'}];
+    const map = asked.has('map') ? JSON.parse(asked.get('map')) : Object.fromEntries(sources.map(({key}) => [key, key === '' ? '' : null]));
+    const skip = new Set((asked.get('skip') ?? '').split(',').filter(Boolean)), picks = asked.has('picks') ? JSON.parse(asked.get('picks')) : {};
+    const file = library ? {playstate: body.profiles.flatMap(profile => profile.items.filter(item => item.state?.timesWatched > 0).map(item => ({profile: profile.key, videoId: item._id, positionMs: 0, runtimeMs: 0, played: true, playCount: item.state.timesWatched, lastPlayedAt: item._mtime, lastPlayedKind: 'mark', updatedAt: item._mtime, origin: 'import'}))),
+      watchlist: body.profiles.flatMap(profile => profile.items.filter(item => !item.removed).map(item => ({profile: profile.key, metaId: item._id, mediaType: item.type, metaType: item.type, listed: true, updatedAt: item._mtime})))} : body;
+    const held = home.history ?? {playstate: [], watches: [], ratings: [], watchlist: [], dropped: []}, into = apply ? (home.history = held) : structuredClone(held);
     const keyOf = {playstate: row => row.videoId, watches: row => `${row.videoId}@${row.watchedAt}`, ratings: row => row.metaId, watchlist: row => row.metaId, dropped: row => row.metaId};
-    let writes = 0;
-    for (const [section, key] of Object.entries(keyOf)) for (const row of body[section] ?? []) {
-      // (`unresolved`: titles this server cannot take in, as one it cannot find left a setup one short on 6 Dec.)
-      if (fake.unresolved?.has(row.metaId)) continue;
-      const at = held[section].findIndex(mine => key(mine) === key(row));
-      if (at < 0) {held[section].push(row); writes++;} else if (section !== 'watches' && Date.parse(row.updatedAt) > Date.parse(held[section][at].updatedAt)) {held[section][at] = row; writes++;}
+    let writes = 0; const counts = {};
+    for (const [section, key] of Object.entries(keyOf)) {
+      const count = counts[section] = {added: 0, updated: 0, unchanged: 0};
+      if (skip.has(section)) continue;
+      for (const row of file[section] ?? []) {
+        // (`unresolved`: titles this server cannot take in, as one it cannot find left a setup one short on 6 Dec.)
+        if (fake.unresolved?.has(row.metaId) || fake.unresolved?.has(row.videoId)) continue;
+        const to = map[row.profile ?? '']; if (typeof to !== 'string') continue;
+        const mine = {...row, profile: to}, at = into[section].findIndex(was => (was.profile ?? '') === to && key(was) === key(mine));
+        if (at < 0) {into[section].push(mine); writes++; count.added++;} else if (section !== 'watches' && Date.parse(mine.updatedAt) > Date.parse(into[section][at].updatedAt)) {into[section][at] = mine; writes++; count.updated++;} else count.unchanged++;
+      }
     }
-    if (!board[3]) return send(200, {writes});
-    home.job = {status: fake.importAs ?? 'done', done: writes, total: writes}; return send(202, {writes, job: {status: 'running'}});
+    const summary = {source: library ? 'stremio' : 'aiometadata-native', about: '', sources, targets: [{key: '', name: 'Main'}], mapping: map, counts, writes, skipped: [...skip],
+      unmatched: fake.unmatched ?? [], unmatchedCount: fake.unmatched?.length ?? 0, ambiguous: (fake.ambiguous ?? []).map(one => ({...one, picked: picks[one.key] ?? null}))};
+    if (!apply) return send(200, summary);
+    home.job = {status: fake.importAs ?? 'done', done: writes, total: writes, counts}; return send(202, {...summary, job: {status: 'running'}});
   }
   // (`lacks`: by server, the sources it does not offer, and 'subsource' for one without SubSource's preset.)
   if (request.url === '/api/v1/status') return send(200, {data: {settings: {protected: false, presets: ['custom', 'stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz', 'opensubtitles-v3-plus', 'subsource'].filter(ID => !fake.lacks?.[on]?.includes(ID)).map(ID => ({ID}))}}});
@@ -11461,6 +11487,97 @@ test('a setup left behind is never let go before it is read: its server silent a
   } finally {fake.dead.delete('one:aiom');}
   // Back on the first, as the tests after this one have it.
   assert.equal((await owner('PUT', '/api/host', {aiostreams: TWO, aiometadata: UP})).status, 200); await inSteps('back'); await leaveNow();
+});
+/* ---------- Bring your history: what someone watched in another app, into their own setup (worker/brought.ts; learned:D-HI-1) ---------- */
+// A Stremio library as the page makes it from Stremio (src/bring.tsx, libraryFile): the main profile, and a second one. Films watched there,
+// and one saved and never watched.
+const LIBRARY = name => new TextEncoder().encode(JSON.stringify({format: 'stremio-library', version: 1, exportedAt: '2026-12-29T10:00:00.000Z', profiles: [
+  {key: '', name, items: [{_id: 'tt7100001', type: 'movie', name: 'Paper Kites', state: {timesWatched: 1}, _mtime: '2026-10-01T20:00:00.000Z'}, {_id: 'tt7100002', type: 'movie', name: 'Salt Roads', state: {timesWatched: 0}, _mtime: '2026-10-02T20:00:00.000Z'}]},
+  {key: 'kid1', name: 'Little ones', items: [{_id: 'tt7100003', type: 'movie', name: 'Harbor Lights', state: {timesWatched: 2}, _mtime: '2026-10-03T20:00:00.000Z'}]}]}));
+const bringing = (as, who, query, file) => as('POST', `/api/people/${who}/import?${new URLSearchParams(query)}`, file);
+const broughtRows = () => sql("SELECT hub, person, at, items FROM rows_cache WHERE kind = 'brought' ORDER BY person").map(row => ({...row, items: JSON.parse(row.items)}));
+test('bringing history in: the file goes on as it came to their own setup, a look first that writes nothing, then the import; each profile in it theirs or left out, never named by the page; refusals said in their words; their manager only before they join; nothing to Trakt or MDBList', async () => {
+  const people = (await owner('GET', '/api/state')).body.hub.people, joiner = people.find(one => !one.joined && aiomOf(one.name));
+  assert.ok(joiner, 'someone who has not joined, with a setup of their own'); const id = joiner.id, uuid = aiomOf(joiner.name).uuid, home = fake.homes.get(uuid);
+  const sent = tracked(), was = structuredClone(home.history ?? null), asked = () => (fake.importAsked ?? []).length;
+  sql(`DELETE FROM rows_cache WHERE kind = 'brought'`); home.job = null;
+  try {
+    // A Home server older than the import: no card. Updated: the card (asked again until it has it).
+    fake.aiomVersion = '4.2.3'; assert.deepEqual((await owner('GET', `/api/people/${id}/import`)).body, {can: false});
+    fake.aiomVersion = undefined; assert.deepEqual((await owner('GET', `/api/people/${id}/import`)).body, {can: true});
+    // A look: what would come over, from the main profile to theirs (their setup's own first guess), nothing written there or here.
+    let got = await bringing(owner, id, {from: 'stremio', name: 'stremio-library.json'}, LIBRARY(joiner.name));
+    assert.equal(got.status, 200, JSON.stringify(got.body));
+    assert.deepEqual(got.body.profiles, [{key: '', name: joiner.name, me: true}, {key: 'kid1', name: 'Little ones', me: false}]);
+    assert.deepEqual(got.body.counts, {titles: 1, viewings: 0, watchlist: 2, ratings: 0, dropped: 0});
+    assert.deepEqual(home.history ?? null, was, 'a look writes nothing'); assert.deepEqual(broughtRows(), [], 'nor is anything kept here');
+    assert.deepEqual(fake.importAsked.at(-1), {name: 'stremio-library.json'}, 'only what the hub chose went on');
+    // Both profiles theirs: the hub's own map, every one into their main profile.
+    got = await bringing(owner, id, {from: 'stremio', me: JSON.stringify(['', 'kid1'])}, LIBRARY(joiner.name));
+    assert.equal(got.status, 200); assert.equal(got.body.counts.titles, 2); assert.equal(fake.importAsked.at(-1).map, JSON.stringify({'': '', kid1: ''}));
+    // The page never names where a profile goes, nor brings in with none of them its own, nor from nowhere: refused here, nothing sent.
+    const before = asked();
+    for (const [query, said] of [[{from: 'stremio', map: JSON.stringify({kid1: 'kid1'})}, 'Choose which profiles are you.'], [{from: 'stremio', me: '[]', apply: '1'}, 'Choose at least one profile that’s you.'],
+      [{from: 'stremio', apply: '1'}, 'Choose at least one profile that’s you.'], [{from: 'netflix', me: '[""]'}, 'Where is it from?'], [{from: 'stremio', me: '{"":1}'}, 'Choose which profiles are you.'], [{from: 'list', picks: '{"x":1}'}, 'The film choices couldn’t be read.']]) {
+      got = await bringing(owner, id, query, LIBRARY(joiner.name)); assert.equal(got.status, 400, JSON.stringify(query)); assert.equal(got.body.message, said);
+    }
+    assert.equal(asked(), before, 'none of them reached their setup');
+    // What their setup refuses, in their words: a file from a newer AIOMetadata, a zip too big opened, not a history, too big; no answer.
+    for (const [say, status, words] of [[{status: 400, error: 'This export is from a newer version of AIOMetadata. Update this server first.'}, 400, 'This file is from a newer AIOMetadata than your hub can read. Your manager can update it.'],
+      [{status: 400, error: 'This zip file is larger than the import limit once unpacked'}, 400, 'This zip is too big once opened.'], [{status: 400, error: 'This is not a watch history export'}, 400, 'This isn’t a file we can read.'],
+      [{status: 413, error: 'That file is over the 32 MB this page takes'}, 413, 'This file is too big to bring in one go (over 32 MB).'], [{status: 503, error: 'Busy'}, 503, 'Your hub can’t reach your history right now. Nothing was changed. Try again in a few minutes.']]) {
+      fake.importSay = say; got = await bringing(owner, id, {from: 'stremio', me: '[""]'}, LIBRARY(joiner.name)); assert.equal(got.status, status, say.error); assert.equal(got.body.message, words);
+    }
+    fake.importSay = undefined;
+    got = await bringing(owner, id, {from: 'list', me: '[""]'}, new TextEncoder().encode('type,title,year\nmovie,Paper Kites,2021\n')); assert.equal(got.status, 400); assert.equal(got.body.message, 'This isn’t a file we can read.');
+    // Brought in, the main profile alone: the import there, kept here as waiting to be read back, with what it brings; asked how far.
+    fake.importAs = 'running';
+    got = await bringing(owner, id, {from: 'stremio', me: '[""]', apply: '1', name: 'stremio-library.json'}, LIBRARY(joiner.name));
+    assert.equal(got.status, 200, JSON.stringify(got.body)); assert.equal(got.body.job.status, 'running');
+    assert.deepEqual(home.history.playstate.filter(row => row.videoId.startsWith('tt71')).map(row => [row.profile, row.videoId]), [['', 'tt7100001']], 'the main profile’s, into theirs; the other left out');
+    const hubId = sql('SELECT id FROM hubs')[0].id, [row] = broughtRows();
+    assert.deepEqual([row.hub, row.person, row.items.job.from, row.items.job.counts.titles], [hubId, id, 'stremio', 1], 'kept by hub and person');
+    assert.deepEqual((await owner('GET', `/api/people/${id}/import`)).body.job, {status: 'running', from: 'stremio', done: 3, total: 3});
+    // One at a time.
+    got = await bringing(owner, id, {from: 'stremio', me: '[""]', apply: '1'}, LIBRARY(joiner.name)); assert.equal(got.status, 409); assert.equal(got.body.message, 'You’re already bringing history over. This waits until it’s done.');
+    // Done there: read back at the page's next look, the waiting line cleared there, what it brought on their card; Home marked changed.
+    home.job.status = 'done'; const from = fake.pages.length;
+    got = (await owner('GET', `/api/people/${id}/import`)).body;
+    assert.equal(got.job.status, 'done'); assert.equal(got.last.from, 'stremio'); assert.equal(got.last.counts.titles, 1);
+    assert.deepEqual(fake.pages.slice(from).map(call => call.split(' ')[1]), ['state', 'export', 'clear']); assert.equal(home.job, null);
+    const kept = broughtRows()[0].items; assert.equal(kept.job, undefined); assert.ok(kept.ids.includes('mtt7100001'), kept.ids.join()); assert.ok(!kept.ids.includes('mtt7100003'), 'the profile left out');
+    assert.ok(sql(`SELECT changed FROM kept_people WHERE person = '${id}'`)[0]?.changed > 0, 'their Home marked changed');
+    assert.equal(sql(`SELECT count(*) AS n FROM server_history WHERE person = '${id}' AND body IS NOT NULL`)[0].n, 1, 'the read kept as their copy');
+    assert.equal(typeof (await owner('GET', '/api/state')).body.hub.jobs.broughtAt, 'number', 'Background work says when');
+    // Only theirs, once they have joined: their manager is told nothing of it. Theirs, from their own page.
+    const ada = people.find(one => one.id === 'ada'); assert.ok(ada.joined);
+    got = await owner('GET', '/api/people/ada/import'); assert.equal(got.status, 403); assert.equal(got.body.message, `${ada.name} brings their own history, from their page.`);
+    got = await bringing(owner, 'ada', {from: 'stremio', me: '[""]'}, LIBRARY(ada.name)); assert.equal(got.status, 403);
+    assert.equal((await adaSite('GET', '/api/people/ada/import')).status, 200); assert.equal((await adaSite('GET', `/api/people/${id}/import`)).status, 403, 'nor anyone else’s');
+    assert.deepEqual(tracked(), sent, 'nothing sent to Trakt or MDBList');
+  } finally {fake.importAs = undefined; fake.importSay = undefined; fake.aiomVersion = undefined; home.job = null; if (was) home.history = was; sql(`DELETE FROM rows_cache WHERE kind = 'brought'`);}
+});
+test('an import whose page closed is read back by a run within minutes: not before a page would have; while it runs there, looked at again later; once done, read once, one person a run; counts only on Background work', async () => {
+  const people = (await owner('GET', '/api/state')).body.hub.people, joiner = people.find(one => !one.joined && aiomOf(one.name)), id = joiner.id, home = fake.homes.get(aiomOf(joiner.name).uuid), was = structuredClone(home.history ?? null);
+  sql(`DELETE FROM rows_cache WHERE kind = 'brought'`); home.job = null; fake.importAs = 'running';
+  // (A run is taken by one step: another's work may come first, so a few runs are given for the one that should do something.)
+  const aged = seconds => sql(`UPDATE rows_cache SET at = at - ${seconds} WHERE kind = 'brought'`), ran = async (runs = 1) => {
+    const from = fake.pages.length, mine = () => fake.pages.slice(from).filter(call => call.endsWith(aiomOf(joiner.name).uuid)).map(call => call.split(' ')[1]);
+    for (let n = 0; n < runs && !mine().length; n++) {await cron(); await idle();}
+    return mine();
+  };
+  try {
+    assert.equal((await bringing(owner, id, {from: 'stremio', me: '[""]', apply: '1'}, LIBRARY(joiner.name))).status, 200);
+    assert.equal((await owner('GET', '/api/state')).body.hub.jobs.broughtDue, 1, 'Background work: one to read back');
+    assert.deepEqual(await ran(), [], 'not while a page may still be reading it back');
+    aged(200); assert.deepEqual(await ran(6), ['state'], 'still running there: looked at, and left');
+    assert.ok(broughtRows()[0].items.job); assert.deepEqual(await ran(), [], 'and not again at once');
+    home.job.status = 'done'; aged(200); const steps = await ran(6);
+    assert.ok(steps.includes('export') && steps.includes('clear'), steps.join());
+    const kept = broughtRows()[0].items; assert.equal(kept.job, undefined); assert.ok(kept.ids.includes('mtt7100001')); assert.equal(kept.last.from, 'stremio');
+    const jobs = (await owner('GET', '/api/state')).body.hub.jobs; assert.ok(!jobs.broughtDue); assert.equal(typeof jobs.broughtAt, 'number');
+    aged(200); assert.deepEqual(await ran(), [], 'nothing more to do');
+  } finally {fake.importAs = undefined; home.job = null; if (was) home.history = was; sql(`DELETE FROM rows_cache WHERE kind = 'brought'`);}
 });
 /* ---------- the Home list: everyone's setup kept ready on each listed AIOMetadata server (worker/native.ts, homesReady, takeUp, filled; worker/check.ts) ---------- */
 const UP_HOST = () => new URL(UP).host, homesBehind = () => sql("SELECT person, items FROM rows_cache WHERE kind = 'home-behind' ORDER BY person");

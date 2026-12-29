@@ -68,6 +68,31 @@ Continue Watching or Next Up carry it from there. Add to the list from any Trakt
 They can then add them to their Home from **+ Add a row**, all as one row named for you (“Shared by Jonah”), or a list as a row of
 its own. They see each list’s name and titles, and nothing else of yours.
 
+## Bring your history
+
+Nora watched in Stremio for three years before joining. On the first evening, Nora opens **Accounts → Bring your history**, signs
+in to Stremio, and two minutes later Continue Watching picks up where Stremio left off, and Nora’s suggestions skip what Nora has
+already seen.
+
+1. Under **Bring your history**, press **Choose**, and pick where you’re coming from: Stremio, AIOStreams, AIOMetadata, Trakt,
+   Letterboxd, or a list of your own as a spreadsheet (CSV) or JSON.
+2. For Stremio, sign in. Your password goes from your browser to Stremio alone, and Stremio signs you out again as soon as your
+   library is read. If the account has several profiles, choose only the ones that are you. For anything else, the page shows
+   where to get the file, then you choose it. Files up to 32 MB.
+3. **Here’s what will come over** counts what’s new, with a switch for each kind: what you watched and where you stopped, your
+   watchlist, ratings, and shows you stopped. Titles it couldn’t match are listed with the reason, and a film whose name and year
+   fit two asks you which.
+4. Press **Bring it over**. You can close the page; **Accounts** says when it’s done.
+
+It only adds: for each title the newer of the two wins, so nothing you watched here is lost. What you bring shows in your apps’
+Continue Watching and Up Next at once, and your suggestions leave it out. Your Activity and **Your 2026** stay what you watched
+here, and nothing goes to Trakt or MDBList. Brought something by mistake? Mark it unwatched in any app.
+
+Still using Trakt? **Connect** it instead, and it keeps up by itself.
+
+You bring your own, from your page. Before you join, your manager can bring it with you; after that only you can, and your
+manager isn’t told what you brought. If **Bring your history** isn’t on your **Accounts**, your hub needs an update first.
+
 ---
 
 Next: [Your apps](apps.md).

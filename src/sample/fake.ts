@@ -21,7 +21,7 @@ const site = () => `${location.origin}${location.pathname}${new URLSearchParams(
 interface Member {id: string; joined?: boolean; answered?: boolean; left?: boolean}
 interface Session {id: string; starter: string; started: number; ended?: boolean; people: Member[]}
 /* `circleKeys`: each circle's password, invite link and join code, made up here and kept until Rotate or New link (the recording keeps none). */
-interface State {stamp: string; out: boolean; n: number; hub: Any; answers: Record<string, Record<string, Any>>; codesLeft?: number; together: {sessions: Session[]; last: Record<string, string[]>}; pushes: Record<string, Any>; circleKeys?: Record<string, {password: string; token: string; code: string; expires: number}>}
+interface State {stamp: string; out: boolean; brought?: Record<string, Any>; n: number; hub: Any; answers: Record<string, Record<string, Any>>; codesLeft?: number; together: {sessions: Session[]; last: Record<string, string[]>}; pushes: Record<string, Any>; circleKeys?: Record<string, {password: string; token: string; code: string; expires: number}>}
 const fresh = (): State => {
   const {'GET /api/state': whole, ...owner} = fixture.answers.owner, {fresh: _, ...rest} = fixture.answers;
   return {stamp: fixture.stamp, out: false, n: 0, hub: copy(whole.hub), answers: copy({...rest, owner}), together: sessionsOf(), pushes: {}};
@@ -394,6 +394,16 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     // Where they are signed in to the site: this browser, and a phone (worker/api.ts, signinsOf). Signing one out is taken.
     if (third === 'signins') return as !== who.id ? bad(403, `Only ${who.name} can see where they are signed in.`) : method === 'GET' ? {signins: signedIn(true, s.pushes[who.id])} : {};
     if (third === 'notifications') return {devices: s.pushes[who.id]?.devices ?? 0};
+    // Bring your history (worker/brought.ts): any file is taken as a short Letterboxd diary, and brought over at once. Nothing is read.
+    if (third === 'import' && !fourth) {
+      if (as ? as !== who.id : who.joined) bad(403, `${who.name} brings their own history, from their page.`);
+      const counts = {titles: 212, viewings: 240, watchlist: 31, ratings: 148, dropped: 0}, last = s.brought?.[who.id];
+      if (method === 'GET') return {can: true, ...(last ? {last} : {})};
+      const asked = new URLSearchParams(query);
+      if (asked.get('apply') !== '1') return {counts, here: 14, writes: 391, profiles: [{key: '', name: 'Letterboxd', me: true}], unmatched: [{name: 'Paper Kites (2021)', why: 'Not found under this name and year'}], unmatchedCount: 1, picks: []};
+      (s.brought ??= {})[who.id] = {from: asked.get('from') ?? 'letterboxd', at: then() * 1000, counts};
+      return {counts, here: 14, writes: 391, profiles: [], unmatched: [], unmatchedCount: 0, picks: [], job: {status: 'done', done: 391, total: 391}};
+    }
     switch (at) {
       case 'GET people/:id/signin': return signin(who.id, who.name);
       case 'GET people/:id/because': return kept ?? {because: {}};
