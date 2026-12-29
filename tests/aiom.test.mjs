@@ -10412,7 +10412,11 @@ test('watching together, a play refused: whoever asked to play another title is 
     assert.equal((await ada.ask('PUT', '/api/push', adaPhone.json)).status, 200); assert.equal((await ben.ask('PUT', '/api/push', benPhone.json)).status, 200);
     sql(`DELETE FROM rows_cache WHERE kind = 'together-prompt'`);
     const id = (await ben.ask('POST', '/api/together', {people: ['ada']})).body.id; assert.equal((await ada.ask('POST', `/api/together/${id}/join`, {})).status, 200);
+    const started = notified.calls.length;
     await benSays('/Sessions/Playing', {ItemId: TG.ep1, PositionTicks: 0}); await untilSo(() => sql(`SELECT lead_item FROM together WHERE id = '${id}'`)[0].lead_item === TG.ep1, 'his play leads');
+    // What his play tells (together.ts, nowPlaying: she is told what he plays, he that he leads) is sent behind his play's report: it is
+    // waited for here, so it never lands among what is counted below (it did, now and then, on a busy machine).
+    await untilSo(() => told(started, adaPhone, '/tg-ada-told').some(note => / is playing /.test(note.body)) && told(started, benPhone, '/tg-ben-told').some(note => /^You’re leading/.test(note.body)), 'his play told');
     // Opening another title's page (and by its id, as Odin does) shows the gate's version, and tells nothing: it is not a play.
     let from = notified.calls.length;
     const page = JSON.parse((await raw(`/Users/${jf}/Items/${TG.other}`, token)).text); assert.equal(page.MediaSources?.[0]?.Id, GATE);
