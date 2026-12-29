@@ -3934,14 +3934,14 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   every 15 minutes, its manifest and then its streams for The Shawshank Redemption (tt0111161: first on IMDb's Top 250 for decades, in
   every general catalogue, with releases of every kind); a source whose manifest takes only shows is asked for Breaking Bad 1x1
   (tt0903747:1:1); one taking neither (other kinds, or no IMDb ids) has its manifest checked alone. Each call waits 8 seconds, as the
-  hub's other checks do. A check is ok (streams, or the manifest alone where nothing else is asked), "no streams for this title" (none,
+  hub's other checks do (the streams call 15 since 29 Dec: amended below). A check is ok (streams, or the manifest alone where nothing else is asked), "no streams for this title" (none,
   and it never had any for it: no problem), failed (no answer, a status not 2xx, a redirect, not JSON, no `streams`), or found nothing
   (no playable stream, `url`, `infoHash` or `ytId`, where its last good answer had some). An error stream's own words (its description,
   else title, else name) are kept as the reason: one line, links and markup taken out, 160 characters at most. Two problem checks in a
   row is trouble, since the first: one notice ("Pithos isn’t finding streams. It says: “…”", "Pithos isn’t answering, so it adds
   nothing to anyone’s streams for now.") to whoever runs the hub, under its own switch, A stream source having trouble (D-NT-6), kept
   in notes_sent as the hub's own Needs a look line (D-NT-5); not again while it stands, a failure after a run of empty answers
-  included. Working again: no notice (the owner's default), the line just goes; trouble anew is told anew. A new link (Configure,
+  included. Working again: no notice (the owner's default), the line just goes (since 29 Dec, at the second good check in a row: below); trouble anew is told anew. A new link (Configure,
   D-AD-1) starts its run again; that it once had streams stays. Shown only on the manager's page: a line on the source's row under
   Sources ("Not finding streams since 2:10 AM. It says: “…”", "Not answering since 2:10 AM"), nothing while it works, and the same
   under Status, Needs a look, by its name (Status lists only sources with trouble). Members are sent nothing of it. The link is never
@@ -3952,7 +3952,21 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   pace and 45 at every minute; a hub with more is checked less often. At most two notices a run (one call to the address and one to
   each device); one held back goes at that source's next check. One read a run for what is due, one write a run that checked; sources
   gone from the list, or off for everyone, are forgotten once a quarter hour.
-- Code: `worker/addons.ts`, `worker/steps.ts`, `worker/api.ts` (the state's addonTrouble, `addonsAt`, hub deletion), `worker/backup.ts` (PLACES), `src/data.ts` (HUB_KINDS, hubKindOf, AddonTrouble, addonTroubleSaid, addonToldSaid), `src/settings.tsx` (SourcesEditor), `src/pages.tsx` (NeedsLook, Background), `migrations/0113_addon_checks.sql`, `tests/api.test.mjs`, `tests/entry.ts`
+- Amended 29 Dec, by the owner ("the hub waits 15 seconds per stream source and only treats trouble as over after two good checks in a
+  row": "Yes"). Seen 26-29 Dec on the live hub: Pithos, which reaches a computer at home through a tunnel and looks a title up as it is
+  asked (up to 12 seconds, then a 2-second probe of the file), was cut off at 8 seconds twice while it worked and said as not answering;
+  and that computer, asleep, woke for a moment now and then, so one good check ended the trouble and the next problems started it
+  anew: one six-hour sleep sent four notices. AIOStreams and the apps give a source about 15 seconds. The rule now: the streams call
+  waits 15 seconds; trouble ends only at the second good check in a row (ok, or "no streams for this title"); one good check while it
+  stands keeps it as it was (the line on the row and under Needs a look, its "since", the kind of trouble and the source's words) and
+  sends nothing; a problem check between starts the count again, the same trouble, with no new notice. What follows is mine, not the
+  owner's rule. The manifest call keeps its 8 seconds: a manifest is a fixed file served at once, and 8 is what the hub's other checks
+  and the manifest read for a new source give. The count is kept beside the check (`good`, migrations/0125, only adds), by hub and
+  source as the row is. A notice held back (two a run at most, or no device on) goes at a problem check alone, never at a good one
+  while the trouble stands. The time it costs: a run's three sources are asked side by side, so the step waits 23 seconds at most for
+  them (8 + 15, was 16), and at most two notices after (10 seconds each: devices, then the address), 43 seconds at most in all, inside
+  the run's lease (240 seconds).
+- Code: `worker/addons.ts`, `worker/steps.ts`, `worker/api.ts` (the state's addonTrouble, `addonsAt`, hub deletion), `worker/backup.ts` (PLACES), `src/data.ts` (HUB_KINDS, hubKindOf, AddonTrouble, addonTroubleSaid, addonToldSaid), `src/settings.tsx` (SourcesEditor), `src/pages.tsx` (NeedsLook, Background), `migrations/0113_addon_checks.sql`, `migrations/0125_addon_checks_good.sql`, `tests/api.test.mjs`, `tests/entry.ts`
 - Home: [features.md](features.md), Custom sources by manifest URL; [running-your-hub.md](../running-your-hub.md), Playback and debrid; [PRIVACY.md](../../PRIVACY.md), Stream source checks.
 
 ### D-AD-3 A member's page never carries a stream source's link

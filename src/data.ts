@@ -1918,7 +1918,7 @@ export interface HubNeed {key: string; text: string; to: string}
    (`answer`: no answer, an error status, or an answer that isn't JSON) or answering with no streams for a film its last good answer had
    streams for (`streams`), since the first of them (unix seconds), with the source's own words for it when it gave any (`reason`, trimmed
    and cut short, links taken out). The manager's alone: on the source's row under Sources (its own line, no name) and under Status, Needs
-   a look (with its name), and told once each time (addonToldSaid). Said in plain words that blame nobody: the words after "It says" are
+   a look (with its name), and told once each time (addonToldSaid); it stands until two good checks in a row (owner, 29 Dec). Said in plain words that blame nobody: the words after "It says" are
    the source's, quoted. `when`: since when, as the page says a time (the device's own clock). */
 export interface AddonTrouble {id: string; name: string; what: 'answer' | 'streams'; since: number; reason?: string}
 export const addonTroubleSaid = (one: Pick<AddonTrouble, 'what' | 'reason'>, when: string) => `${one.what === 'answer' ? 'Not answering' : 'Not finding streams'} since ${when}${one.reason ? `. It says: “${one.reason}”` : ''}`;

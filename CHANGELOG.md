@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-29
 
+- **More time for stream sources, and trouble that ends when it’s over.** The hub now gives each stream source you added by link 15
+  seconds to find streams, as your apps do, so a slow source that is working counts as working. And a source in trouble stays
+  under **Needs a look** until it works two checks in a row: one that comes back for a moment and drops again keeps its line and its
+  time, and doesn’t send you another notification. learned:D-AD-2.
 - **Which apps follow your Audio and Subtitles.** Under **Hub → Playback**, a new card, **Audio and subtitles in each app**, says
   for each app whether it played the audio and subtitle the hub picked: “Played the audio the hub picked in 14 of 16 plays, and the
   subtitle in 9 of 16.” It also says when the track changed partway through a play, when an app doesn’t say what it plays, and

@@ -45,8 +45,9 @@ A source with plays nothing else had is worth keeping. One that is never played,
 slower, and you can switch it off. Only you see the counts.
 
 The hub checks each source you added by link every 15 minutes. One that stops answering, or stops finding streams it found before,
-says so on its card, such as “Not finding streams since 2:10 AM”, and on **Needs a look**, and you get one notification. Once it
-works again, the line goes by itself.
+says so on its card, such as “Not finding streams since 2:10 AM”, and on **Needs a look**, and you get one notification. A source
+gets 15 seconds to find streams, as your apps give it. Once it works two checks in a row, the line goes by itself, so a source that
+comes back for a moment and drops again doesn’t send you a new notification.
 
 ## Playback for everyone
 
