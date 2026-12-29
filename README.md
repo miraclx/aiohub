@@ -8,9 +8,9 @@
 </p>
 <p align="center">
   <a href="https://aiohub.pages.dev/preview/">Try the preview</a> ·
-  <a href="docs/setup.md">Run your own</a> ·
-  <a href="docs/README.md">Docs</a> ·
-  <a href="PRIVACY.md">Privacy</a> ·
+  <a href="https://aiohub.pages.dev/docs/setup/">Run your own</a> ·
+  <a href="https://aiohub.pages.dev/docs/">Docs</a> ·
+  <a href="https://aiohub.pages.dev/privacy/">Privacy</a> ·
   <a href="https://github.com/miraclx/aiohub/releases">What’s new</a>
 </p>
 
@@ -40,7 +40,7 @@
   understands “like Arrival”.
 - **A folder for every streaming service and genre,** ready-made rows, and any Trakt, MDBList or Letterboxd list, added by its link.
 
-[How daily rows are picked](docs/your-home.md#daily-rows-and-why-each-is-there)
+[How daily rows are picked](https://aiohub.pages.dev/docs/your-home/#daily-rows-and-why-each-is-there)
 
 ## Plays right, first time
 
@@ -51,7 +51,7 @@
 - **Your place follows the last screen you used.** Stop on the TV and carry on in bed: the paused TV can’t pull your place
   back.
 
-[Press play](docs/playing.md)
+[Press play](https://aiohub.pages.dev/docs/playing/)
 
 ## Never down
 
@@ -71,7 +71,7 @@
   <img src="docs/images/failover.png" alt="Home server after the hub switched servers: the backup in use since 8:48 PM, and history brought over for 4 people">
 </picture>
 
-[Servers and the backup](docs/keep-it-running.md#servers-and-the-backup) · [How Home is made](docs/dev/how-home-is-made.md)
+[Servers and the backup](https://aiohub.pages.dev/docs/keep-it-running/#servers-and-the-backup) · [How Home is made](docs/dev/how-home-is-made.md)
 
 ## Each person gets their own
 
@@ -82,7 +82,7 @@
 - **A TV signs in with a code** that you approve from your phone. Nobody types a password with a remote.
 - **Watch together.** Ask someone, they tap Join, and whatever one of you plays counts for everyone in the session.
 
-[Your first day](docs/first-day.md) · [A screen you share](docs/shared-screen.md) · [Watch together](docs/watching-together.md) · [Your apps](docs/apps.md)
+[Your first day](https://aiohub.pages.dev/docs/first-day/) · [A screen you share](https://aiohub.pages.dev/docs/shared-screen/) · [Watch together](https://aiohub.pages.dev/docs/watching-together/) · [Your apps](https://aiohub.pages.dev/docs/apps/)
 
 <br clear="right">
 
@@ -94,31 +94,31 @@
 - **A debrid account for any group or person.** Nobody else sees the keys.
 - **Told when it matters,** on the site and on your phone.
 
-[Your people](docs/people.md) · [Shape Home](docs/shape-home.md) · [Limits](docs/limits.md) · [Keep it running](docs/keep-it-running.md)
+[Your people](https://aiohub.pages.dev/docs/people/) · [Shape Home](https://aiohub.pages.dev/docs/shape-home/) · [Limits](https://aiohub.pages.dev/docs/limits/) · [Keep it running](https://aiohub.pages.dev/docs/keep-it-running/)
 
 ## Made for one home first
 
 I built AIOHub for my own: the way we search, watch together and keep track of what we’ve seen. Every feature here is one I wanted
 and use every day, and it’s made with care. If it suits your home too, wonderful.
 
-[Why I built this](docs/why.md)
+[Why I built this](https://aiohub.pages.dev/docs/why/)
 
 ## Free, one click
 
 It runs comfortably on Cloudflare’s free plan, and one click sets it up.
 
-[What AIOHub is](docs/what-it-is.md) · [Everything it does](docs/features.md) · [All the docs](docs/README.md)
+[What AIOHub is](https://aiohub.pages.dev/docs/what-it-is/) · [Everything it does](https://aiohub.pages.dev/docs/features/) · [All the docs](https://aiohub.pages.dev/docs/)
 
 ## Start in three steps
 
-1. **[Deploy](docs/setup.md#deploy)** your site with one button, or three commands.
-2. **[Create your hub](docs/setup.md#create-your-hub)** in six short steps, from choosing a password and adding your debrid and
+1. **[Deploy](https://aiohub.pages.dev/docs/setup/#deploy)** your site with one button, or three commands.
+2. **[Create your hub](https://aiohub.pages.dev/docs/setup/#create-your-hub)** in six short steps, from choosing a password and adding your debrid and
    TMDB keys to adding the first person.
-3. **[Send invite links](docs/setup.md#invite-your-first-person).** Each person chooses their own password and signs in their apps.
+3. **[Send invite links](https://aiohub.pages.dev/docs/setup/#invite-your-first-person).** Each person chooses their own password and signs in their apps.
 
 ## What you need
 
-- A Cloudflare account. A household runs comfortably on its Free plan; [What it costs](docs/setup.md#what-it-costs) has a real
+- A Cloudflare account. A household runs comfortably on its Free plan; [What it costs](https://aiohub.pages.dev/docs/setup/#what-it-costs) has a real
   hub’s numbers.
 - A key for a debrid service: TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
 - A free [TMDB](https://www.themoviedb.org/settings/api) key. A free [MDBList](https://mdblist.com/preferences/) key is optional,
@@ -142,7 +142,7 @@ npx wrangler login
 node setup.mjs
 ```
 
-[Run your own](docs/setup.md) walks through both, then creating your hub, inviting people, updating and what it costs.
+[Run your own](https://aiohub.pages.dev/docs/setup/) walks through both, then creating your hub, inviting people, updating and what it costs.
 
 ## Try the preview
 
@@ -156,7 +156,7 @@ posters. It runs in your browser and saves nothing.
 - **Not affiliated.** AIOHub is an independent project. It is not part of, or endorsed by, AIOStreams, AIOMetadata,
   Stremio, Jellyfin, Cloudflare, MDBList, any debrid service or any of the apps it works with. It uses Trakt but is not
   endorsed or certified by Trakt. This product uses the TMDB API but is not endorsed or certified by TMDB.
-- **Everything else** worth knowing before you start is in [Good to know](docs/good-to-know.md).
+- **Everything else** worth knowing before you start is in [Good to know](https://aiohub.pages.dev/docs/good-to-know/).
 
 ## Thanks
 
