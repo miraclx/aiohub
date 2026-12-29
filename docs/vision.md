@@ -20,18 +20,21 @@ The detail, step by step: [The source graph, What there is today](dev/graph.md#w
 
 ## What we hold to
 
-1. **Instant.** Home is there when the app opens. Nobody waits for a refresh, because it happens behind the scenes.
-2. **Nothing has only one way to exist.** Anything worth showing has a saved copy, and a second way to make it where there is one.
+1. **One person, anywhere.** Each person has one of everything: their Home, their rows, their posters, what they’ve watched, their
+   settings. They take it into any app, on any device, beside anyone, and they’re the same person on every screen. The hub keeps
+   them whole above every server, so changing a server never changes anyone.
+2. **Instant.** Home is there when the app opens. Nobody waits for a refresh, because it happens behind the scenes.
+3. **Nothing has only one way to exist.** Anything worth showing has a saved copy, and a second way to make it where there is one.
    Servers can be changed. People and whole hubs can move.
-3. **No useless calls.** Something is read once, when it changed, for everything that needs it. What nothing uses isn’t made.
-4. **Remarkable recommendations.** Personal, timely, and able to say why they are there. Never a particular title written in by hand.
-5. **One meaning per word.** “Watched”, “new” and “popular” mean the same thing on every row and every page, whatever is behind them.
-6. **No corners.** A new source, service, server or kind of row goes in beside what is there, without changing it.
-7. **Each person’s is theirs.** What someone watches never reaches the others in their hub unless they choose to share it, by
+4. **No useless calls.** Something is read once, when it changed, for everything that needs it. What nothing uses isn’t made.
+5. **Remarkable recommendations.** Personal, timely, and able to say why they are there. Never a particular title written in by hand.
+6. **One meaning per word.** “Watched”, “new” and “popular” mean the same thing on every row and every page, whatever is behind them.
+7. **No corners.** A new source, service, server or kind of row goes in beside what is there, without changing it.
+8. **Each person’s is theirs.** What someone watches never reaches the others in their hub unless they choose to share it, by
    watching together or by publishing a list. Their sign-ins reach nobody: their manager learns only on how many devices their
    notifications are on.
-8. **Say what is happening.** Work in the background says how far it is (“4 of 11 Homes”), how old a thing is, and what stood in.
-9. **Simple to look at.** All of the above is inside. On the outside there are rows, people and a few plain choices.
+9. **Say what is happening.** Work in the background says how far it is (“4 of 11 Homes”), how old a thing is, and what stood in.
+10. **Simple to look at.** All of the above is inside. On the outside there are rows, people and a few plain choices.
 
 ## How it works inside
 
