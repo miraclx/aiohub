@@ -6,7 +6,8 @@ import {skip, skippedOf} from './drift';
 import type {OwnNeed} from '../src/data';
 import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, heardNow, movedOn, hubNear, hubNearSaid, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, loginOf, traktRows} from '../src/data';
-import {FINISHED_AT, NEAR_END, sentKindOf, yearShown} from '../src/data';
+import {FINISHED_AT, NEAR_END, listLink, sentKindOf, yearShown} from '../src/data';
+import {boxdPage} from './linkrows';
 import {addonTroubleOf, addonTroubleQuery} from './addons';
 import {sourcesFound} from './found';
 import {PICK_ORDER, START, changesFrom, groupHome, groupsInOrder, hubHome, ownOn, peopleInOrder, personBase, settingsOf, sharesFor, wholeAsPlaces, withKids} from '../src/data';
@@ -105,6 +106,10 @@ function cleanRows(value: unknown, kept?: Row[] | null): Row[] | null {
     // A For you place is named by what is picked for it each day, never by a name saved with it.
     const row: Row = {id, title: isPlace(id) ? PLACE_SHOWN.title : text(item.title, 160, 'Row title'), kind: isPlace(id) ? PLACE_SHOWN.kind : text(item.kind, 80, 'Row'), source: isPlace(id) ? PLACE_SHOWN.source : text(item.source, 400, 'Row'), origin: oneOf(item.origin, ['hub', 'group', 'own'] as const, 'Row'), on: flag(item.on)};
     if (item.core === true) row.core = true;
+    // A row added by a list's link keeps that list's page (data.ts, listLink): as sent, or as kept where a save does not carry it (a page
+    // opened before the link was kept: worker/linkrows.ts).
+    const link = listLink(id, item.link) ?? (item.link === undefined ? kept?.find(row => row.id === id)?.link : undefined);
+    if (link) row.link = link;
     // Shown shuffled on this Home: any row (learned:D-RW-2; native.ts, mixedBy).
     if (item.shuffle === true) row.shuffle = true;
     if (item.covers !== undefined) row.covers = fits(item.covers, id, 'covers') ? item.covers.map(cover => ({title: text(cover?.title, 120, 'Folder name'), image: text(cover.image, 400, 'Folder'), ...(cover.hidden === true ? {hidden: true} : {})})) : bad(400, 'Folders are not valid');
@@ -2286,7 +2291,8 @@ async function catalogKey(env: Env, who: Who, name: string, body: Body) {
 }
 /* A list someone pastes the link of, checked with the service it is on, so it can be a Home row. MDBList with the hub's MDBList key
    (or the person's own); Trakt with the site's Trakt app (public lists only); Letterboxd through the hub's AIOMetadata server, which
-   is what fills it later; TMDB with the hub's TMDB key. Each answer is a row id homeOf (native.ts) knows how to build. */
+   is what fills it later; TMDB with the hub's TMDB key. Each answer is a row id homeOf (native.ts) knows how to build, and the list's
+   own page (`link`, as listLink in data.ts takes it), kept with the row so its sheet can open and copy it (learned:D-RW-5). */
 const PASTE = 'Paste the link of a public list on Trakt, Letterboxd, MDBList or TMDB.';
 const kindOf = (type: string) => type === 'movie' ? 'Movies' : type === 'series' ? 'Series' : 'Movies & shows';
 async function findList(env: Env, who: Who, body: Body) {
@@ -2299,7 +2305,7 @@ async function findList(env: Env, who: Who, body: Body) {
     if (got.status >= 500 || !got.status) bad(502, 'MDBList isn’t answering just now. Try again in a moment.');
     if (!list || !Number.isInteger(list.id)) bad(404, 'MDBList has no public list at that link.');
     const type = list!.mediatype === 'movie' ? 'movie' : list!.mediatype === 'show' ? 'series' : 'all';
-    return {id: `mdblist.${list!.id}.${type}`, title: String(list!.name ?? 'A list').slice(0, 80), kind: kindOf(type), source: 'MDBList'};
+    return {id: `mdblist.${list!.id}.${type}`, title: String(list!.name ?? 'A list').slice(0, 80), kind: kindOf(type), source: 'MDBList', link: `https://mdblist.com/lists/${mdb[1]}/${mdb[2]}`};
   }
   const trakt = /trakt\.tv\/users\/([\w.-]+)\/lists\/([\w.-]+)/.exec(link) ?? /trakt\.tv\/lists\/(\d+)/.exec(link);
   if (trakt) {
@@ -2310,18 +2316,20 @@ async function findList(env: Env, who: Who, body: Body) {
     if (got.status === 429 || got.status === 420 || got.status >= 500 || !got.status) bad(502, 'Trakt isn’t answering just now. Try again in a few minutes.');
     if (got.status === 401 || got.status === 403 || (list && list.privacy && list.privacy !== 'public')) bad(400, 'That Trakt list isn’t public. Its owner can add it from their own lists, once their Trakt is connected here.');
     if (!list || !Number.isInteger(list.ids?.trakt)) bad(404, 'Trakt has no list at that link.');
-    return {id: `trakt.list.${list!.ids!.trakt}`, title: String(list!.name ?? 'A list').slice(0, 80), kind: 'Movies & shows', source: 'Trakt'};
+    return {id: `trakt.list.${list!.ids!.trakt}`, title: String(list!.name ?? 'A list').slice(0, 80), kind: 'Movies & shows', source: 'Trakt', link: `https://trakt.tv/${trakt[2] ? `users/${trakt[1]}/lists/${trakt[2]}` : `lists/${trakt[1]}`}`};
   }
-  if (/letterboxd\.com\/[\w.-]+\/list\/[\w.-]+/.test(link)) {
+  // A Letterboxd short link (boxd.it, what Letterboxd's own Share gives, and what a row's sheet may show: linkrows.ts) is the list's page.
+  const short = /^(https?:\/\/)?boxd\.it\/([\w-]{1,60})\/?$/.exec(link), boxd = short ? await boxdPage(env, short[2]) ?? bad(404, 'Letterboxd has no public list at that link.') : link;
+  if (/letterboxd\.com\/[\w.-]+\/list\/[\w.-]+/.test(boxd)) {
     if (!site.AIOM_ORIGIN) bad(400, 'Letterboxd lists can’t be added on this site.');
-    const url = `https://${/letterboxd\.com\/[\w.-]+\/list\/[\w.-]+/.exec(link)![0]}/`, post = {method: 'POST', headers: {'content-type': 'application/json'}};
+    const url = `https://${/letterboxd\.com\/[\w.-]+\/list\/[\w.-]+/.exec(boxd)![0]}/`, post = {method: 'POST', headers: {'content-type': 'application/json'}};
     const found = await ask(`${site.AIOM_ORIGIN}/api/letterboxd/extract-identifier`, {...post, body: JSON.stringify({url})}), identifier = String((found.body as {identifier?: string} | null)?.identifier ?? '');
     if (found.status === 404 || (found.status === 400)) bad(404, 'Letterboxd has no public list at that link.');
     if (!/^[\w-]{1,60}$/.test(identifier)) bad(502, 'Letterboxd isn’t answering just now. Try again in a moment.');
     const list = await ask(`${site.AIOM_ORIGIN}/api/letterboxd/list`, {...post, body: JSON.stringify({identifier, isWatchlist: false})}), data = (list.body as {data?: {title?: string; items?: unknown[]}} | null)?.data;
     if (!data) bad(502, 'Letterboxd isn’t answering just now. Try again in a moment.');
     if (!data!.items?.length) bad(400, 'That Letterboxd list is empty.');
-    return {id: `letterboxd.${identifier}`, title: String(data!.title ?? 'A list').slice(0, 80), kind: 'Movies', source: 'Letterboxd'};
+    return {id: `letterboxd.${identifier}`, title: String(data!.title ?? 'A list').slice(0, 80), kind: 'Movies', source: 'Letterboxd', link: url};
   }
   const tmdb = /themoviedb\.org\/list\/(\d{1,12})/.exec(link);
   if (tmdb) {
@@ -2330,9 +2338,9 @@ async function findList(env: Env, who: Who, body: Body) {
     if (got.status >= 500 || !got.status) bad(502, 'TMDB isn’t answering just now. Try again in a moment.');
     if (!list) bad(404, 'TMDB has no public list at that link.');
     if (!list!.item_count) bad(400, 'That TMDB list is empty.');
-    return {id: `tmdb.list.${tmdb[1]}`, title: String(list!.name ?? 'A list').slice(0, 80), kind: 'Movies & shows', source: 'TMDB'};
+    return {id: `tmdb.list.${tmdb[1]}`, title: String(list!.name ?? 'A list').slice(0, 80), kind: 'Movies & shows', source: 'TMDB', link: `https://www.themoviedb.org/list/${tmdb[1]}`};
   }
-  if (/trakt\.tv|letterboxd\.com|themoviedb\.org|mdblist\.com/.test(link)) bad(400, `That’s not a list link. ${PASTE}`);
+  if (/trakt\.tv|letterboxd\.com|boxd\.it|themoviedb\.org|mdblist\.com/.test(link)) bad(400, `That’s not a list link. ${PASTE}`);
   return bad(400, PASTE);
 }
 /* Which AIOStreams and AIOMetadata servers the hub uses. Each address is asked what it is before it is kept, and the sources the

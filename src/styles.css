@@ -616,7 +616,7 @@ button.from.own:hover { text-decoration: underline; }
 .share-text { min-width: 0; display: grid; gap: 10px; font-size: 14px; }
 .share-text p { color: var(--muted); }
 .share-text code { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.share-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.share-actions, .link-actions { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .codes { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .codes code { display: block; background: var(--surface); border-radius: 10px; padding: 10px; font-size: 13px; text-align: center; overflow-wrap: anywhere; }
 .todo a { display: flex; gap: 14px; align-items: center; background: var(--surface); border-radius: var(--radius); padding: 16px; }

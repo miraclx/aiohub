@@ -766,7 +766,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   {const was = listed.collections[0].folders.find(item => item.title === service.covers[3].title).sources[0].catalogId, sent = hubHome().config; assert.ok(listed.catalogs.some(item => item.id === was)); assert.ok(!sent.catalogs.some(item => item.id === was), 'its list is not sent');}
   // A pasted MDBList link is looked up with the hub's key and becomes a plain row of its own.
   assert.equal((await owner('POST', '/api/lists', {link: 'https://example.com/nothing'})).status, 400); assert.equal((await owner('POST', '/api/lists', {link: 'https://mdblist.com/lists/someone/not-there'})).status, 404);
-  const pick = (await owner('POST', '/api/lists', {link: 'https://mdblist.com/lists/someone/heist-nights'})).body; assert.deepEqual(pick, {id: 'mdblist.4242.movie', title: 'Heist Nights', kind: 'Movies', source: 'MDBList'});
+  const pick = (await owner('POST', '/api/lists', {link: 'https://mdblist.com/lists/someone/heist-nights'})).body; assert.deepEqual(pick, {id: 'mdblist.4242.movie', title: 'Heist Nights', kind: 'Movies', source: 'MDBList', link: 'https://mdblist.com/lists/someone/heist-nights'});
   const listing = (await owner('GET', '/api/state')).body.hub;
   assert.equal((await owner('PUT', '/api/hub', {...listing, rows: [{...pick, origin: 'hub', on: true}, ...listing.rows]})).status, 200); assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
   assert.deepEqual(hubHome().config.catalogs[0], {id: 'mdblist.4242', type: 'movie', name: 'Heist Nights', source: 'mdblist', sort: 'default', enabled: true, showInHome: true});
@@ -5579,20 +5579,23 @@ test('a history copy stopped for a day, or not yet back in their apps, is no Nee
   // Under a day of failing it is not said at all; nor anything of someone who left.
   assert.deepEqual(backgroundNotes([{...ada, level: {failing: t - 3600, why: 'x'}, historyOwed: undefined}], now), []); assert.deepEqual(backgroundNotes([{...ada, left: t}], now), []);
 });
-test('countries and languages are a general chooser: every ISO country and language generates TMDB rows, curated lists sit on top by country, legacy Nigeria ids resolve, and no existing row changes', {skip: !process.features.typescript}, async () => {
+test('countries and languages are a general chooser: every ISO country and language generates the same two TMDB rows, no country has lists of its own, legacy Nigeria ids resolve, and no existing row changes', {skip: !process.features.typescript}, async () => {
   const {registerHooks} = await import('node:module');
   const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
   const {COUNTRIES, SPOKEN_LANGUAGES, regionSuggestions, suggestionOf} = await import('../src/data.ts'); hooks.deregister();
   assert.ok(COUNTRIES.length > 190 && SPOKEN_LANGUAGES.length > 150); assert.ok(COUNTRIES.some(item => item.code === 'NG' && item.name === 'Nigeria')); assert.ok(SPOKEN_LANGUAGES.some(item => item.code === 'ja' && item.name === 'Japanese'));
   assert.deepEqual(['ve', 'vo', 'ug'].map(code => SPOKEN_LANGUAGES.find(item => item.code === code)?.name), ['Venda', 'Volapük', 'Uyghur']); assert.ok(SPOKEN_LANGUAGES.every(item => item.name && item.name.toLowerCase() !== item.code.toLowerCase()));
   assert.deepEqual(regionSuggestions('', true, 'all'), []);
-  assert.deepEqual(regionSuggestions('Nigeria', true, 'all').map(item => item.title), ['Movies from Nigeria', 'Shows from Nigeria', 'Nollywood & African Movies', 'Nollywood & African Series', 'Best Nigerian Films', 'New Nigerian Cinema']);
-  // Without a key, MDBList-only rows wait; the generated and Letterboxd rows remain.
-  assert.deepEqual(regionSuggestions('Nigeria', false, 'all').map(item => item.title), ['Movies from Nigeria', 'Shows from Nigeria', 'Best Nigerian Films', 'New Nigerian Cinema']);
+  // The same two rows for Nigeria as for any country (owner, 30 Dec: learned:D-RW-5), with an MDBList key or without, searched or picked.
+  for (const lists of [true, false]) assert.deepEqual(regionSuggestions('Nigeria', lists, 'all').map(item => item.title), ['Movies from Nigeria', 'Shows from Nigeria']);
+  assert.deepEqual(regionSuggestions('', true, 'all', 'country:NG').map(item => item.id), ['country.ng.movies', 'country.ng.shows']);
+  assert.deepEqual(regionSuggestions('', true, 'all', 'country:gh').map(item => item.title), ['Movies from Ghana', 'Shows from Ghana']);
   const japan = regionSuggestions('Japan', true, 'all').map(item => item.title);
   assert.deepEqual(japan, ['Movies from Japan', 'Shows from Japan', 'Movies in Japanese', 'Shows in Japanese']);
   assert.deepEqual(regionSuggestions('Japanese', true, 'all').map(item => item.title), ['Movies in Japanese', 'Shows in Japanese']);
-  assert.deepEqual(regionSuggestions('nollywood', true, 'all').map(item => item.title), ['Nollywood & African Movies', 'Nollywood & African Series']);
+  assert.deepEqual(regionSuggestions('nollywood', true, 'all'), []);
+  // The four lists that were Nigeria's own are no ready-made rows: on a Home they are rows added by link, filled as any (native.ts, plainOf).
+  for (const id of ['mdblist.167871.movie', 'mdblist.167872.series', 'letterboxd.e2xhU', 'letterboxd.T1ZRS']) assert.equal(suggestionOf(id), undefined, id);
   const movie = suggestionOf('country.ng.movies'), shows = suggestionOf('sg.nigeria-shows'), french = suggestionOf('language.fr.shows');
   assert.equal(movie?.title, 'Movies from Nigeria'); assert.deepEqual(movie?.parts[0].part.params.with_origin_country, 'NG');
   assert.equal(shows?.title, 'Shows from Nigeria'); assert.equal(shows?.parts[0].part.type, 'series'); // old id aliases the generated row
@@ -6033,7 +6036,7 @@ test('the background work runs every five minutes, or every minute with RUN_EVER
       const {env, run} = await memoryDb(), said = [], db = {...env, DB: watched(env.DB, said)};
       for (let minute = 0; minute < 60; minute += cron === '* * * * *' ? 1 : 5) await go(db, hour + minute * 60_000, cron, setting);
       const runs = run("SELECT count FROM runs WHERE job = 'cron'", []).results[0]?.count ?? 0, times = start => said.filter(sql => sql.startsWith(start)).length;
-      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT job, at FROM runs WHERE job IN (?, ?, ?)').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
+      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT job, at FROM runs WHERE job IN (?, ?, ?, ?)').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
     };
     const hourly = {prune: 1, forget: 1, rateFirst: 2, levelOut: 3};
     assert.deepEqual(await anHour('* * * * *'), {runs: 12, ...hourly}, 'unset: every five minutes; the minutes between read one thing');

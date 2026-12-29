@@ -1575,7 +1575,7 @@ function PersonSections({page, person, tab, mine, base = `/person/${person.id}`}
   // hub reads their Trakt.
   const once = onceOn(hub.shared, person.id, rows, person.history && !person.history.again ? person.shelfTiles : [], person.seeNow?.list);
   return <>
-    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} mine={mine} person={person.id} level="own" rows={rows} canAdd={canAdd} canArrange={canArrange}
+    {tab === 'home' && <HomeEditor toast={page.toast} find={link => page.live.call('POST', '/api/lists', {link})} mine={mine} person={person.id} level="own" rows={rows} canAdd={canAdd} canArrange={canArrange}
       // Continue Watching, Next Up and Upcoming, as their own server has them, read when one is opened (learned:D-HM-4): each title's picture
       // as Activity draws it.
       appRows={() => page.live.call<AppRowsRead>('GET', `/api/firstrows?person=${encodeURIComponent(person.id)}`).then(read => {
@@ -1721,7 +1721,7 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
     <a className="back" href="#/">← People</a>
     <div className="page-head"><h1>{group.name}</h1><p className="muted">Everyone in this group starts here. {members.length} {members.length === 1 ? 'person' : 'people'}{custom ? `, ${custom} with their own changes` : ''}.</p></div>
     <Tabs base={`/group/${id}`} tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['activity', 'Activity'], ['settings', 'Settings']]}/>
-    {tab === 'home' && <HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(sharesOn(groupRows(hub, group), hub.shared)), props.resolved.values.limit === 'kids'))} shared={hub.shared} person={key} order={props.resolved.values.forYouOrder} tag={row => row.origin === 'group' ? 'This group' : undefined}
+    {tab === 'home' && <HomeEditor toast={page.toast} find={link => page.live.call('POST', '/api/lists', {link})} level="group" limit={props.resolved.values.limit} listsOk={!!hub.mdblist} keyHint={<>It goes under <a className="link" href="#/hub/home">Hub, Home</a>.</>} rows={withForYou(withKids(placed(sharesOn(groupRows(hub, group), hub.shared)), props.resolved.values.limit === 'kids'))} shared={hub.shared} person={key} order={props.resolved.values.forYouOrder} tag={row => row.origin === 'group' ? 'This group' : undefined}
       // The group's changes to the hub's Home (learned:D-HM-1).
       changes={groupChanges(hub, group)} base={hubHome(hub)} onChanges={(home, note, undo) => edit(target => {target.home = home;}, note, undo)} scope={props.scope} from={(row, part) => whence([['hub', hubChanges(hub)]], row, part)}
       onFollow={() => edit(target => {target.home = [];}, 'Back to the hub’s Home')} followLabel="Use the hub’s Home again" above="the hub’s Home"/>}
@@ -1757,7 +1757,7 @@ export function HubPage(page: PageProps & {tab: string}) {
     <Tabs base="/hub" tab={tab} tabs={[['home', 'Home'], ['playback', 'Playback'], ['sources', 'Sources'], ['status', 'Status'], ['general', 'General']]}/>
     {/* The two keys the rows are built from sit above them (Catalogs). What the MDBList one adds is said there, so nothing
         below repeats it. */}
-    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor find={link => page.live.call('POST', '/api/lists', {link})} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(sharesOn(hubHome(hub), hub.shared)))} shared={hub.shared} order={props.resolved.values.forYouOrder} tag={() => undefined}
+    {tab === 'home' && <><Catalogs hub={hub} live={page.live} toast={toast}/><HomeEditor toast={page.toast} find={link => page.live.call('POST', '/api/lists', {link})} level="hub" limit={hub.defaults.limit} listsOk={!!hub.mdblist} keyHint="It goes under Catalogs, above the rows." rows={withForYou(placed(sharesOn(hubHome(hub), hub.shared)))} shared={hub.shared} order={props.resolved.values.forYouOrder} tag={() => undefined}
       // The hub's changes to the starting Home (learned:D-HM-1).
       changes={hubChanges(hub)} base={START()} onChanges={(home, note, undo) => {update(next => {next.home = home;}); toast(note, false, undo);}} scope={props.scope} from={() => 'hub'}
       onFollow={() => {update(next => {next.home = [];}); toast('Back to the starting Home');}} followLabel="Back to the starting Home" followBody={BACK_TO_START}/><p className="muted small foot">{following} of {hub.groups.length} groups follow this Home.</p><ForYouEditor {...props} going={goingOf('').going} goingOff={goingOf('').off} places={withForYou(placed(hubHome(hub))).filter(row => row.on && isPlace(row.id)).map(row => row.id)}/><HomeHint playback="#/hub/playback"/></>}

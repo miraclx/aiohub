@@ -13,6 +13,7 @@ import {nightly} from '../worker/ahead';
 import type {Env} from '../worker/util';
 import {forgetTallies} from '../worker/requests';
 import {forgetTrackCounts, forgetTracks} from '../worker/forget';
+import {keepLinks} from '../worker/linkrows';
 import {forgetKept} from '../worker/kept';
 import {tally} from '../worker/source';
 import {flush as flushReads, log as readsLog, ran, tracked} from '../worker/reads';
@@ -123,7 +124,7 @@ export default {
     if (url.pathname === '/api/__test/step' && request.method === 'POST') {
       // (`failover`: at `time` (ms, now when not given), a full run's or, with full=0, one between the fifth minutes'.)
       const at = Number(url.searchParams.get('time')) || Date.now(), full = url.searchParams.get('full') !== '0';
-      const step = ({streams: ready, homes: homesReady, leaving, failover: (env: Env) => failover(env, at, runEvery(env), full), needs: (env: Env) => needsTold(env, at), addons: (env: Env) => addonChecks(env, at, runEvery(env)), nightly: (env: Env) => nightly(env, at), year: (env: Env) => yearStep(env, at), available: (env: Env) => available(env, at), 'year told': (env: Env) => yearTold(env, at), credits: (env: Env) => creditsStep(env, at), tracks: async (env: Env) => (await forgetTracks(env, Math.floor(at / 1000))) > 0, 'track counts': async (env: Env) => (await forgetTrackCounts(env, Math.floor(at / 1000))) > 0} as Record<string, (env: Env) => Promise<boolean>>)[url.searchParams.get('name') ?? ''];
+      const step = ({streams: ready, homes: homesReady, leaving, failover: (env: Env) => failover(env, at, runEvery(env), full), needs: (env: Env) => needsTold(env, at), addons: (env: Env) => addonChecks(env, at, runEvery(env)), nightly: (env: Env) => nightly(env, at), year: (env: Env) => yearStep(env, at), available: (env: Env) => available(env, at), 'year told': (env: Env) => yearTold(env, at), credits: (env: Env) => creditsStep(env, at), tracks: async (env: Env) => (await forgetTracks(env, Math.floor(at / 1000))) > 0, 'track counts': async (env: Env) => (await forgetTrackCounts(env, Math.floor(at / 1000))) > 0, 'link rows': (env: Env) => keepLinks(env, Math.floor(at / 1000))} as Record<string, (env: Env) => Promise<boolean>>)[url.searchParams.get('name') ?? ''];
       // (Counted as the cron's own run is, worker/index.ts: so its statements are in the reads and the plans too.)
       return step ? Response.json({worked: await step(tracked(named({...env, ...vars})))}) : new Response('Not found', {status: 404});
     }

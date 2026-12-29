@@ -1599,7 +1599,7 @@ assert.equal(await sheet.getByRole('heading', {name: 'With an account'}).count()
 await sheet.getByRole('heading', {name: 'Your lists'}).waitFor(); await sheet.getByText('Heist nights').waitFor(); await sheet.getByRole('button', {name: /^Heist nights\s*Your Trakt\s*12 titles$/}).waitFor();
 assert.equal(await sheet.getByText('Sunday westerns').count(), 0, 'past the first five'); // (the two rows of her lists, My lists and Lists I liked, lead them)
 await sheet.getByRole('button', {name: 'Show all 9'}).click(); await sheet.getByText('Sunday westerns').waitFor(); assert.equal(await sheet.getByRole('button', {name: /^Show all/}).count(), 0);
-// Without an MDBList key only the TMDB and Letterboxd picks are offered, and the rest are said to be waiting for one. Sections
+// Without an MDBList key only the TMDB picks are offered, and the rest are said to be waiting for one. Sections
 // with nothing in them are left out: the lists for children are all MDBList.
 assert.deepEqual(await sheet.locator('.pick-section h4, .pick-section summary').allTextContents(), ['Worlds and series', 'Countries and languages', 'Studios and channels']);
 assert.deepEqual(await sheet.locator('.pick-section').nth(0).locator('li strong').allTextContents(), ['Marvel Cinematic Universe', 'Wizarding World', 'Middle-earth', 'James Bond']);
@@ -1611,7 +1611,7 @@ await countrySheet.getByLabel('Search countries').fill('not-a-country');
 assert.equal(await countrySheet.getByText('No countries match “not-a-country”.').count(), 1);
 await countrySheet.getByLabel('Search countries').fill('Nigeria');
 await countrySheet.getByRole('button', {name: /^Nigeria/}).click();
-assert.deepEqual(await countrySheet.locator('li strong').allTextContents(), ['Movies from Nigeria', 'Shows from Nigeria', 'Best Nigerian Films', 'New Nigerian Cinema']);
+assert.deepEqual(await countrySheet.locator('li strong').allTextContents(), ['Movies from Nigeria', 'Shows from Nigeria'], 'the same two rows as any country');
 await countrySheet.getByRole('button', {name: 'Close'}).click();
 sheet = guest.getByRole('dialog', {name: 'Add a row'}); await sheet.waitFor();
 await sheet.getByRole('button', {name: /^Language/}).click();
@@ -4483,10 +4483,19 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   // A list the apps read straight from MDBList: AIOMetadata shuffles it, a page each time it is asked for, and the line says so (data.ts, shuffleSaid).
   await sample.locator('.rows .row', {has: sample.locator('h3', {hasText: /^Cosy mysteries$/})}).getByRole('button', {name: /^Edit/}).click();
   const cosy = sample.getByRole('dialog', {name: 'Cosy mysteries'}); await cosy.locator('.show-row', {has: sample.getByRole('switch', {name: 'Shuffle Cosy mysteries'})}).getByText('A new order each time it opens.', {exact: true}).waitFor();
-  assert.equal(await cosy.locator('.order-fixed').count(), 0); assert.equal(await sample.getByRole('radiogroup', {name: /^Order of /}).count(), 0); await sample.keyboard.press('Escape');
+  assert.equal(await cosy.locator('.order-fixed').count(), 0); assert.equal(await sample.getByRole('radiogroup', {name: /^Order of /}).count(), 0);
+  // A row added by its link shows the link (learned:D-RW-5): Open goes to the list's page, Copy link puts it on the clipboard.
+  const cosyLink = 'https://mdblist.com/lists/someone/cosy-mysteries';
+  assert.equal(await cosy.getByRole('link', {name: 'Open Cosy mysteries on MDBList'}).getAttribute('href'), cosyLink); assert.equal(await cosy.getByRole('link', {name: 'Open Cosy mysteries on MDBList'}).getAttribute('target'), '_blank');
+  await copiedOn(sample); await cosy.getByRole('button', {name: 'Copy link'}).click(); await said('Link copied'); assert.deepEqual(await copied(sample), [cosyLink]);
+  await shot(sample, 'link-row-sheet'); await sample.keyboard.press('Escape');
   await sample.locator('.rows .row[data-place]', {hasText: / · (picks again|kept)/}).first().getByRole('button', {name: /^Edit /}).click(); await sample.getByRole('button', {name: /^Keep “/}).click(); await said('Kept. It stays until you let it change.');
   await sample.waitForTimeout(700); await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
-  await at('/person/priya'); await sample.locator('.rows .row h3', {hasText: 'Cosy mysteries'}).waitFor(); await at('/person/priya/accounts'); await sample.locator('.who', {hasText: 'priya_lists'}).waitFor();
+  await at('/person/priya'); await sample.locator('.rows .row h3', {hasText: 'Cosy mysteries'}).waitFor();
+  // Whoever sees the row sees its link: the manager, on her Home.
+  await sample.locator('.rows .row', {has: sample.locator('h3', {hasText: /^Cosy mysteries$/})}).locator('.row-open').click();
+  assert.equal(await sample.getByRole('dialog', {name: 'Cosy mysteries'}).getByRole('link', {name: 'Open Cosy mysteries on MDBList'}).getAttribute('href'), cosyLink); await sample.keyboard.press('Escape');
+  await at('/person/priya/accounts'); await sample.locator('.who', {hasText: 'priya_lists'}).waitFor();
   // Deleting the hub leaves a new one to make: first-time setup, step by step, on the same pages a new manager gets.
   await at('/account'); await sample.getByRole('button', {name: 'Delete', exact: true}).click(); await sample.getByRole('dialog').getByLabel('Password').fill('anything'); await sample.getByRole('button', {name: 'Delete everything'}).click(); await sample.getByRole('heading', {name: 'Sign in'}).waitFor();
   await sample.getByRole('link', {name: 'Create a hub'}).click(); await sample.getByRole('heading', {name: 'Create your hub'}).waitFor(); assert.equal(await sample.getByLabel('Setup code').count(), 0); await sample.getByLabel('Password').fill('long enough'); await sample.getByRole('button', {name: 'Continue'}).click();

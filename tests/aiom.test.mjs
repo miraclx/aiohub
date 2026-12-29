@@ -554,6 +554,9 @@ const standIn = async (request, answer) => {
       ...(chart[1] === 'united-kingdom' ? [of('netflix.kids-movies', 'Netflix', 7650, 'movie'), of('amazon-prime.overall', 'Amazon Prime', 7660, 'movie')] : [])]});
   }
   if (request.url.startsWith('/tmdb')) return send(request.url.includes('api_key=good-tmdb-key') ? 200 : 401, {});
+  // Letterboxd's short links (boxd.it): a list's leads to its page; one Letterboxd doesn't know, to its front page.
+  const short = /^\/boxd\/([\w-]+)$/.exec(request.url);
+  if (short) {answer.writeHead(302, {location: ({aBc12: 'https://letterboxd.com/someone/list/noir/', e2xhU: 'https://letterboxd.com/hennersucks/list/best-nigerian-films/'})[short[1]] ?? 'https://letterboxd.com/'}); return answer.end();}
   // AIOMetadata's own Letterboxd lookup: the list's Letterboxd identifier, then the list through StremThru.
   if (request.url === '/api/letterboxd/extract-identifier') return /letterboxd\.com\/someone\/list\/noir\/$/.test(body.url) ? send(200, {identifier: 'aBc12', isWatchlist: false}) : send(404, {error: 'not found'});
   if (request.url === '/api/letterboxd/list') return body.identifier === 'aBc12' ? send(200, {data: {title: 'Noir essentials', items: [{id: 1}, {id: 2}]}}) : send(404, {});
@@ -575,6 +578,9 @@ const standIn = async (request, answer) => {
     return best[1] === '4242' ? send(200, [{id: 680, rank: 1, title: 'Pulp Fiction', mediatype: 'movie', ids: {tmdb: 680}}]) : best[1] === '6161' ? send(200, {movies: [], shows: [{id: 1396, rank: 1, title: 'Breaking Bad', mediatype: 'show'}]}) : send(404, {});
   }
   if (request.url.startsWith('/mdblist/lists/someone/a-list?')) return send(200, [{id: 5151, name: 'A list', mediatype: 'show'}]);
+  // A list by its id, its user and name, as the hub asks to find its page (worker/linkrows.ts); `lists.byIdDown`: those MDBList is at fault for.
+  const byId = /^\/mdblist\/lists\/(\d+)\?/.exec(request.url);
+  if (byId) return lists.byIdDown?.includes(Number(byId[1])) ? send(503, {}) : ({167871: 'nollywood-african-movies', 167872: 'nollywood-african-series'})[byId[1]] ? send(200, [{id: Number(byId[1]), name: 'A list', slug: ({167871: 'nollywood-african-movies', 167872: 'nollywood-african-series'})[byId[1]], user_name: 'someone'}]) : send(404, {});
   if (request.url.startsWith('/mdblist/sync/history/movie/tmdb/603')) return send(200, {plays: fake.watched.some(body => body.movies?.length) ? [{season_num: null}] : []});
   if (request.url.startsWith('/mdblist/sync/history/show/tmdb/1399')) return send(200, {plays: [{season_num: 1, episode_num: 1}]});
   if (request.url.startsWith('/mdblist/sync/playback')) return send(200, lists.playback ?? []);
@@ -3422,7 +3428,7 @@ test('suggested rows reach the player apps: TMDB ones with the TMDB key alone, M
   const before = (await owner('GET', '/api/state')).body.hub.rows, add = (id, title, kind = 'Collection') => ({id, title, kind, source: 'TMDB', origin: 'hub', on: true});
   // Bond (one TMDB collection), Wizarding World (two, as tabs), Marvel (a TMDB search and an MDBList list), Star Wars (MDBList only),
   // and a single MDBList list. The hub has no MDBList key; Ada has her own, Ben has none.
-  await hubRows([add('sg.bond', 'James Bond', 'Movies, in order'), add('sg.wizarding-world', 'Wizarding World'), add('sg.mcu', 'Marvel Cinematic Universe'), add('sg.star-wars', 'Star Wars'), add('mdblist.33459.movie', 'Best Picture Winners', 'Movies'), add('letterboxd.e2xhU', 'Best Nigerian Films', 'Movies'), ...before]);
+  await hubRows([add('sg.bond', 'James Bond', 'Movies, in order'), add('sg.wizarding-world', 'Wizarding World'), add('sg.mcu', 'Marvel Cinematic Universe'), add('sg.star-wars', 'Star Wars'), add('mdblist.33459.movie', 'Best Picture Winners', 'Movies'), ...before]);
   const bond = catalogsOf('Ben').find(item => item.id === 'tmdb.collection.645');
   assert.deepEqual({...bond}, {id: 'tmdb.collection.645', type: 'movie', name: 'James Bond', source: 'tmdb', metadata: {listId: '645', sortDirection: 'asc', hideUnreleased: true}, enabled: true, showInHome: true});
   // The rows for children Ben gets under the Kids limit are left aside here (see the Kids test below).
@@ -3436,23 +3442,24 @@ test('suggested rows reach the player apps: TMDB ones with the TMDB key alone, M
   assert.deepEqual(catalogsOf('Ada').find(item => item.id === 'tmdb.discover.movie.mcu.aiohub').metadata.discover.params, {with_keywords: '180547', sort_by: 'primary_release_date.asc', 'with_runtime.gte': '60', 'primary_release_date.lte': '__tmdb_date__:today:to'});
   assert.equal(catalogsOf('Ben').some(item => item.id.startsWith('mdblist.')), false, 'nothing that needs MDBList without a key');
   assert.ok(catalogsOf('Ada').some(item => item.id === 'mdblist.33459' && item.showInHome));
-  // A ready-made Letterboxd list is an ordinary catalog, read through AIOMetadata's own Letterboxd lookup, with no MDBList key.
-  assert.deepEqual(catalogsOf('Ben').find(item => item.id === 'letterboxd.e2xhU'), {id: 'letterboxd.e2xhU', type: 'all', name: 'Best Nigerian Films', source: 'letterboxd', enableRatingPosters: true, metadata: {isWatchlist: false, identifier: 'e2xhU'}, enabled: true, showInHome: true});
   // Taken off Home again: gone from both setups, and nothing else of theirs changed.
   await hubRows(before);
-  for (const name of ['Ada', 'Ben']) {assert.deepEqual(tabs(name), {}); assert.equal(catalogsOf(name).some(item => item.id === 'letterboxd.e2xhU'), false); assert.deepEqual(catalogsOf(name).filter(item => /^tmdb\.(collection|discover)\.(?!\w+\.(trending|network|studio|popular|fy|anime|creatures|animated|zombies|service)[-.])|^mdblist\.(33459|32047|198749)$/.test(item.id)).map(item => item.id), []);}
+  for (const name of ['Ada', 'Ben']) {assert.deepEqual(tabs(name), {}); assert.deepEqual(catalogsOf(name).filter(item => /^tmdb\.(collection|discover)\.(?!\w+\.(trending|network|studio|popular|fy|anime|creatures|animated|zombies|service)[-.])|^mdblist\.(33459|32047|198749)$/.test(item.id)).map(item => item.id), []);}
 });
 test('a pasted link is checked where the list lives; one that can’t be used says why', async () => {
   const find = (who, link) => who('POST', '/api/lists', {link});
-  assert.deepEqual((await find(owner, 'https://trakt.tv/users/someone/lists/heist?sort=rank')).body, {id: 'trakt.list.9001', title: 'Heist classics', kind: 'Movies & shows', source: 'Trakt'});
+  assert.deepEqual((await find(owner, 'https://trakt.tv/users/someone/lists/heist?sort=rank')).body, {id: 'trakt.list.9001', title: 'Heist classics', kind: 'Movies & shows', source: 'Trakt', link: 'https://trakt.tv/users/someone/lists/heist'});
   assert.match((await find(owner, 'https://trakt.tv/users/someone/lists/secret')).body.message, /isn’t public/);
-  assert.deepEqual((await find(owner, 'https://www.themoviedb.org/list/8300-festival')).body, {id: 'tmdb.list.8300', title: 'Festival picks', kind: 'Movies & shows', source: 'TMDB'});
+  assert.deepEqual((await find(owner, 'https://www.themoviedb.org/list/8300-festival')).body, {id: 'tmdb.list.8300', title: 'Festival picks', kind: 'Movies & shows', source: 'TMDB', link: 'https://www.themoviedb.org/list/8300'});
   assert.match((await find(owner, 'themoviedb.org/list/8301')).body.message, /empty/);
-  assert.deepEqual((await find(owner, 'https://letterboxd.com/someone/list/noir/')).body, {id: 'letterboxd.aBc12', title: 'Noir essentials', kind: 'Movies', source: 'Letterboxd'});
+  const noir = {id: 'letterboxd.aBc12', title: 'Noir essentials', kind: 'Movies', source: 'Letterboxd', link: 'https://letterboxd.com/someone/list/noir/'};
+  assert.deepEqual((await find(owner, 'https://letterboxd.com/someone/list/noir/')).body, noir);
   assert.equal((await find(owner, 'https://letterboxd.com/someone/list/nothing-here/')).status, 404);
+  // Letterboxd's short link, as its Share gives it, is the list's page; one that leads to no list says so.
+  assert.deepEqual((await find(owner, 'https://boxd.it/aBc12')).body, noir); assert.equal((await find(owner, 'boxd.it/zz9')).status, 404);
   // MDBList: the hub has no key, so the manager is told; Ada's own key reads it from her page.
   assert.match((await find(owner, 'https://mdblist.com/lists/someone/a-list')).body.message, /MDBList key first/);
-  assert.deepEqual((await find(adaSite, 'https://mdblist.com/lists/someone/a-list')).body, {id: 'mdblist.5151.series', title: 'A list', kind: 'Series', source: 'MDBList'});
+  assert.deepEqual((await find(adaSite, 'https://mdblist.com/lists/someone/a-list')).body, {id: 'mdblist.5151.series', title: 'A list', kind: 'Series', source: 'MDBList', link: 'https://mdblist.com/lists/someone/a-list'});
   assert.match((await find(owner, 'https://trakt.tv/shows/breaking-bad')).body.message, /not a list link/);
   assert.match((await find(owner, 'https://example.com/list')).body.message, /Trakt, Letterboxd, MDBList or TMDB/);
   // Each becomes a row the player apps get, in the list's own order.
@@ -5167,6 +5174,56 @@ test('Homes kept whole turn into their changes at the first save: each app as be
   } finally {
     sql(`UPDATE hubs SET data = ${q(JSON.parse(was.hub))}`); sql(`UPDATE groups SET data = ${q(JSON.parse(was.his))} WHERE id = '${hisGroup}'`); sql(`UPDATE groups SET data = ${q(JSON.parse(was.group))} WHERE id = '${grp}'`);
     for (const who of ['ada', 'ben']) sql(`UPDATE people SET data = ${q(JSON.parse(was[who]))} WHERE id = '${who}'`);
+    await syncAll();
+  }
+});
+/* Nigeria's four ready-made lists left the product (owner, 30 Dec: learned:D-RW-5). Stored as any row added by link is, the copies on Homes
+   are such rows already, in place; each row added by link before then is given its list's page once (worker/linkrows.ts). */
+test('rows added by link before 30 Dec get their list’s page once, at every level, in place: what the apps get is the same, and run again it finds none', async () => {
+  const q = value => `'${JSON.stringify(value).replaceAll("'", "''")}'`, grp = sql("SELECT grp FROM people WHERE id = 'ada'")[0].grp;
+  const was = {hub: sql('SELECT data FROM hubs')[0].data, group: sql(`SELECT data FROM groups WHERE id = '${grp}'`)[0].data, ada: sql("SELECT data FROM people WHERE id = 'ada'")[0].data};
+  const added = (id, title, kind, source) => ({id, added: {id, title, kind, source, origin: 'own', on: true}, after: null});
+  // As Homes hold the four today: Ada's all four (her own MDBList key reads MDBList), her group's one, the hub's two (no MDBList key there).
+  // Beside them a list of her own and a ready-made row with the same shape of id, which are neither of these.
+  const four = [added('mdblist.167871.movie', 'Nollywood & African Movies', 'Movies', 'MDBList'), added('mdblist.167872.series', 'Nollywood & African Series', 'Series', 'MDBList'),
+    added('letterboxd.e2xhU', 'Best Nigerian Films', 'Movies', 'Letterboxd'), added('letterboxd.T1ZRS', 'New Nigerian Cinema', 'Movies', 'Letterboxd')];
+  const others = [added('mdblist.4242.movie', 'Award winners', 'List', 'MDBList · your list'), added('mdblist.33459.movie', 'Best Picture Winners', 'Movies', 'MDBList'), added('trakt.list.9001', 'Heist classics', 'Movies & shows', 'Trakt'), added('tmdb.list.8300', 'Festival picks', 'Movies & shows', 'TMDB')];
+  const homeOf = data => {const level = JSON.parse(data); return level.home ?? [];}, put = (data, home) => ({...JSON.parse(data), home: [...home, ...homeOf(data)]});
+  const step = async () => {const got = await fetch(`${BASE}/api/__test/step?name=${encodeURIComponent('link rows')}`, {method: 'POST'}); assert.equal(got.status, 200); await idle(); return (await got.json()).worked;};
+  const now = () => ({hub: homeOf(sql('SELECT data FROM hubs')[0].data), group: homeOf(sql(`SELECT data FROM groups WHERE id = '${grp}'`)[0].data), ada: homeOf(sql("SELECT data FROM people WHERE id = 'ada'")[0].data)});
+  const linked = (change, link) => ({...change, added: {...change.added, link}});
+  const LINKS = {'mdblist.167871.movie': 'https://mdblist.com/lists/someone/nollywood-african-movies', 'mdblist.167872.series': 'https://mdblist.com/lists/someone/nollywood-african-series',
+    'letterboxd.e2xhU': 'https://letterboxd.com/hennersucks/list/best-nigerian-films/', 'letterboxd.T1ZRS': 'https://boxd.it/T1ZRS', 'trakt.list.9001': 'https://trakt.tv/lists/9001', 'tmdb.list.8300': 'https://www.themoviedb.org/list/8300'};
+  try {
+    sql(`UPDATE hubs SET data = ${q(put(was.hub, [four[0], four[3]]))}`); sql(`UPDATE groups SET data = ${q(put(was.group, [four[2]]))} WHERE id = '${grp}'`);
+    sql(`UPDATE people SET data = ${q(put(was.ada, [...four, ...others]))} WHERE id = 'ada'`); sql("DELETE FROM runs WHERE job = 'once:link-rows'");
+    assert.deepEqual(await syncAll(), {state: 'ok'}); const before = catalogsOf('Ada').map(item => `${item.id}/${item.type}/${item.name}`), held = now();
+    assert.ok(before.includes('letterboxd.e2xhU/all/Best Nigerian Films') && before.includes('mdblist.167871/movie/Nollywood & African Movies'), 'link rows in her apps, as any');
+    // MDBList at fault for one list: every other row gets its page, and the job is left for the next hour.
+    lists.byIdDown = [167872];
+    assert.equal(await step(), true); assert.equal(sql("SELECT count(*) AS n FROM runs WHERE job = 'once:link-rows'")[0].n, 0);
+    assert.equal(now().ada.find(change => change.id === 'mdblist.167872.series').added.link, undefined);
+    lists.byIdDown = [];
+    assert.equal(await step(), true); assert.equal(sql("SELECT count(*) AS n FROM runs WHERE job = 'once:link-rows'")[0].n, 1);
+    // Each in its place, the same row, with its page: Letterboxd's short link followed to it, or kept where it leads nowhere known; the
+    // hub's MDBList row without a key there stays as it was. Her own list and the ready-made row are untouched.
+    const at = (home, change) => LINKS[change.id] && !(home === 'hub' && change.id.startsWith('mdblist.')) && change.added?.source !== 'MDBList · your list' && change.id !== 'mdblist.33459.movie' ? linked(change, LINKS[change.id]) : change;
+    assert.deepEqual(now(), {hub: held.hub.map(change => at('hub', change)), group: held.group.map(change => at('group', change)), ada: held.ada.map(change => at('ada', change))});
+    assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(catalogsOf('Ada').map(item => `${item.id}/${item.type}/${item.name}`), before, 'what her apps get is the same');
+    // Her page shows each, and a save from a page without the link keeps it.
+    const rows = (await adaSite('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada').home;
+    assert.equal(rows.find(change => change.id === 'letterboxd.e2xhU').added.link, LINKS['letterboxd.e2xhU']);
+    await setPerson('ada', me => ({home: me.home.map(change => change.added ? {...change, added: {...change.added, link: undefined}} : change)}));
+    assert.equal(now().ada.find(change => change.id === 'mdblist.167871.movie').added.link, LINKS['mdblist.167871.movie']);
+    // One sent that isn't the list's page is never kept.
+    await setPerson('ada', me => ({home: me.home.map(change => change.id === 'letterboxd.e2xhU' ? {...change, added: {...change.added, link: 'https://example.com/elsewhere'}} : change)}));
+    assert.equal(now().ada.find(change => change.id === 'letterboxd.e2xhU').added.link, undefined);
+    // Done: run again, it finds none.
+    sql(`UPDATE people SET data = json_set(data, '$.home', json(${q(held.ada.map(change => at('ada', change)))})) WHERE id = 'ada'`);
+    assert.equal(await step(), false);
+  } finally {
+    lists.byIdDown = [];
+    sql(`UPDATE hubs SET data = ${q(JSON.parse(was.hub))}`); sql(`UPDATE groups SET data = ${q(JSON.parse(was.group))} WHERE id = '${grp}'`); sql(`UPDATE people SET data = ${q(JSON.parse(was.ada))} WHERE id = 'ada'`);
     await syncAll();
   }
 });

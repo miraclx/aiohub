@@ -25,7 +25,9 @@ export interface Tile {id: string; title?: string; hidden?: boolean; after?: str
    filled for them put it (rowsOf). */
 /* `young`: a row for children put in for the Kids limit of the Home it is on (withKids), never changed there: someone it reaches who is
    not under the Kids limit has none of it (rowsOf). */
-export interface Row {id: string; title: string; kind: string; source: string; origin: Level; on: boolean; core?: boolean; covers?: Cover[]; tiles?: Tile[]; shuffle?: true; auto?: true; young?: true;
+/* `link`: a row added by a list's link (worker/api.ts, findList), the page of that list on its service, as listLink takes it: shown in
+   the row's sheet to open and copy, so the list can be found again and passed on (learned:D-RW-5). */
+export interface Row {id: string; title: string; kind: string; source: string; origin: Level; on: boolean; core?: boolean; covers?: Cover[]; tiles?: Tile[]; shuffle?: true; auto?: true; young?: true; link?: string;
   /* Site only, never saved: on a person's Home, the kind of today's For you pick in this place (FOR_YOU_KINDS id, or 'popular'). */
   pick?: string}
 export interface Template {name: string; description: string}
@@ -232,6 +234,20 @@ export const fromShare = (id: string) => isShared(id) || isSharedList(id);
    shuffled by AIOMetadata a page at a time, each time a page is asked for (worker/native.ts, mixedBy). A row of folders the hub makes
    says the hub's way: its other folders (the four Letterboxd lists of Mixed Genre, say) go AIOMetadata's. */
 const readThere = (id: string) => /^(mdblist\.\d{1,12}\.(movie|series|all)|trakt\.list\.\d{1,12}|tmdb\.list\.\d{1,12}|letterboxd\..+)$/.test(id);
+/* A row added by a list's link (worker/api.ts, findList): its id names the list where it lives, and its source is that service's
+   name alone (a person's own MDBList list, "MDBList · your list", is theirs, never one of these). A ready-made row with the same
+   shape of id (suggestionOf) is the hub's, never one of these either. */
+export const LINK_SOURCES = ['MDBList', 'Trakt', 'Letterboxd', 'TMDB'] as const;
+export const byLink = (row: Pick<Row, 'id' | 'source'>) => readThere(row.id) && (LINK_SOURCES as readonly string[]).includes(row.source) && !suggestionOf(row.id);
+/* A list's page as a row keeps it: only an https address on the service its id names, the list's own page, nothing else (a save of
+   anything else keeps no link: worker/api.ts, cleanRows). undefined: not a list's page for that row. */
+const LIST_PAGES: [RegExp, RegExp][] = [
+  [/^mdblist\./, /^https:\/\/mdblist\.com\/lists\/[\w.-]{1,80}\/[\w.-]{1,120}\/?$/],
+  [/^trakt\.list\./, /^https:\/\/trakt\.tv\/(users\/[\w.-]{1,80}\/lists\/[\w.-]{1,120}|lists\/\d{1,12})\/?$/],
+  [/^letterboxd\./, /^https:\/\/(letterboxd\.com\/[\w.-]{1,80}\/list\/[\w.-]{1,160}\/?|boxd\.it\/[\w-]{1,60})$/],
+  [/^tmdb\.list\./, /^https:\/\/www\.themoviedb\.org\/list\/\d{1,12}[\w-]{0,120}$/],
+];
+export const listLink = (id: string, link: unknown) => typeof link === 'string' && LIST_PAGES.some(([row, page]) => row.test(id) && page.test(link)) ? link : undefined;
 export const shuffleSaid = (id: string) => readThere(id) || suggestionOf(id) ? 'A new order each time it opens.' : 'A new order each day.';
 /* A sharer's lists as a row on someone else's Home: one collection, a tile for each list, filled by the hub (worker/native.ts). */
 export const sharedRow = (share: Shared): Row => ({id: share.id, title: `Shared by ${share.from}`, kind: `Collection · ${share.lists.length} ${share.lists.length === 1 ? 'list' : 'lists'}`, source: 'Trakt', origin: 'own', on: true});
@@ -1556,7 +1572,7 @@ export const isTrakt = (item: Row) => item.source === 'Trakt' || item.source.sta
    only). A row with folders is a collection, one folder per part. Ids and lists were checked on 2026-11-20. */
 /* `slug`: the list's user/name on MDBList, which its public export is read by without a key (worker/suggest.ts), for the rows
    "Because you watched" can point to. */
-export type Part = {mdblist: number; type: 'movie' | 'series'; slug?: string} | {collection: number} | {discover: string; type: 'movie' | 'series'; params: Record<string, string>} | {letterboxd: string};
+export type Part = {mdblist: number; type: 'movie' | 'series'; slug?: string} | {collection: number} | {discover: string; type: 'movie' | 'series'; params: Record<string, string>};
 export type Limit = Settings['limit'];
 export interface Suggestion {
   id: string; title: string; kind: string; source: string; parts: {title: string; part: Part; cover?: string}[];
@@ -1569,7 +1585,7 @@ export const SECTIONS = [{id: 'season', title: 'In season'}, {id: 'worlds', titl
 export type Section = typeof SECTIONS[number]['id'];
 // AIOMetadata works this out each day (tmdbDiscoverDateTokens.ts): only what is out already.
 const TODAY = '__tmdb_date__:today:to';
-const partSource = (part: Part) => 'mdblist' in part ? 'MDBList' : 'letterboxd' in part ? 'Letterboxd' : 'TMDB';
+const partSource = (part: Part) => 'mdblist' in part ? 'MDBList' : 'TMDB';
 const sourceOf = (parts: Suggestion['parts']) => [...new Set(parts.map(({part}) => partSource(part)))].join(' and ');
 const one = (id: string, title: string, kind: string, part: Part, extra: Partial<Suggestion> & {section: Section}): Suggestion => ({id, title, kind, source: partSource(part), parts: [{title, part}], ...extra});
 // Folder art for suggested collections, shown as each folder's tile in the apps and on the site, from the hub's own address at twice
@@ -1586,7 +1602,7 @@ export const posterOf = (title: string) => `/art/${POSTERS[title]}.jpg`;
 const tabs = (id: string, title: string, parts: Suggestion['parts'], extra: Partial<Suggestion> & {section: Section}): Suggestion => ({id, title, kind: `Collection · ${parts.length} folders`, source: sourceOf(parts), parts, ...extra});
 const list = (id: number, type: 'movie' | 'series', title: string, extra: Partial<Suggestion> & {section: Section}) => one(`mdblist.${id}.${type}`, title, type === 'movie' ? 'Movies' : 'Series', {mdblist: id, type}, extra);
 // The order is the fixed popularity order: what most households reach for first.
-const CORE_SUGGESTED: Suggestion[] = [
+export const SUGGESTED: Suggestion[] = [
   list(8113, 'movie', 'Christmas Movies', {section: 'season', season: ['11-15', '12-31']}),
   list(41422, 'movie', 'Halloween Movies', {section: 'season', season: ['10-01', '11-01'], hide: ['kids', 'teen']}),
   // Under a content limit, Halloween films made for children instead.
@@ -1616,8 +1632,7 @@ const CORE_SUGGESTED: Suggestion[] = [
   list(65386, 'series', 'Kids’ Shows, up to 12', {section: 'children'}),
 ];
 /* Countries and languages as a general, opt-in layer: all ISO countries and ISO 639-1 languages, each with TMDB movies and
-   shows rows generated from its code, plus optional curated lists per country (MDBList or Letterboxd). Nothing here is a
-   default row; existing Homes stay as they are. */
+   shows rows generated from its code, the same for every one. Nothing here is a default row; existing Homes stay as they are. */
 const COUNTRY_CODES = `AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW`.split(' ');
 const LANGUAGE_CODES = `aa ab ae af ak am an ar as av ay az ba be bg bh bi bm bn bo br bs ca ce ch co cr cs cu cv cy da de dv dz ee el en eo es et eu fa ff fi fj fo fr fy ga gd gl gn gu gv ha he hi ho hr ht hu hy hz ia id ie ig ii ik io is it iu ja jv ka kg ki kj kk kl km kn ko kr ks ku kv kw ky la lb lg li ln lo lt lu lv mg mh mi mk ml mn mr ms mt my na nb nd ne ng nl nn no nr nv ny oc oj om or os pa pi pl ps pt qu rm rn ro ru rw sa sc sd se sg si sk sl sm sn so sq sr ss st su sv sw ta te tg th ti tk tl tn to tr ts tt tw ty ug uk ur uz ve vi vo wa wo xh yi yo za zh zu`.split(' ');
 // Static English names keep the chooser readable where a browser's Intl data lacks an obscure code.
@@ -1700,55 +1715,38 @@ const regionLanguageRow = (language: {code: string; name: string}, type: 'movie'
 };
 const COUNTRY_ROWS: Suggestion[] = COUNTRIES.flatMap(country => [regionCountryRow(country, 'movie'), regionCountryRow(country, 'series')]);
 const LANGUAGE_ROWS: Suggestion[] = SPOKEN_LANGUAGES.flatMap(language => [regionLanguageRow(language, 'movie'), regionLanguageRow(language, 'series')]);
-// Curated lists on top of the generated rows, keyed by country. Their ids and titles stay as saved.
-const REGION_CURATED: Suggestion[] = [
-  list(167871, 'movie', 'Nollywood & African Movies', {section: 'regions'}),
-  list(167872, 'series', 'Nollywood & African Series', {section: 'regions'}),
-  one('letterboxd.e2xhU', 'Best Nigerian Films', 'Movies', {letterboxd: 'e2xhU'}, {section: 'regions'}),
-  one('letterboxd.T1ZRS', 'New Nigerian Cinema', 'Movies', {letterboxd: 'T1ZRS'}, {section: 'regions'}),
-];
-const REGION_CURATED_BY_COUNTRY: Record<string, Suggestion[]> = {NG: REGION_CURATED};
-const REGION_BY_ID = new Map([...COUNTRY_ROWS, ...LANGUAGE_ROWS, ...REGION_CURATED].map(item => [item.id, item]));
+const REGION_BY_ID = new Map([...COUNTRY_ROWS, ...LANGUAGE_ROWS].map(item => [item.id, item]));
 // Old ids for the two Nigeria discovery rows now generated as any country's rows; saved Homes keep working.
 const REGION_ALIASES: Record<string, string> = {'sg.nigeria-movies': 'country.ng.movies', 'sg.nigeria-shows': 'country.ng.shows'};
-/* Every ready-made row the Worker checks or reads by id: the static set, region curated lists, and any generated country or language row. */
-export const SUGGESTED: Suggestion[] = [...CORE_SUGGESTED, ...REGION_CURATED];
-export const suggestionOf = (id: string) => {const key = REGION_ALIASES[id] ?? id; return CORE_SUGGESTED.find(item => item.id === key) ?? REGION_BY_ID.get(key);};
+/* Every ready-made row the Worker checks or reads by id: the static set, and any generated country or language row. */
+export const suggestionOf = (id: string) => {const key = REGION_ALIASES[id] ?? id; return SUGGESTED.find(item => item.id === key) ?? REGION_BY_ID.get(key);};
 const plainSearch = (text: string) => text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const regionFits = (item: Suggestion, lists: boolean, limit: Limit) => !item.hide?.includes(limit) && (lists || needsLists(item) !== 'all');
-/* Region chooser: no query shows the featured country rows and their curated lists; a query searches every country and language
-   by name or code, and curated list titles, returning ordinary ready-made rows to add. Nothing is changed just by searching. */
+/* Region chooser: the same two rows for every country (movies and shows from it) and every language (movies and shows in it), made
+   from its code; no country has rows of its own (owner, 30 Dec: learned:D-RW-5). A hub's own picks for a place are its lists, added by
+   their link. A query searches every country and language by name or code. Nothing is changed just by searching. */
 export function regionSuggestions(query = '', lists = true, limit: Limit = 'all', exact = ''): Suggestion[] {
   const q = plainSearch(query.trim()), out: Suggestion[] = [], seen = new Set<string>(), add = (item: Suggestion) => {if (!seen.has(item.id) && regionFits(item, lists, limit)) {seen.add(item.id); out.push(item);}};
   if (exact) {
     const [kind, code] = exact.split(':');
-    if (kind === 'country') {const country = COUNTRY_ROWS.find(item => item.id === `country.${code.toLowerCase()}.movies`), name = COUNTRIES.find(item => item.code.toLowerCase() === code.toLowerCase()); if (country && name) {add(regionCountryRow(name, 'movie')); add(regionCountryRow(name, 'series')); for (const item of REGION_CURATED_BY_COUNTRY[name.code] ?? []) add(item);}}
-    else if (kind === 'language') {const language = SPOKEN_LANGUAGES.find(item => item.code.toLowerCase() === code.toLowerCase()); if (language) {add(regionLanguageRow(language, 'movie')); add(regionLanguageRow(language, 'series'));}}
+    if (kind === 'country') {const country = countryOf(code.toUpperCase()); if (country) {add(regionCountryRow(country, 'movie')); add(regionCountryRow(country, 'series'));}}
+    else if (kind === 'language') {const language = languageOf(code.toLowerCase()); if (language) {add(regionLanguageRow(language, 'movie')); add(regionLanguageRow(language, 'series'));}}
     return out;
   }
   if (!q) return [];
-  for (const country of COUNTRIES) if (plainSearch(country.name).includes(q) || country.code.toLowerCase() === q) {
-    add(regionCountryRow(country, 'movie')); add(regionCountryRow(country, 'series'));
-    for (const item of REGION_CURATED_BY_COUNTRY[country.code] ?? []) add(item);
-  }
-  for (const language of SPOKEN_LANGUAGES) if (plainSearch(language.name).includes(q) || language.code.toLowerCase() === q) {
-    add(regionLanguageRow(language, 'movie')); add(regionLanguageRow(language, 'series'));
-  }
-  for (const [code, items] of Object.entries(REGION_CURATED_BY_COUNTRY)) {
-    const name = plainSearch(countryOf(code)?.name ?? '');
-    for (const item of items) if (plainSearch(item.title).includes(q) || name.includes(q)) add(item);
-  }
+  for (const country of COUNTRIES) if (plainSearch(country.name).includes(q) || country.code.toLowerCase() === q) {add(regionCountryRow(country, 'movie')); add(regionCountryRow(country, 'series'));}
+  for (const language of SPOKEN_LANGUAGES) if (plainSearch(language.name).includes(q) || language.code.toLowerCase() === q) {add(regionLanguageRow(language, 'movie')); add(regionLanguageRow(language, 'series'));}
   return out.slice(0, 120);
 }
 /* Whether a suggestion reads an MDBList list: all of it ('all'), some folders ('some'), or none. */
 /* A folder of a suggested row, known by what fills it, so it is the same one under another name or in another place. */
-export const partId = (part: Part) => 'mdblist' in part ? `mdblist.${part.mdblist}.${part.type}` : 'collection' in part ? `collection.${part.collection}` : 'letterboxd' in part ? `letterboxd.${part.letterboxd}` : `discover.${part.discover}`;
+export const partId = (part: Part) => 'mdblist' in part ? `mdblist.${part.mdblist}.${part.type}` : 'collection' in part ? `collection.${part.collection}` : `discover.${part.discover}`;
 export const needsLists = (item: Suggestion) => item.parts.every(part => 'mdblist' in part.part) ? 'all' : item.parts.some(part => 'mdblist' in part.part) ? 'some' : 'none';
 /* The suggestions for one Home, in order: in season and suited to its content limit, those on it already included (Add row shows
    them as on Home). `because`: suggestion id -> a title the person watched or saved (their own Home only); those lead their section. */
 export function suggestedFor(has: (id: string) => boolean, limit: Limit, lists: boolean, today = new Date(), because: Record<string, string> = {}) {
   // (The day in UTC, as the hub picks a season by: worker/foryou.ts.)
-  const day = today.toISOString().slice(5, 10), all = CORE_SUGGESTED;
+  const day = today.toISOString().slice(5, 10), all = SUGGESTED;
   const fits = (item: Suggestion) => !item.hide?.includes(limit) && (!item.season || (day >= item.season[0] && day <= item.season[1]));
   const on = (id: string) => has(id) || Object.entries(REGION_ALIASES).some(([old, now]) => now === id && has(old));
   const shown = all.filter(item => fits(item) && (lists || on(item.id) || needsLists(item) !== 'all'));

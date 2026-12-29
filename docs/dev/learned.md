@@ -3589,6 +3589,46 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `tests/api.test.mjs`, `tests/aiom.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home rows.
 
+### D-RW-5 No country has rows of its own; a row added by link keeps its link, to open and copy
+- Decided: 30 Dec, by the owner. Proposed: "Remove Nigeria's four built-in lists from the product. Turn the copies already on Homes
+  into ordinary link rows, so nothing breaks for [the two people who have them]. Let link rows show and copy their link. You'd then add the two
+  Letterboxd lists to your hub's Home yourself, and choose whether to keep 'Nollywood & African Movies'." The owner: "Yes". His
+  reasons: no special behaviour for one country; the region rows the product offers are the same for every country (the generated
+  Movies from and Shows from, and the language rows); a hub's own picks belong to the hub, added by link. He also asked: "when you add
+  custom link row, you can't get the links back can ya? or share with other users?"
+- Seen: from 23 Dec Nigeria alone had four curated lists offered beside its two generated rows (two MDBList, two Letterboxd: a table
+  keyed by country, data.ts). On prod two people had copies on their Homes (one all four, one the two MDBList lists). Each was stored
+  exactly as a row added by its link is (the same id, title, kind and source), and the Worker already filled those ids by their
+  shape before it looked for a ready-made row (native.ts, plainOf), so their apps were already getting ordinary link rows. A row
+  added by link kept only its id: Trakt, TMDB and Letterboxd lists could be found again from it, an MDBList list could not (its page
+  is by user and name; the id alone opens nothing on MDBList's site).
+- Rule:
+  - Countries and languages: the same two rows for every one, made from its code. No table of lists by country. A hub's picks for a
+    place are lists added by their link, on the hub's Home, a group's or a person's.
+  - The four copies on Homes: nothing to move. Taking the four out of the ready-made rows leaves them as the rows by link they were
+    stored as, each in its place with its name; their apps get the same. (Mine: a data move was the brief's other option; with the
+    stored shape already a link row's, a move would only rewrite rows to what they are.)
+  - A row added by link keeps its list's page (`link`), shown in its sheet under Link with Open and Copy link, to anyone who sees the
+    row: on the hub's and a group's Home that is every member, and these are public lists. Only a page on the service the row's id
+    names is kept (data.ts, listLink); a save that doesn't carry it keeps the one stored.
+  - Rows added by link before this were given their link once (worker/linkrows.ts, the `once:` marker in `runs`, from the hourly
+    look in forget.ts), in place, nothing else changed: Trakt and TMDB by id, Letterboxd by its boxd.it short link followed to the
+    list's page (or the short link itself where Letterboxd doesn't say), MDBList asked for the list's user and name with the hub's
+    key (or, on a person's Home, their own), as when it was added. No key, or a list gone: no link, the row as it was. (Mine: storing
+    the page over working it out on the site each time, so one rule shows every service's link the same way, and an MDBList link
+    needs no call when a sheet opens.)
+  - Add a list by link also takes a Letterboxd short link (boxd.it, what Letterboxd's own Share gives), so every link the hub shows
+    can be pasted back in. (Mine.)
+- Sharing between people, as it is: someone shares their own Trakt lists, or lists they liked on Trakt, from the Trakt card on
+  Accounts (D-SH-1); others add them as a row named for them ("Shared by ...") or a list as a row of its own. MDBList and Letterboxd
+  lists aren't shared that way; a public one is passed on by its link. A manager gives everyone a row by adding it on the hub's
+  Home, a group by adding it on that group's Home.
+- Code: `src/data.ts` (regionSuggestions, suggestionOf, SUGGESTED, Row, byLink, listLink), `src/home.tsx` (the row's sheet, Link),
+  `src/pages.tsx`, `src/styles.css`, `src/sample/fake.ts` (found), `worker/api.ts` (findList, cleanRows), `worker/linkrows.ts`,
+  `worker/forget.ts`, `worker/native.ts` (partOf), `worker/suggest.ts`, `tests/api.test.mjs`, `tests/aiom.test.mjs`,
+  `tests/browser.mjs`
+- Home: [features.md](features.md), Rows by link; [shape-home.md](../shape-home.md), Giving people a row.
+
 ### D-SH-1 A shared list can be on the hub's and groups' Homes; the sharer sees each list once
 - Decided: 8 Dec, by the owner (the hub's and groups' Homes); the sharer's own Home as built.
 - Reason: a list shared with the hub could only be added to a person's Home, one at a time. The manager wanted to put it before

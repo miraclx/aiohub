@@ -166,13 +166,14 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   that Home; whoever shared a list has no say.
 - **Ready-made rows.** Add a row offers rows for film series, studios, seasons, countries and languages, and more, and marks
   "Because you watched or saved" those holding something the person watched or saved. Countries and languages is a general
-  opt-in chooser: every ISO country and ISO 639-1 language generates TMDB Movies and Shows rows (origin or original language), with
-  optional curated MDBList or Letterboxd lists per country. Add a row has Country and Language rows, each opening a picker sheet whose list can be searched by name or code.
-  Choosing a country offers Movies from and Shows from that country, plus any curated lists there; choosing Nigeria also offers
-  Nollywood & African Movies and Series (MDBList) and Best Nigerian Films and New Nigerian Cinema (Letterboxd). Old Nigeria
-  discovery ids resolve to the generated rows.
-  Letterboxd is a ready-made part like MDBList, TMDB collections and TMDB discover, not only a pasted Add a row link, and nothing is
-  on by default.
+  opt-in chooser: every ISO country and ISO 639-1 language generates the same two TMDB rows, Movies and Shows (origin or original
+  language), and no country has lists of its own (owner, 30 Dec: learned:D-RW-5). Add a row has Country and Language rows, each
+  opening a picker sheet whose list can be searched by name or code. Old Nigeria discovery ids resolve to the generated rows.
+  Nothing is on by default.
+- **Rows by link.** Add a list by link takes the link of a public list on Trakt, Letterboxd (its page, or its boxd.it short link),
+  MDBList or TMDB, checked where it lives, and keeps the list's page with the row. The row's sheet shows it under Link, with Open and
+  Copy link, on any Home and for anyone who sees the row. Rows added before 30 Dec 2026 got their link once (worker/linkrows.ts);
+  so did the four lists that were Nigeria's ready-made rows until then, which were stored as rows by link already.
 - **A see-now list.** On their own Accounts page, under Trakt, a person can pick one of their own Trakt lists as their see-now list,
   or make one ("See now", private). Its titles come first in their Watchlist row, in the list's own order, then the rest of their
   watchlist, each title once; shuffling the row shuffles all of it. It is not in their My lists row. Once they start one of its

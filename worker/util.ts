@@ -34,6 +34,8 @@ export interface Env {
   MDBLIST_API?: string;
   // MDBList's own site, for the public export of a list (worker/suggest.ts); a stand-in in tests.
   MDBLIST_SITE?: string;
+  // Letterboxd's short links (boxd.it), followed to a list's page (worker/linkrows.ts, boxdPage); a stand-in in tests.
+  LETTERBOXD_SHORT?: string;
   // Wikidata and Wikipedia's page views, for Right now (worker/moments.ts); stand-ins in tests.
   WIKIDATA?: string;
   PAGEVIEWS?: string;

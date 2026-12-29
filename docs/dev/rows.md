@@ -127,6 +127,7 @@ Shared by someone   := that person's Trakt list, read with that person's sign-in
 a list as a row     order: the list's, or shuffled (2): a Trakt list of theirs or one shared here by the day (⟶ hub); a list
                        AIOMetadata reads itself (MDBList, a Trakt or TMDB list by its link, Letterboxd) a page at a time.
                        The same list as a tile of a folder is the same catalog, so it shows as its row says.
+                       One added by its link keeps the list's page (Row.link), shown in its sheet (learned:D-RW-5).
 Continue watching   := the player's own. The hub adds nothing
 Upcoming            := the player's own. The hub adds nothing
 ```

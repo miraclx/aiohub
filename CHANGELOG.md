@@ -12,6 +12,15 @@ Newest first. Dates are the commit dates on `main`.
   in, some apps tried to carry on from the middle of the file, got an answer they couldn’t use, and asked again over and over: Strand
   asked about 1,700 times in 18 minutes, with nothing on screen. Now the hub answers so the app stops at once; press play again and
   the limit’s message plays. learned:L-PL-12.
+- **Rows by link show their link.** A row added with **Add a list by link** now keeps the list’s link. Tap the row: **Link** has
+  **Open**, to go to the list on Trakt, Letterboxd, MDBList or TMDB, and **Copy link**, to send it to someone or add it to another
+  Home. Anyone who sees the row sees its link, on the hub’s Home, a group’s or their own. Rows added by link before today get theirs
+  within an hour of updating. **Add a list by link** also takes Letterboxd’s short links (boxd.it), the kind its Share button gives.
+  learned:D-RW-5.
+- **Countries are all the same.** Choosing a country in **+ Add a row** gives the same two rows for every country: movies and shows
+  from it. Nigeria had four lists of its own as well; they’re gone from the choices. Any of them already on a Home stays there, in
+  its place, as a row added by link. To keep a list for your hub, add it by its link on the hub’s Home, and everyone gets it.
+  **Shape Home** says how to give everyone a row, and how people share their own lists. learned:D-RW-5.
 
 ## 2026-12-29
 

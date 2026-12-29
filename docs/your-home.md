@@ -122,6 +122,9 @@ you.
 - **Ready-made rows**: what’s in season, film worlds and series, a country or a language, studios and channels, acclaimed and
   new, and rows for children.
 
+A row you added by a list’s link keeps that link, so you can find the list again or send it to someone: tap the row, then **Open**
+or **Copy link**.
+
 A list you make on Trakt or MDBList reaches My lists within a day. To have it sooner, open My lists on your **Home** tab and press
 **Check my lists now**.
 

@@ -288,10 +288,12 @@ const pretty = (text: string) => {const words = decodeURIComponent(text).replace
 /* A list found by its link: the same answer the hub gives, named after the link. */
 function found(link: string) {
   const PASTE = 'Paste a link to a list on Trakt, Letterboxd, MDBList or TMDB.', n = hash(link) % 90000 + 1000, last = (pattern: RegExp) => pretty(pattern.exec(link)?.[1] ?? '');
-  if (/mdblist\.com\/lists\/[\w.-]+\/[\w.-]+/.test(link)) return {...now().answers.owner['POST /api/lists'], id: `mdblist.${n}.movie`, title: last(/lists\/[\w.-]+\/([\w.-]+)/)};
-  if (/trakt\.tv\/(users\/[\w.-]+\/lists\/[\w.-]+|lists\/\d+)/.test(link)) return {id: `trakt.list.${n}`, title: last(/lists\/([\w.-]+)/), kind: 'Movies & shows', source: 'Trakt'};
-  if (/letterboxd\.com\/[\w.-]+\/list\/[\w.-]+/.test(link)) return {id: `letterboxd.s${n}`, title: last(/list\/([\w.-]+)/), kind: 'Movies', source: 'Letterboxd'};
-  if (/themoviedb\.org\/list\/\d+/.test(link)) return {id: `tmdb.list.${n}`, title: 'A TMDB list', kind: 'Movies & shows', source: 'TMDB'};
+  // The list's page, as the hub keeps it with the row (worker/api.ts, findList).
+  const page = (pattern: RegExp, make: (got: RegExpExecArray) => string) => {const got = pattern.exec(link); return got ? make(got) : '';};
+  if (/mdblist\.com\/lists\/[\w.-]+\/[\w.-]+/.test(link)) return {...now().answers.owner['POST /api/lists'], id: `mdblist.${n}.movie`, title: last(/lists\/[\w.-]+\/([\w.-]+)/), link: page(/mdblist\.com\/lists\/[\w.-]+\/[\w.-]+/, got => `https://${got[0]}`)};
+  if (/trakt\.tv\/(users\/[\w.-]+\/lists\/[\w.-]+|lists\/\d+)/.test(link)) return {id: `trakt.list.${n}`, title: last(/lists\/([\w.-]+)/), kind: 'Movies & shows', source: 'Trakt', link: page(/trakt\.tv\/(users\/[\w.-]+\/lists\/[\w.-]+|lists\/\d+)/, got => `https://${got[0]}`)};
+  if (/letterboxd\.com\/[\w.-]+\/list\/[\w.-]+/.test(link)) return {id: `letterboxd.s${n}`, title: last(/list\/([\w.-]+)/), kind: 'Movies', source: 'Letterboxd', link: page(/letterboxd\.com\/[\w.-]+\/list\/[\w.-]+/, got => `https://${got[0]}/`)};
+  if (/themoviedb\.org\/list\/\d+/.test(link)) return {id: `tmdb.list.${n}`, title: 'A TMDB list', kind: 'Movies & shows', source: 'TMDB', link: page(/themoviedb\.org\/list\/(\d+)/, got => `https://www.themoviedb.org/list/${got[1]}`)};
   return bad(400, /trakt\.tv|letterboxd\.com|themoviedb\.org|mdblist\.com/.test(link) ? `That’s not a list link. ${PASTE}` : PASTE);
 }
 function address(body: Any) {

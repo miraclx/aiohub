@@ -4,8 +4,8 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import {COUNTRIES, FOR_YOU_KINDS, emptyWait, waitIn, SPOKEN_LANGUAGES, YEAR_BACK, PICK_MARGIN, PLACE_SHOWN, SECTIONS, REVIEW_KIND, TRAKT_IDS, aboutRow, arrange, clears, defaultRows, folderFits, regionSuggestions, span, isPlace, isShared, isSharedList, nextPlace, orderOf, partId, pillOf, reasonOf, runAfter, said as andOf, anyChange, placedAfter, put, kept, scoreOf, sets, sharedListRow, sharedRow, shuffleSaid, sourceShown, suggestedFor, suggestionOf, tilesOf} from './data';
 import type {FolderChange, ForYouDetail, HomeChange, Level, Limit, Picking, RowPart as Part, Row, Shared, Shown, Suggestion, Waiting} from './data';
-import {AddButton, AddRow, Art, Confirm, Covers, FromPill, NameField, Posters, Segments, Sheet, Switch, goingArt, goingOf} from './ui';
-import type {Said, Scope} from './ui';
+import {AddButton, AddRow, Art, Confirm, Covers, FromPill, NameField, Posters, Segments, Sheet, Switch, copyText, goingArt, goingOf} from './ui';
+import type {Said, Scope, Toast} from './ui';
 
 type Pick = {id: string; title: string; kind: string; source: string};
 export function Grip({handleRef, label}: {handleRef: (element: Element | null) => void; label: string}) {
@@ -317,8 +317,10 @@ export interface HomeProps {
   onRefresh?: () => unknown;
   /* Below the hub's: the name of the Home above ("the hub’s Home", "the Family group’s Home"), for its Reset (onFollow). */
   above?: string;
+  /* Says a link was copied (a row added by a list's link: its sheet's Copy link). */
+  toast: Toast;
 }
-export function HomeEditor({rows, level, changes, base, onChanges, from, scope, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, appRows, find, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, waits = {}, forYou, onPlace, onCheckLists, onRefresh, above}: HomeProps) {
+export function HomeEditor({rows, level, changes, base, onChanges, from, scope, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, appRows, find, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, waits = {}, forYou, onPlace, onCheckLists, onRefresh, above, toast}: HomeProps) {
   const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null), [regionPicker, setRegionPicker] = useState<'country' | 'language' | null>(null), [regionChoice, setRegionChoice] = useState(''), [regionQuery, setRegionQuery] = useState('');
   // + Add a row opens its sheet, or a country's or language's after it; once neither is open (closed, or a row added), focus goes back
   // to the button, as every add's does (learned:D-UI-6).
@@ -538,6 +540,11 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
         : <p className="muted sheet-lead">{placeHeld(folder, level) || isPlace(folder.id) ? placeWait(folder)?.said ?? laterOf(folder) : lineOf(folder, limit, pill?.(folder))}</p>)}
       {(wait => wait && !isPlace(folder.id) && <p className="muted sheet-lead waits-said">{wait.said}{wait.connect && accounts && <> <a className="link" href={accounts} aria-label={`Connect ${wait.connect}, for ${folder.title}`}>Connect</a></>}</p>)(waitOf(folder))}
       {canArrange && !isPlace(folder.id) && <><h3 className="sheet-sub first">Name{partPill(folder, 'title')}</h3><NameField label="Name of this row" value={folder.title} onSave={title => set(folder.id, was => ({...was, title}), `Renamed to “${title}”`)}/></>}
+      {/* A row added by a list's link (learned:D-RW-5): the list's page, to open or pass on, for whoever sees the row. Public lists only, so
+          anyone with the link can open it, and paste it into Add a list by link on any Home. */}
+      {folder.link && <><h3 className={`sheet-sub${canArrange ? '' : ' first'}`}>Link</h3><p className="muted sheet-lead">This row is a list on {folder.source}. Anyone with the link can open it, or add it to a Home with Add a list by link.</p>
+        <div className="link-actions"><a className="link" href={folder.link} target="_blank" rel="noopener noreferrer" aria-label={`Open ${folder.title} on ${folder.source}`}>Open</a>
+          <button type="button" className="ghost small" onClick={() => copyText(folder.link!, toast, 'Link copied')}>Copy link</button></div></>}
       {/* Checked once a day; a list added or renamed since can be brought in at once. */}
       {canArrange && isShelf(folder.id) && onCheckLists && <><h3 className="sheet-sub">Lists</h3><p className="sheet-lead">Checked once a day for lists added, removed or renamed on {['MDBList', 'Trakt and MDBList'].find(name => name === folder.source.split(' · ')[0]) ?? 'Trakt'}.</p>
         <button type="button" className="ghost" onClick={() => {setArranging(null); onCheckLists();}}>{mine ? 'Check my lists now' : 'Check their lists now'}</button></>}
