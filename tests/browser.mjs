@@ -3514,7 +3514,10 @@ if (shots) await guest.setViewportSize({width: 390, height: 844});
 await rowOf('New for you').getByText('Movies & shows, newest first', {exact: true}).waitFor(); // (Her Trakt, and whatever else of hers adds to the row: her MDBList, and her watching here while her Trakt sync is off.)
 await rowOf('New for you').locator('.whence').getByText('From your activity', {exact: true}).waitFor();
 assert.match(await rowOf('Up Next').count() ? await rowOf('Up Next').locator('.whence').textContent() : 'From your activity', /^From your activity$/);
-await rowOf('Trending Movies').getByText(/^Movies · (Trakt|TMDB)$/).waitFor(); assert.equal(await rowOf('Trending Movies').locator('.whence').count(), 0, 'a public row has no pill');
+// Trending Movies, with no limit, is named for where she watches (her country's streaming Top 10s, else the world's) and says so
+// (learned:D-RC-2); a public row has no pill.
+await rowOf('Most watched movies in ').getByText(/^Movies · Streaming Top 10s$/).waitFor(); assert.equal(await rowOf('Most watched movies in ').locator('.whence').count(), 0, 'a public row has no pill');
+assert.match(await rowOf('Most watched movies in ').locator('h3').first().textContent(), /^Most watched movies in (the world|[A-Z][\w ]+)/); assert.equal(await rowOf('Trending Movies').count(), 0, 'named for the place, not as the hub names it');
 await guest.locator('.rows').scrollIntoViewIfNeeded(); await both(guest, 'unwatch-home-pills', guest.locator('.rows'));
 await both(guest, '18f-home-new-rows', rowOf('New for you'));
 // A picked row is named by what it holds today; its line says why, and when it picks again, or that it is kept. A place with nothing
@@ -3539,7 +3542,7 @@ await rowOf('Today’s pick').first().getByText(/^No pick today, picks again (at
   await nowSheet.getByRole('button', {name: 'Not from Ada Vale again'}).waitFor(); await nowSheet.getByRole('button', {name: 'Less “Remembering someone”'}).waitFor();
   await both(guest, '18g-right-now-sheet', nowSheet); await nowSheet.getByRole('button', {name: 'Close'}).click();
 }
-assert.ok(!/picked|checked|changes/.test(await rowOf('Trending Movies').locator('p').first().textContent()), 'a row always current says nothing of times');
+assert.ok(!/picked|checked|changes/.test(await rowOf('Most watched movies in ').locator('p').first().textContent()), 'a row always current says nothing of times');
 await rowOf('My lists').scrollIntoViewIfNeeded(); await shot(guest, '18-home-times');
 // A picked row's sheet tells the row's story: one of the day's best recommendations, what it is today and why, when it picks again (keep it,
 // and it stays), then the day's other options, the best five, those good enough first, each with why, the kinds with nothing today
@@ -4494,13 +4497,17 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await at('/person/priya/accounts'); assert.equal(await sample.locator('.who', {hasText: 'Not connected'}).count(), 2); assert.equal(await sample.locator('.sync-card').count(), 0);
   // (d) A person's own view, opened through their link (into, above). A row Theo turns off there is off on their manager's
   // view of him, still off after the page is loaded again, and back on after Reset.
-  await at('/person/theo'); await rowSwitch('Trending Movies').waitFor(); assert.equal(await rowSwitch('Trending Movies').getAttribute('aria-checked'), 'true');
+  // Everyone here watches in Nigeria (the sample's plays): Nora's Trending Movies is named for it, from the streaming Top 10s there;
+  // Theo's, under the Kids limit, stays Trending Movies, picked for it (learned:D-RC-2).
+  await at('/person/nora'); await sample.locator('.rows .row', {has: sample.locator('h3', {hasText: /^Most watched movies in Nigeria/})}).getByText(/^Movies · Streaming Top 10s$/).waitFor();
+  const THEO_TRENDING = 'Trending Movies';
+  await at('/person/theo'); await rowSwitch(THEO_TRENDING).waitFor(); assert.equal(await rowSwitch(THEO_TRENDING).getAttribute('aria-checked'), 'true');
   await into('theo', 'Theo'); await sample.getByRole('button', {name: 'Back to manager'}).waitFor(); await credit(sample); await snap('person-home');
   // Picks say why they were picked, and the title playing shows on their own Activity only.
   await sample.getByText(/ · (picks again|kept)/).first().waitFor(); assert.equal(await sample.locator('.preview-bar a').count(), 0, await sample.locator('.preview-bar').innerHTML());
-  await rowSwitch('Trending Movies').click(); await said('Trending Movies'); const offNow = async name => {await sample.locator('.rows .row.off', {has: sample.locator('h3', {hasText: new RegExp(`^${name}$`)})}).waitFor(); assert.equal(await rowSwitch(name).getAttribute('aria-checked'), 'false');};
+  await rowSwitch(THEO_TRENDING).click(); await said(THEO_TRENDING); const offNow = async name => {await sample.locator('.rows .row.off', {has: sample.locator('h3', {hasText: new RegExp(`^${name}$`)})}).waitFor(); assert.equal(await rowSwitch(name).getAttribute('aria-checked'), 'false');};
   // Theo may not add rows: what is off stays in their list, greyed, its switch off, as for anyone.
-  await offNow('Trending Movies'); assert.equal(await sample.getByRole('button', {name: '+ Add a row'}).count(), 0); await sample.waitForTimeout(700);
+  await offNow(THEO_TRENDING); assert.equal(await sample.getByRole('button', {name: '+ Add a row'}).count(), 0); await sample.waitForTimeout(700);
   await sample.goto(`${BASE}/?sample#/me/activity`); await sample.getByText('Spirited Away').first().waitFor(); assert.equal(await sample.getByText('Percy Jackson and the Olympians').count(), 1, 'only their own watching'); assert.equal(await sample.getByRole('heading', {name: 'This week', exact: true}).count(), 1); assert.equal(await sample.locator('.feed.week li').count(), 1, 'their own week alone');
   // Connecting Trakt goes through the real page's steps, with Trakt itself pretended: connected, then asked about sync.
   await sample.goto(`${BASE}/?sample#/me/accounts`); await sample.locator('li', {has: sample.getByRole('heading', {name: 'Trakt Free'})}).getByRole('button', {name: 'Connect'}).click(); await said('Trakt connected as theo_watches');
@@ -4516,8 +4523,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.getByRole('button', {name: 'Done'}).click(); await sample.locator('.bring-card').getByText(/^From Letterboxd on .+: 212 films and episodes, 31 on your watchlist, 148 ratings\.$/).waitFor();
   await sample.locator('.bring-card').getByRole('link', {name: 'Bring more'}).waitFor();
   await sample.getByRole('button', {name: 'Back to manager'}).click(); await sample.getByText('Add someone to Family').waitFor();
-  await at('/person/theo'); await sample.locator('.rows .row').first().waitFor(); await offNow('Trending Movies');
-  await sample.reload(); await offNow('Trending Movies'); await at('/person/theo/accounts'); await sample.locator('.who', {hasText: 'theo_watches'}).waitFor();
+  await at('/person/theo'); await sample.locator('.rows .row').first().waitFor(); await offNow(THEO_TRENDING);
+  await sample.reload(); await offNow(THEO_TRENDING); await at('/person/theo/accounts'); await sample.locator('.who', {hasText: 'theo_watches'}).waitFor();
   // Theo has joined: their manager is told only that they bring their own.
   await sample.getByText('Theo brings their own history from other apps, from their page.').waitFor(); assert.equal(await sample.locator('.bring-card').count(), 0);
   // The other way round: what the manager changes shows on the person's own page. Theo's name, and Priya allowed to change playback.
@@ -4598,7 +4605,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await at('/'); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Zed']); await at('/activity'); await sample.getByText('Nothing watched yet.').waitFor();
   // Reset: the hub as it was recorded.
   await sample.locator('.preview-bar').getByRole('button', {name: 'Reset'}).click(); await sample.locator('.people .person-text strong', {hasText: /^Theo$/}).waitFor(); assert.equal(await sample.locator('.people .person-text strong', {hasText: 'Theodore'}).count(), 0);
-  await at('/person/theo'); assert.equal(await rowSwitch('Trending Movies').getAttribute('aria-checked'), 'true'); await at('/person/theo/accounts'); await sample.locator('.who', {hasText: 'Not connected'}).first().waitFor();
+  await at('/person/theo'); assert.equal(await rowSwitch(THEO_TRENDING).getAttribute('aria-checked'), 'true'); await at('/person/theo/accounts'); await sample.locator('.who', {hasText: 'Not connected'}).first().waitFor();
   // Every page a visitor can reach opens, as the manager and as a person, with nothing left unanswered.
   for (const hash of ['/hub', '/hub/playback', '/group/family', '/group/friends/playback', '/group/friends/sources', '/group/friends/activity', '/group/friends/settings', ...['nora', 'theo', 'jonah', 'priya'].flatMap(id => ['', '/playback', '/sources', '/activity', '/connect', '/accounts', '/settings'].map(tab => `/person/${id}${tab}`))]) {await at(hash); await sample.locator('main h1').first().waitFor(); await sample.waitForTimeout(120);}
   for (const [id, name] of [['nora', 'Nora'], ['jonah', 'Jonah'], ['priya', 'Priya']]) {await sample.goto(`${BASE}/?sample#/join/sample-${id}`); await throughGate(name); for (const tab of ['playback', 'connect', 'accounts', 'activity', 'you', 'home']) {await sample.goto(`${BASE}/?sample#/me/${tab}`); await sample.locator('.tabs').waitFor(); await sample.waitForTimeout(250);}
