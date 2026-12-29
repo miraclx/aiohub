@@ -863,7 +863,7 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     await owner.route('**/api/state', async route => {const got = await route.fetch(), body = await got.json(); debrid = body.hub.defaults.debrid; body.hub.addons.push({id, name: 'Pithos', note: desc, custom: true, url: 'https://pithos.example/manifest.json'}); body.hub.defaults.sources = [...body.hub.defaults.sources.filter(one => one !== 'torz'), id]; await route.fulfill({response: got, json: body}).catch(() => {});});
     const lookups = (asked, had, failed = 0, late = 0) => ({asked, had, failed, late});
     await owner.route('**/api/sources', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({since: Date.UTC(2026, 11, 25) / 1000, looked: Date.UTC(2026, 11, 27) / 1000, plays: 86, counts: {
-      library: {found: 31, only: 12, ...lookups(412, 140)}, torrentio: {found: 38, only: 9, ...lookups(412, 264)}, comet: {found: 14, only: 1, ...lookups(412, 354)},
+      library: {found: 31, only: 12, ...lookups(412, 140)}, torrentio: {found: 38, only: 9, ...lookups(412, 264)}, comet: {found: 14, only: 1, ...lookups(412, 354), switched: 3, early: 2},
       meteor: {found: 0, only: 0, ...lookups(412, 230, 3)}, torz: {found: 1, only: 1, ...lookups(9, 2)}, [id]: {found: 0, only: 0, ...lookups(148, 0, 21, 4)}}})}));
     await owner.reload(); await owner.locator('.addons li', {hasText: 'Pithos'}).locator('.found').waitFor();
     const cards = await owner.locator('.addons li').evaluateAll(rows => rows.map(row => ({name: row.querySelector('strong')?.textContent, note: row.querySelector('small')?.firstChild?.textContent,
@@ -874,7 +874,7 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     assert.deepEqual(cards, [
       {name: 'Torrentio', note: torrents, line: 'Played 38 times, 44% of plays. 9 of them nothing else had.', failed: null, hue: hue(2)},
       {name: 'Your library', note: 'What is already saved in the debrid account.', line: 'Played 31 times, 36% of plays. 12 of them nothing else had.', failed: null, hue: hue(1)},
-      {name: 'Comet', note: torrents, line: 'Played 14 times, 16% of plays. 1 of them nothing else had.', failed: null, hue: hue(3)},
+      {name: 'Comet', note: torrents, line: 'Played 14 times, 16% of plays. 1 of them nothing else had.', failed: 'Switched away from 3 times, 2 before it played', hue: hue(3)},
       {name: 'Meteor', note: torrents, line: 'Never played. It had streams on 230 of 412 lookups, but every play came from another source.', failed: 'Failed on 3 of 412 lookups', hue: null},
       {name: 'Pithos', note: desc, line: 'No streams on any of 148 lookups.', failed: 'Failed on 21 of 148 lookups · no answer in time on at least 4', hue: null},
       {name: 'StremThru Torz', note: torrents, line: 'Off now. Played once while it was on, 1% of plays.', failed: null, hue: hue(5)}]);
@@ -2617,7 +2617,7 @@ if (shots) {
   {
     const zero = new Date(); zero.setHours(0, 0, 0, 0); const m = Math.floor(zero.getTime() / 1000), MIN = 60, DAY = 86400;
     const row = (item, title, started, updated, playing) => ({person: 'ada', item, started, title, detail: 'Movie', position: 1200, duration: 6000, device: 'Strand · iPad', playing, paused: 0, since: started, updated, art: '', place: '', net: '', parts: '0-1200', pauses: 0, idle: 0});
-    const rows = [row('m-quiet', 'Midnight Quiet', m - 20 * MIN, m + 10 * MIN, 1), {...row('m-ended', 'Midnight Ended', m - 50 * MIN, m + 5 * MIN, 0), version: '1080p · 12.4 GB'}, row('m-before', 'Before Midnight', m - 60 * MIN, m - 30 * MIN, 1),
+    const rows = [row('m-quiet', 'Midnight Quiet', m - 20 * MIN, m + 10 * MIN, 1), {...row('m-ended', 'Midnight Ended', m - 50 * MIN, m + 5 * MIN, 0), version: '1080p · 12.4 GB', source: 'Library', before: [{version: '1080p · 647 MB', source: 'Comet'}]}, row('m-before', 'Before Midnight', m - 60 * MIN, m - 30 * MIN, 1),
       row('m-older', 'Night Before', m - DAY - 20 * MIN, m - DAY + 10 * MIN, 0), row('m-week', 'Nights Ago', m - 3 * DAY - 20 * MIN, m - 3 * DAY + 10 * MIN, 0)];
     const late = route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({now: m + 40 * MIN, sittings: rows, downloads: []})});
     await owner.route('**/api/activity', late); await owner.reload(); await owner.getByText('Midnight Quiet').waitFor();
@@ -2626,10 +2626,11 @@ if (shots) {
     assert.equal(await when('Midnight Quiet'), `Yesterday ${t['m-quiet'].from}, last heard ${t['m-quiet'].to}`, 'gone quiet after midnight: its start too');
     assert.equal(await when('Midnight Ended'), `Yesterday ${t['m-ended'].from} to ${t['m-ended'].to}`); assert.equal(await when('Before Midnight'), `${t['m-before'].from} to ${t['m-before'].to}`);
     assert.equal(await when('Night Before'), `${t['m-older'].fromDay} ${t['m-older'].from} to ${t['m-older'].toDay} ${t['m-older'].to}`); assert.equal(await when('Nights Ago'), `${t['m-week'].fromDay} ${t['m-week'].from} to ${t['m-week'].toDay} ${t['m-week'].to}`);
-    // Which version a sitting played, behind the line's ⋯ until pressed (or, in a card, hovered); no ⋯ where nothing more is known.
+    // Which version a sitting played, behind the line's ⋯ until pressed (or, in a card, hovered); no ⋯ where nothing more is known. One
+    // it switched from comes first, in the order they were started (learned:D-VR-3).
     const version = entry('Midnight Ended').getByRole('button', {name: 'Show details'}), held = entry('Midnight Ended').locator('.on-device');
     assert.equal(await version.getAttribute('aria-expanded'), 'false'); assert.equal((await held.innerText()).trim(), 'Strand · iPad⋯', 'folded');
-    await owner.mouse.move(0, 0); await version.click(); await owner.mouse.move(0, 0); assert.equal(await version.getAttribute('aria-expanded'), 'true'); assert.equal((await held.innerText()).trim(), 'Strand · iPad⋯\n1080p · 12.4 GB', 'unfolded, on a line of its own');
+    await owner.mouse.move(0, 0); await version.click(); await owner.mouse.move(0, 0); assert.equal(await version.getAttribute('aria-expanded'), 'true'); assert.equal((await held.innerText()).trim(), 'Strand · iPad⋯\n1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library', 'unfolded, on a line of its own');
     await version.click(); await owner.mouse.move(0, 0); assert.equal(await entry('Midnight Quiet').getByRole('button', {name: 'Show details'}).count(), 0); assert.equal(await entry('Midnight Quiet').locator('.on-device').textContent(), 'Strand · iPad');
     const under = async title => owner.locator('main h2.sub', {hasText: /^(Today|Yesterday|Earlier this week)$/}).evaluateAll((heads, name) => heads.find(head => [...(head.nextElementSibling?.querySelectorAll('.title') ?? [])].some(node => node.textContent === name))?.textContent, title);
     assert.deepEqual([await under('Midnight Quiet'), await under('Midnight Ended'), await under('Before Midnight'), await under('Night Before'), await under('Nights Ago')], ['Today', 'Today', 'Yesterday', 'Yesterday', 'Earlier this week']);

@@ -2291,6 +2291,51 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `src/activity.tsx` (versionLine), `migrations/0114_versions.sql`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), History and tracking.
 
+### D-VR-3 A play keeps every version it started, and a switch counts against the one left behind
+- Decided: 29 Dec, by the owner. Asked "each play would keep every version it started, in order, so a switch counts against the
+  version left behind. Should I add it to the hub's records?", they said "yes". It rests on their rule for counting (D-AD-5, amended 29
+  Dec; vision rule 12): "did the user see the failure? If so then why not count it. Someone saw that", and "Every failure is a metric
+  that helps us improve". What follows is mine, not the owner's rule, where not quoted.
+- Reason: a sitting kept one version. A report naming another version overwrote it (`version_id`, `version`, `source`), so Activity
+  showed only the version a play ended on, and a switch away from the hub's first pick left no trace. Seen 29 Dec on the owner's hub:
+  the owner switched versions at least three times on one show that day (an English dub first, then a Japanese release: D-AU-3), and
+  none of it was recorded. A version someone started and left is a failure they saw, whether it never played or played the wrong audio.
+- Rule:
+  - Each sitting keeps every version it started, in order (`tried`, migrations/0128; front.ts, note): one entry a version, `id` its own
+    id, `d` in brief (versionOf), `w` the source in one word (sourceWord), `t` the seconds into the sitting it started, `p` the position
+    it started at; the one left gets `e`, the position last heard on it. A report naming another version than the sitting's starts the
+    next entry; the first is written as the version becomes known (on the report that opens the sitting, when it names one). The
+    sitting's `version_id`, `version` and `source` stay the latest, as before.
+  - A switch is a version started after another in the same sitting (the same app and device within half an hour, as a sitting always
+    is: an app stops one version and starts the next). Going back to the first is a third entry and a second switch.
+  - A stop never starts a version where one is known: it ends the sitting, and one naming another version is the late stop of the one
+    left, which would otherwise read as a switch back. (Before this, a stop overwrote the version like any report.)
+  - Counted on Hub, Sources (found.ts, sourcesFound), against the source of each version left, in the same 30-day window and from the
+    same sittings as plays, a sitting taken back left out: in the amber line under the source's sentence (data.ts, failedSaid), after
+    what failed on its lookups, "Switched away from 3 times, 2 before it played" ("Switched away from once" alone; "each before it
+    played" when all were). Before it played: the position last heard on it no further than where it began.
+  - An app's own move to another version and the person's own pick both count, and the reports can't tell them apart: no app the hub
+    is known to move to another version by itself (nothing in L-RP-01 to L-RP-05 or players.md says one does; inferred, not measured),
+    and either would look the same, a stop and a start naming another version. Before it played is what the data can say: a version that never moved is one that failed to
+    start or was left at once (for its audio, say); one that moved played and was then left. The position is the one last noted:
+    a stop's at once, a playing report's once a minute (front.ts, EVERY; apps report every 5 to 10 s, L-RP-01), so an app that starts
+    the next version with no stop for the last may have a version that played under a minute read as before it played.
+  - On Activity, a play that switched says its versions in the order it started them, in its details after the place (activity.tsx,
+    switchedLine): "1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library", the last the one it ended on; nothing changes for a play
+    of one version. Mine: "then" in the order played, the brief's "after" read backwards, and a switch back reads plainly as a third.
+  - On the sitting, not a table of its own (mine): it is the sitting's, written in the statement that writes the sitting anyway, read
+    with it by Activity and Sources, scoped by hub, person, title and start as the sitting is, kept its 180 days and gone with it, the
+    person and the hub; in a backup as the sitting is. No new count table: Sources reads the window's sittings already.
+  - A sitting from before this has no `tried`: should it switch, its first entry is taken from its own columns, with no position, and
+    counts as a switch, never as before it played.
+- Cost: no new read or write on the report path: `tried` is set in the sitting's own insert or update (a JSON insert in SQLite), and
+  the sitting's `version_id` comes with the read of it that every noted report makes. Sources: one more statement in its batch, the
+  window's sittings again by sittings_hub_started, opening only those that switched. Activity: one more column of the rows it reads.
+- Code: `worker/front.ts` (note), `worker/found.ts` (sourcesFound), `worker/api.ts` (versionsLeft, readSittings), `src/data.ts`
+  (SourceCount, failedSaid), `src/activity.tsx` (switchedLine), `src/settings.tsx` (SourcesEditor), `migrations/0128_sittings_tried.sql`,
+  `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), History and tracking; [sources.md](../sources.md).
+
 ## Activity
 
 ### D-AC-1 Activity shows a week at a time; everything kept is reachable

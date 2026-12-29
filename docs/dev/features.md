@@ -277,7 +277,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   description, one sentence: "Played 38 times, 45% of plays. 9 of them nothing else had." (the second only when some), "Never played.
   It had streams on 230 of 412 lookups, but every play came from another source.", "No streams on any of 148 lookups.", "No lookups
   counted yet.", or, switched off, "Off, so nothing is counted for it." ("Off now. Played once while it was on, 1% of plays." when it
-  played in the window). A warning line in amber only when it failed ("Failed on 3 of 412 lookups · no answer in time on at least 2").
+  played in the window). A warning line in amber only when it failed ("Failed on 3 of 412 lookups · no answer in time on at least 2"),
+  or when a play left one of its versions for another in the same sitting ("· switched away from 3 times, 2 before it played", or
+  alone; before it played: the app never moved on from where it began; learned:D-VR-3).
   Most plays first, those off last, the order kept while the page is open. Had streams: lookups of a title's versions, while it was on
   for whoever looked, where AIOStreams' answer held a version of it; failed: an error stream naming it in that answer, or its own
   trouble message (a stream with no file, only a page to open, as Pithos sends when it can't reach Proteus); no answer in
@@ -301,7 +303,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 
 - **Activity** shows what was watched: how far in, which parts were played, on which device and roughly where, and which
   version played and where it came from ("1080p · 12.4 GB · Torrentio": the addon that found it, else the service that served it,
-  as AIOStreams names them; learned:D-VR-2), quietly beside the device, where the app said. Also downloads
+  as AIOStreams names them; learned:D-VR-2), quietly beside the device, where the app said. A play that switched version says each
+  in the order it started them ("1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library"; learned:D-VR-3). Also downloads
   ("download stopped at about 40%"), plays an app never reported ("watched about 37 min", from how long its file was read),
   plays an app went on with after it last sent their progress ("kept playing about 45 min without sending progress", from the first
   read after that to the last; "· marked as watched" too when the app ticked it, which is its finish), watchlist adds, drops and clears

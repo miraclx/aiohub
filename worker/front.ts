@@ -362,8 +362,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     // stopped a moment before, goes on as one, not two: shared, ownNow.)
     // (This device by its sign-in: two of one person's with the same name are two sittings. One with no screen, as a seat with none writes
     // (seatFor: a put-back, a watch session's lead) and rows from before screens were, is carried on.)
-    env.DB.prepare(`SELECT started, position, playing, paused, since, updated, parts, pauses, idle, reached, device, cut, still FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND (?5 OR (device = ?4 AND screen IN (?6, ''))) AND undone = 0 ORDER BY started DESC LIMIT 1`).bind(hub, seat.person, item, seat.on, counted ? 1 : 0, seat.screen),recordAt(env, seat, item)]), kind === 'mark' ? Promise.resolve('') : serverOf(env, seat, item, report.MediaSourceId)]);
-  const known = (found.results[0] ?? null) as Noted | null, latest = (sat.results[0] ?? null) as (Noted & {started: number; reached: number; device: string; cut: number; still: number}) | null;
+    env.DB.prepare(`SELECT started, position, playing, paused, since, updated, parts, pauses, idle, reached, device, cut, still, version_id FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND (?5 OR (device = ?4 AND screen IN (?6, ''))) AND undone = 0 ORDER BY started DESC LIMIT 1`).bind(hub, seat.person, item, seat.on, counted ? 1 : 0, seat.screen),recordAt(env, seat, item)]), kind === 'mark' ? Promise.resolve('') : serverOf(env, seat, item, report.MediaSourceId)]);
+  const known = (found.results[0] ?? null) as Noted | null, latest = (sat.results[0] ?? null) as (Noted & {started: number; reached: number; device: string; cut: number; still: number; version_id: string | null}) | null;
   // A file that runs longer than its listing (util.ts, pastListed): a report past the listed length by more than the margin says
   // so, and from then on the furthest second any report reached is kept (plays.over) and moved on as later ones go further. The
   // listed length itself stays as stored. `had`: how far it was known to run before this report. A tick is not a position.
@@ -419,6 +419,14 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // one word (`source`: sourceWord), each as the version record has it, none where it has none; all kept as they were when the version
   // played is not known. Not for a tick.
   const [playedId, playedAs, playedSubs, playedFrom] = played ? [played.id, played.d ?? null, played.u ?? null, played.w ?? null] : [null, null, null, null];
+  // Every version the sitting started, in order (`tried`, migrations/0128; learned:D-VR-3): a report naming another version than the
+  // sitting's starts it, as an entry after the one before (`id`, `d`, `w` as above; `t` the seconds into the sitting, `p` the position it
+  // started at), and the one left gets `e`, the position last heard on it (the row's, before this report). A switch: counted against
+  // the one left, by its source (found.ts), and said on Activity. A stop never starts one where one is known: it ends the sitting, and
+  // one naming another version is the late stop of the version left (an app stops one and starts the next), so the sitting keeps its
+  // version as it is (one naming the sitting's own still fills it in, as any report does). The first, as the version becomes known,
+  // alone; one from before `tried` was kept is taken from the row's own columns.
+  const tried = (since: number, at: number) => playedId ? JSON.stringify({id: playedId, ...(playedAs ? {d: playedAs} : {}), ...(playedFrom ? {w: playedFrom} : {}), t: Math.max(0, stamp - since), p: Math.round(at)}) : null;
   // (After a cut, a second later at least, as its start is its key.)
   const begins = after ? Math.max(stamp, after.started + 1) : stamp;
   // A play begun (a start report, or the report that opens a sitting), for what the person got of the open of this title within the last
@@ -442,8 +450,10 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
       return [env.DB.prepare(`UPDATE sittings SET position = ?1, playing = ?2, reports = CASE WHEN ?20 THEN reports ELSE 0 END + ?15, pace = CASE WHEN ?20 THEN pace * max(0.0, 1 - (?5 - updated) / ${PACE}.0) ELSE 0 END + ?15, still = ?21,
         played = CASE WHEN ?19 THEN ?5 WHEN playing AND NOT paused THEN CASE WHEN ?5 - updated <= ${PLAYING_HEARD} THEN ?5 ELSE updated END ELSE played END,
         paused = ?3, since = ?4, updated = ?5, place = ?6, net = ?7, parts = ?8, pauses = ?9, idle = ?10,
+        tried = CASE WHEN ?16 IS NULL OR ?16 IS version_id THEN tried WHEN version_id IS NULL THEN json_array(json(?24))
+          ELSE json_insert(json_set(coalesce(tried, json_array(json_object('id', version_id, 'd', version, 'w', source, 't', 0))), '$[#-1].e', position), '$[#]', json(?24)) END,
         version_id = coalesce(?16, version_id), version = CASE WHEN ?16 IS NULL THEN version ELSE ?17 END, subtitles = CASE WHEN ?16 IS NULL THEN subtitles ELSE ?22 END, source = CASE WHEN ?16 IS NULL THEN source ELSE ?23 END,
-        screen = CASE WHEN screen = '' THEN ?18 ELSE screen END WHERE hub = ?11 AND person = ?12 AND item = ?13 AND started = ?14`).bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started, reports, playedId, playedAs, seat.screen, playingNow, carry ? 1 : 0, still, playedSubs, playedFrom)];
+        screen = CASE WHEN screen = '' THEN ?18 ELSE screen END WHERE hub = ?11 AND person = ?12 AND item = ?13 AND started = ?14`).bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started, reports, kind === 'stop' && goes.version_id && goes.version_id !== playedId ? null : playedId, playedAs, seat.screen, playingNow, carry ? 1 : 0, still, playedSubs, playedFrom, tried(goes.started, at))];
     }
     // A stop with no sitting under way opens none: nothing was watched just then. A tick as watched is a line of its own
     // (parts "marked"), so Activity still shows it.
@@ -454,8 +464,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     // One carrying on a cut sitting (`after`) begins where that one was last heard, so what played across the cut is this one's, and
     // says which it follows (for Trakt, one play across it: trakt.ts, briefRun).
     const carried = after && kind === 'progress' ? watched({...after, parts: `${after.position}-${after.position}`, duration: length, art: '', over}, kind, at, pausedNow, stamp, before, true).parts : `${at}-${at}`;
-    return [env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, reached, version, subtitles, follows, screen, played, still, version_id, source) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?4, ?4, ?9, ?10, ?11, ?13, ?14, ?15, ?16, ?17, CASE WHEN ?18 THEN ?4 ELSE 0 END, ?4, ?19, ?20 WHERE NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND screen IN (?17, '') AND undone = 0 AND started > ?12)`)
-      .bind(hub, seat.person, item, begins, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : carried, latest?.started ?? -1, reached, playedAs, playedSubs, after?.started ?? 0, seat.screen, playingNow, playedId, playedFrom)];
+    return [env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, reached, version, subtitles, follows, screen, played, still, version_id, source, tried) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?4, ?4, ?9, ?10, ?11, ?13, ?14, ?15, ?16, ?17, CASE WHEN ?18 THEN ?4 ELSE 0 END, ?4, ?19, ?20, ?21 WHERE NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND screen IN (?17, '') AND undone = 0 AND started > ?12)`)
+      .bind(hub, seat.person, item, begins, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : carried, latest?.started ?? -1, reached, playedAs, playedSubs, after?.started ?? 0, seat.screen, playingNow, playedId, playedFrom, playedId ? `[${tried(begins, at)}]` : null)];
   };
   // Played or ticked here again, a title marked unwatched before (unmarked, below) is watched again: `unwatched` goes back to 0.
   // A row noted with no picture (their server did not answer then) is looked up once more, on its next start.

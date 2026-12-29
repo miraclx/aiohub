@@ -2003,7 +2003,9 @@ export const shippedNote = (id: string, debrid: string) => id === 'library' ? 'W
    `plays`, every play found, whichever source; `since`, while plays have been counted less than 30 days, when that began; `looked`,
    the same for lookups. Shown as one bar of the hub's plays over the sources (playsBar) and a sentence on each (sourceSaid). */
 // `retried`: of `had`, the lookups where it had streams only on another try within 10 minutes (learned:D-AD-5, amended 29 Dec).
-export interface SourceCount {found: number; only: number; asked: number; had: number; failed: number; late: number; retried: number}
+// `switched`: its versions a play started and left for another in the same sitting; `early`, of those, the ones left before the app said
+// they played on from where they began (learned:D-VR-3).
+export interface SourceCount {found: number; only: number; asked: number; had: number; failed: number; late: number; retried: number; switched: number; early: number}
 export interface SourcesFound {counts: Record<string, SourceCount>; plays: number; since?: number; looked?: number}
 const dayWord = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'});
 /* The window the counts are of, said once under the sources: "Counted for everyone in the hub since 25 Dec.", "… in the last 30
@@ -2048,12 +2050,17 @@ export function sourceSaid(count: SourceCount, plays: number, on: boolean) {
   if (!count.had) return `No streams on any of ${counted(count.asked, 'lookup', 'lookups')}.`;
   return `Never played. It had streams on ${count.had.toLocaleString('en-US')} of ${counted(count.asked, 'lookup', 'lookups')}${plays ? ', but every play came from another source' : ''}.`;
 }
-/* What went wrong on its lookups, or '' when nothing did: "Failed on 12 of 42 lookups · no answer in time on at least 2", "No answer in
-   time on at least 2 of 42 lookups". "At least": only an answer that says a source timed out counts (worker/streams.ts). */
-export function failedSaid(count: Pick<SourceCount, 'failed' | 'late' | 'asked'>) {
-  const of = counted(count.asked, 'lookup', 'lookups');
-  if (!count.failed) return count.late ? `No answer in time on at least ${count.late.toLocaleString('en-US')} of ${of}` : '';
-  return `Failed on ${count.failed.toLocaleString('en-US')} of ${of}${count.late ? ` · no answer in time on at least ${count.late.toLocaleString('en-US')}` : ''}`;
+/* What went wrong on its lookups and in its plays, or '' when nothing did: "Failed on 12 of 42 lookups · no answer in time on at least
+   2", "No answer in time on at least 2 of 42 lookups", then, when a play left one of its versions for another (learned:D-VR-3),
+   "switched away from 3 times, 2 before it played" ("Switched away from once" alone). "At least": only an answer that says a source timed
+   out counts (worker/streams.ts). */
+export function failedSaid(count: Pick<SourceCount, 'failed' | 'late' | 'asked'> & Partial<Pick<SourceCount, 'switched' | 'early'>>) {
+  const of = counted(count.asked, 'lookup', 'lookups'), n = count.switched ?? 0, early = Math.min(n, count.early ?? 0);
+  const lookups = !count.failed ? count.late ? `No answer in time on at least ${count.late.toLocaleString('en-US')} of ${of}` : ''
+    : `Failed on ${count.failed.toLocaleString('en-US')} of ${of}${count.late ? ` · no answer in time on at least ${count.late.toLocaleString('en-US')}` : ''}`;
+  if (!n) return lookups;
+  const switched = `${lookups ? 'switched' : 'Switched'} away from ${n === 1 ? 'once' : `${n.toLocaleString('en-US')} times`}${!early ? '' : n === 1 ? ', before it played' : early === n ? ', each before it played' : `, ${early.toLocaleString('en-US')} before it played`}`;
+  return lookups ? `${lookups} · ${switched}` : switched;
 }
 export const defaultSettings = (): Settings => ({
   quality: 'balanced', maxSizeGb: 25, languages: ['English'], cachedFirst: true, search: 'balanced',

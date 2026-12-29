@@ -2,6 +2,13 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-30
+
+- **Switching streams counts.** When someone starts a stream and switches to another partway, the hub now keeps every stream they
+  started, in order. Activity says them in the details, such as “1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library”, and
+  **Hub → Sources** says in amber how often each source’s streams were left for another, and how many of those before they played:
+  “Switched away from 3 times, 2 before it played”. Before, a play kept only the stream it ended on. learned:D-VR-3.
+
 ## 2026-12-29
 
 - **Anime opens in Japanese.** On **Original language**, the default, the stream at the top now has the language the title was made

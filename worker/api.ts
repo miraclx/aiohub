@@ -2676,6 +2676,13 @@ const alone = (whose: Whose) => !!whose && !whose.groups.length && whose.people.
 const within = (whose: Whose, column: string, n: number) => !whose ? '' : alone(whose) ? `AND ${column} = ?${n}`
   : `AND ${column} IN (SELECT value FROM json_each(?${n}, '$.p') UNION SELECT id FROM people WHERE hub = ?1 AND grp IN (SELECT value FROM json_each(?${n}, '$.g')))`;
 const whoseOf = (whose: Whose) => !whose ? '' : alone(whose) ? whose.people[0] : JSON.stringify({p: whose.people, g: whose.groups});
+/* The versions a sitting started and left for another, in order, as Activity says them (`tried`, front.ts note; learned:D-VR-3): none
+   when it played one, or its record can't be read. */
+export function versionsLeft(tried: string | null) {
+  let all: {d?: string | null; w?: string | null}[] = [];
+  try {const read = JSON.parse(tried ?? '[]'); if (Array.isArray(read)) all = read;} catch {all = [];}
+  return all.slice(0, -1).map(one => ({...(one?.d ? {version: one.d} : {}), ...(one?.w ? {source: one.w} : {})}));
+}
 /* Each sitting of the week to `to` as Activity reads it (sittingsOf, below), folded and with `moved` (src/data.ts, movedOn), before any
    is left out of the page; the tests ask it as of any moment (tests/entry.ts, /api/__test/heard). */
 export async function readSittings(env: Env, hub: string, time: number, to: number, whose: Whose) {
@@ -2685,8 +2692,9 @@ export async function readSittings(env: Env, hub: string, time: number, to: numb
   const upto = to < time ? to : Number.MAX_SAFE_INTEGER;
   // `version`: the version it played, in brief ("1080p · 12.4 GB"; front.ts, versionOf), when known; `source`, where that version came
   // from, in one word ("TorBox"; front.ts, sourceWord), when known; `subtitles`, the subtitle it started with as the hub chose it, said
-  // ("English · Full (Always)"; front.ts, subtitlePick), when known. (Its own id, `version_id`, stays in the database.)
-  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, s.played, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.still, s.version, s.source, s.subtitles, s.cut, t.together, t.lead, t.lead_started FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item LEFT JOIN together_plays t ON t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${within(whose, 's.person', 4)} ORDER BY s.updated DESC LIMIT 1000`).bind(...(whose ? [hub, to - WEEK, upto, whoseOf(whose)] : [hub, to - WEEK, upto])).all();
+  // ("English · Full (Always)"; front.ts, subtitlePick), when known. (Its own id, `version_id`, stays in the database.) `before`: the
+  // versions it started and left for another, in order, each as `version` and `source` say it, when it switched (`tried`; learned:D-VR-3).
+  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, s.played, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.pace, s.still, s.version, s.source, s.subtitles, s.tried, s.cut, t.together, t.lead, t.lead_started FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item LEFT JOIN together_plays t ON t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${within(whose, 's.person', 4)} ORDER BY s.updated DESC LIMIT 1000`).bind(...(whose ? [hub, to - WEEK, upto, whoseOf(whose)] : [hub, to - WEEK, upto])).all();
   // One with too little played is left out once it is over (see brief); while it may still be playing, it shows; and when an app ticked it.
   // A title marked unwatched after it was played is a line of its own (front.ts, unmarked: `undone`), always shown.
   // A stretch in which nothing was played, the player only opened again where it was left (the app back from sleep, paused on
@@ -2763,7 +2771,7 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
     const counted = row.lead !== row.person && (!playedOn.has(key) || playedOn.get(key) === row.device);
     return {together: key, with: people.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)), ...(counted ? {counted: 1} : {})};
   };
-  return kept.map(row => {const {over, reached, undone, reports, pace: _, cut: _cut, still: _still, version, source, subtitles, together: __, lead: ___, lead_started: ____, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; source: string | null; subtitles: string | null} & Shared, whole = {...bare, ...(version ? {version} : {}), ...(source ? {source} : {}), ...(subtitles ? {subtitles} : {}), ...sharedOf(row as Row & Shared), ...askedOf(row as Row & Shared), ...askable(row as Row & Shared & {over: number; reached: number})}, rest = {...whole, ...(using(row) ? {used: reports} : {}), ...left(row)}; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
+  return kept.map(row => {const {over, reached, undone, reports, pace: _, cut: _cut, still: _still, version, source, subtitles, tried, together: __, lead: ___, lead_started: ____, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; source: string | null; subtitles: string | null; tried: string | null} & Shared, before = versionsLeft(tried), whole = {...bare, ...(version ? {version} : {}), ...(source ? {source} : {}), ...(subtitles ? {subtitles} : {}), ...(before.length ? {before} : {}), ...sharedOf(row as Row & Shared), ...askedOf(row as Row & Shared), ...askable(row as Row & Shared & {over: number; reached: number})}, rest = {...whole, ...(using(row) ? {used: reports} : {}), ...left(row)}; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
 }
 /* ---------- backups (backup.ts) ---------- */
 /* A backup is begun with the manager's password again, as Advanced is: it holds the hub's keys and everyone's app passwords. It answers

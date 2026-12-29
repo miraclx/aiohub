@@ -1295,6 +1295,31 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
     assert.deepEqual(await playedBy('test', 'film-src'), ['srcown2', '1080p · 706 MB', 'Pithos', '1080p · 706 MB · Pithos']);
     assert.deepEqual(await playedBy('aio', 'src-own-2'), ['srcown2', '1080p · 706 MB', 'Pithos', '1080p · 706 MB · Pithos']);
     assert.deepEqual(await playedBy('nuvio', 'src-own-3'), ['srcown3', '720p · 1.5 GB', null, '720p · 1.5 GB']);
+    // Every version a sitting started, in order (front.ts, note: `tried`; learned:D-VR-3). One version: the one entry, from where it
+    // began, and nothing more on Activity. Another started in the same sitting is a switch: the one left gets the position last heard on
+    // it, and Activity says them in order, the one it ended on last. A stop naming the version left, come after the next began (an app
+    // stops one and starts the next), changes nothing; going back to the first is a third entry.
+    {
+      const tried = () => {const [row] = sql("SELECT tried, playing, version_id FROM sittings WHERE item = 'film-src'"); return row ? {...row, tried: JSON.parse(row.tried ?? 'null')} : null;};
+      const report = async (path, MediaSourceId, seconds, until) => {
+        assert.equal((await stranger('POST', `${at}/Sessions/Playing${path}`, {ItemId: 'film-src', MediaSourceId, PositionTicks: seconds * 1e7}, as.aio)).status, 204);
+        for (let i = 0; i < 50 && !until(tried()); i++) await new Promise(done => setTimeout(done, 100));
+        assert.ok(until(tried()), `${path || 'start'} ${MediaSourceId}`); return tried().tried.map(({t, ...one}) => (assert.ok(t >= 0 && t < 60), one));
+      };
+      const shown = async () => {const line = (await owner('GET', '/api/activity')).body.sittings.find(row => row.item === 'film-src'); return [line.before, line.version, line.source];};
+      sql("DELETE FROM sittings WHERE item = 'film-src'; DELETE FROM plays WHERE item = 'film-src'");
+      const LIBRARY = {id: 'srcown1', d: '2160p · 8.2 GB', w: 'Library'}, PITHOS = {id: 'srcown2', d: '1080p · 706 MB', w: 'Pithos'};
+      assert.deepEqual(await report('', 'src-own-1', 0, row => row?.tried?.length === 1), [{...LIBRARY, p: 0}]);
+      assert.deepEqual(await shown(), [undefined, '2160p · 8.2 GB', 'Library'], 'one version: no before');
+      assert.deepEqual(await report('/Stopped', 'src-own-1', 40, row => row?.playing === 0), [{...LIBRARY, p: 0}], 'its own stop changes nothing');
+      assert.deepEqual(await report('', 'src-own-2', 0, row => row?.tried?.length === 2), [{...LIBRARY, p: 0, e: 40}, {...PITHOS, p: 0}]);
+      assert.deepEqual(await shown(), [[{version: '2160p · 8.2 GB', source: 'Library'}], '1080p · 706 MB', 'Pithos']);
+      assert.deepEqual(await report('/Stopped', 'src-own-1', 41, row => row?.playing === 0), [{...LIBRARY, p: 0, e: 40}, {...PITHOS, p: 0}], 'a late stop of the one left');
+      assert.equal(tried().version_id, 'srcown2');
+      assert.deepEqual(await report('', 'src-own-1', 30, row => row?.tried?.length === 3), [{...LIBRARY, p: 0, e: 40}, {...PITHOS, p: 0, e: 41}, {...LIBRARY, p: 30}], 'back to the first');
+      assert.deepEqual(await shown(), [[{version: '2160p · 8.2 GB', source: 'Library'}, {version: '1080p · 706 MB', source: 'Pithos'}], '2160p · 8.2 GB', 'Library']);
+      assert.equal(sql("SELECT count(*) AS n FROM sittings WHERE item = 'film-src'")[0].n, 1, 'one sitting throughout');
+    }
     // A file asked for by the Id the exchange gave it: the download says the same version.
     assert.ok((await stranger('GET', `${at}/Videos/film-src/stream.mkv?static=true&MediaSourceId=src-own-2`, undefined, {...as.test, range: 'bytes=0-'})).status < 400);
     for (let i = 0; i < 50 && !sql("SELECT count(*) AS n FROM fetches WHERE item = 'filmsrc'")[0].n; i++) await new Promise(done => setTimeout(done, 100));
@@ -2037,7 +2062,7 @@ test('a Stream server called off because the other answered first is not logged 
    kept, said from their first day counted (`looked`) until that is before the window, and from today while there are none. */
 test('Sources counts the last 30 days once counting has run that long, and since the hub began when it began later (learned:D-AD-4, D-AD-5)', {skip: !process.features.typescript}, async () => {
   const {env, run} = await memoryDb(), {sourcesFound, COUNTED_FROM} = await bundled("export {sourcesFound, COUNTED_FROM} from './worker/found';"), DAY = 86400, time = COUNTED_FROM + 45 * DAY;
-  const addons = [{id: 'library', name: 'Your library'}, {id: 'torrentio', name: 'Torrentio'}], dayOf = at => new Date(at * 1000).toISOString().slice(0, 10), none = {asked: 0, had: 0, failed: 0, late: 0, retried: 0};
+  const addons = [{id: 'library', name: 'Your library'}, {id: 'torrentio', name: 'Torrentio'}], dayOf = at => new Date(at * 1000).toISOString().slice(0, 10), none = {asked: 0, had: 0, failed: 0, late: 0, retried: 0, switched: 0, early: 0};
   run('INSERT INTO hubs (id, code, owner, data, created) VALUES (?, ?, ?, ?, ?)', ['h', 'c', 'o', '{}', COUNTED_FROM - DAY]);
   run('INSERT INTO versions (hub, person, item, at, items) VALUES (?, ?, ?, ?, ?)', ['h', 'p', 'film', time - DAY, JSON.stringify({v: {a1: {a: 'Torrentio'}}})]);
   for (const started of [time - DAY, time - 31 * DAY]) run('INSERT INTO sittings (hub, person, item, started, updated, played, source) VALUES (?, ?, ?, ?, ?, ?, ?)', ['h', 'p', 'film', started, started + 60, started + 30, 'Torrentio']);
@@ -2050,9 +2075,30 @@ test('Sources counts the last 30 days once counting has run that long, and since
   const counts = (hub, ago, source, asked, had, failed, late) => run('INSERT INTO source_counts (hub, day, source, asked, had, failed, late) VALUES (?, ?, ?, ?, ?, ?, ?)', [hub, dayOf(time - ago * DAY), source, asked, had, failed, late]);
   counts('h', 1, 'torrentio', 10, 7, 2, 1); counts('h', 3, 'torrentio', 5, 5, 0, 0); counts('h', 3, 'library', 15, 4, 0, 0); counts('other', 1, 'torrentio', 99, 99, 99, 99);
   let got = await sourcesFound(env, 'h', addons, time);
-  assert.deepEqual([got.counts.torrentio, got.counts.library, got.looked], [{found: 1, only: 1, asked: 15, had: 12, failed: 2, late: 1, retried: 0}, {found: 0, only: 0, asked: 15, had: 4, failed: 0, late: 0, retried: 0}, Date.parse(`${dayOf(time - 3 * DAY)}T00:00:00Z`) / 1000]);
+  assert.deepEqual([got.counts.torrentio, got.counts.library, got.looked], [{found: 1, only: 1, asked: 15, had: 12, failed: 2, late: 1, retried: 0, switched: 0, early: 0}, {found: 0, only: 0, asked: 15, had: 4, failed: 0, late: 0, retried: 0, switched: 0, early: 0}, Date.parse(`${dayOf(time - 3 * DAY)}T00:00:00Z`) / 1000]);
   counts('h', 32, 'torrentio', 40, 40, 40, 40); got = await sourcesFound(env, 'h', addons, time);
   assert.deepEqual([got.counts.torrentio.asked, 'looked' in got], [15, false]);
+});
+/* Switched away from (worker/found.ts, sourcesFound; learned:D-VR-3): each version a sitting started and left for another, by the word
+   kept with it, counted against its source; `early`, those left before the position last heard on them moved on from where they began.
+   The version a sitting ended on is never counted; nor one whose source is no longer listed or not known, a line taken back, another
+   hub's, or one before the window. One from before positions were kept counts, never as early. */
+test('Sources counts a version a play left for another against its source, and how many were left before they played (learned:D-VR-3)', {skip: !process.features.typescript}, async () => {
+  const {env, run} = await memoryDb(), {sourcesFound, COUNTED_FROM} = await bundled("export {sourcesFound, COUNTED_FROM} from './worker/found';"), DAY = 86400, time = COUNTED_FROM + 40 * DAY;
+  const addons = [{id: 'library', name: 'Your library'}, {id: 'torrentio', name: 'Torrentio'}, {id: 'comet', name: 'Comet'}];
+  run('INSERT INTO hubs (id, code, owner, data, created) VALUES (?, ?, ?, ?, ?)', ['h', 'c', 'o', '{}', COUNTED_FROM]);
+  const sat = (hub, person, ago, source, tried, undone = 0) => run('INSERT INTO sittings (hub, person, item, started, updated, played, source, tried, undone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [hub, person, 'film', time - ago * DAY, time - ago * DAY + 600, time - ago * DAY + 500, source, JSON.stringify(tried), undone]);
+  const one = (id, w, t, p, e) => ({id, d: '1080p · 1 GB', ...(w ? {w} : {}), t, ...(p === undefined ? {} : {p}), ...(e === undefined ? {} : {e})});
+  sat('h', 'ada', 1, 'Torrentio', [one('a', 'Torrentio', 0, 0)]);
+  sat('h', 'ada', 2, 'Library', [one('c', 'Comet', 0, 0, 0), one('l', 'Library', 9, 0)]);
+  sat('h', 'ben', 3, 'Torrentio', [one('a', 'Torrentio', 0, 0, 300), one('c', 'Comet', 320, 300, 300), one('a', 'Torrentio', 340, 300)]);
+  sat('h', 'ben', 4, 'Library', [{...one('a', 'Torrentio', 0), d: null, e: 100}, one('l', 'Library', 30, 0)]);
+  sat('h', 'ben', 5, 'Library', [one('x', 'Gone', 0, 0, 0), one('y', '', 5, 0, 0), one('l', 'Library', 9, 0)]);
+  sat('h', 'cy', 6, 'Library', [one('c', 'Comet', 0, 0, 0), one('l', 'Library', 9, 0)], 1);
+  sat('other', 'ada', 1, 'Library', [one('c', 'Comet', 0, 0, 0), one('l', 'Library', 9, 0)]);
+  sat('h', 'cy', 35, 'Library', [one('c', 'Comet', 0, 0, 0), one('l', 'Library', 9, 0)]);
+  const got = await sourcesFound(env, 'h', addons, time), left = id => [got.counts[id].switched, got.counts[id].early];
+  assert.deepEqual([left('torrentio'), left('comet'), left('library')], [[2, 0], [2, 2], [0, 0]]);
 });
 /* What Sources says of each source and of the hub's plays (src/data.ts, sourceSaid, playsBar, failedSaid; learned:D-AD-5, amended
    28 Dec): the sentence for each case, one play said "once", a share under a half "<1%"; the bar's parts the most first in each source's
@@ -2074,6 +2120,10 @@ test('each source’s sentence on Sources says what it did, and the hub’s play
   assert.equal(sourceSaid(count(4, 0, 42, 27), 65, false), 'Off now. Played 4 times while it was on, 6% of plays.');
   assert.deepEqual([failedSaid(count(0, 0, 42, 30, 12)), failedSaid(count(0, 0, 42, 30, 12, 2)), failedSaid(count(0, 0, 1, 0, 0, 1)), failedSaid(count(0, 0, 42, 30))],
     ['Failed on 12 of 42 lookups', 'Failed on 12 of 42 lookups · no answer in time on at least 2', 'No answer in time on at least 1 of 1 lookup', '']);
+  // A version a play left for another (learned:D-VR-3): after what failed on its lookups, or alone; how many before it played, when any.
+  const left = (switched, early, failed = 0) => failedSaid({...count(5, 0, 42, 30, failed), switched, early});
+  assert.deepEqual([left(3, 2, 12), left(3, 0), left(1, 1), left(1, 0), left(4, 4), left(0, 0)],
+    ['Failed on 12 of 42 lookups · switched away from 3 times, 2 before it played', 'Switched away from 3 times', 'Switched away from once, before it played', 'Switched away from once', 'Switched away from 4 times, each before it played', '']);
   const addons = [{id: 'library', name: 'Your library'}, {id: 'torrentio', name: 'Torrentio'}, {id: 'comet', name: 'Comet'}];
   assert.deepEqual(playsBar({plays: 10, counts: {library: count(2, 0, 9, 3), torrentio: count(7, 1, 9, 8), comet: count(0, 0, 9, 4)}}, addons).map(({name, hue, said}) => [name, hue, said]),
     [['Torrentio', 'var(--source-2)', '70%'], ['Your library', 'var(--source-1)', '20%'], ['Other', 'var(--track)', '10%']]);

@@ -44,6 +44,11 @@ its name and share under it, such as “Torrentio 45%”. Under each source, one
 A source with plays nothing else had is worth keeping. One that is never played, or has no streams, only makes every lookup a little
 slower, and you can switch it off. Only you see the counts.
 
+When something goes wrong, a line in amber says so under the sentence: lookups it failed, and the times someone started one of its
+streams and switched to another during the play, such as “Switched away from 3 times, 2 before it played”. Before it played means the
+app never moved on from where that stream began: it didn’t start, or it was left at once, for its audio, say. Either way someone saw
+it let them down.
+
 The hub checks each source you added by link every 15 minutes. One that stops answering, or stops finding streams it found before,
 says so on its card, such as “Not finding streams since 2:10 AM”, and on **Needs a look**, and you get one notification. A source
 gets 15 seconds to find streams, as your apps give it. Once it works two checks in a row, the line goes by itself, so a source that

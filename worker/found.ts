@@ -13,12 +13,18 @@
      app didn't go through their AIOMetadata), none is claimed.
    - Lookups (streams.ts, SOURCE_COUNTS): asked, while it was on for whoever looked; had streams; failed; late (it said it timed out).
      A source switched on partway through the window counts only the lookups after: nothing is written for one that is off.
+   - Switched away from (learned:D-VR-3): versions of it a sitting started and left for another in the same sitting (`tried`, front.ts
+     note), by the word kept with each; `early`, of those, the ones left before the app said they moved on from where they started (the
+     position last heard on it no further than where it began). A version from a sitting from before `tried` was kept, with no position
+     of its own, is counted, never as early. Whether the person or the app moved on can't be told from the reports, so both count:
+     either way someone saw it fail them. In the same window as plays, from the same sittings.
    AIOStreams keeps one copy of a file several sources found (D-VR-2), so the credit goes to the source whose copy it kept.
    The window: the last COUNTED days. Plays are counted since COUNTED_FROM, the day the version record shipped, or the hub's own
    creation when later (`since`, for "since 25 Dec" until then); lookups since the first day counted for the hub, of the days kept
    (`looked`, until that is before the window), and with none counted yet, from today.
-   Cost: one batch, three statements: the hub's created; the window's sittings by sittings_hub_started and fetches by
-   fetches_titled_at, each with its own record row by key; the lookup counts kept by their key (hub, day), a row a source a day, 35 days at most. */
+   Cost: one batch, four statements: the hub's created; the window's sittings by sittings_hub_started and fetches by
+   fetches_titled_at, each with its own record row by key; the lookup counts kept by their key (hub, day), a row a source a day, 35 days at
+   most; the window's sittings again by sittings_hub_started, for the versions left (only those that switched are opened). */
 import type {Env} from './util';
 import {now} from './util';
 import {sourceNames} from './native';
@@ -32,7 +38,7 @@ const named = (person: string, item: string) => `(SELECT json_group_array(DISTIN
 const dayOf = (time: number) => new Date(time * 1000).toISOString().slice(0, 10);
 export async function sourcesFound(env: Env, hub: string, addons: {id: string; name: string; custom?: boolean}[], time = now()): Promise<SourcesFound> {
   const from = Math.max(time - COUNTED * 86400, COUNTED_FROM), first = dayOf(time - (COUNTED - 1) * 86400);
-  const [made, found, looked] = await env.DB.batch([
+  const [made, found, looked, left] = await env.DB.batch([
     env.DB.prepare('SELECT created FROM hubs WHERE id = ?').bind(hub),
     env.DB.prepare(`SELECT source, named, count(*) AS n FROM (
       SELECT s.source AS source, ${named('s.person', "replace(lower(s.item), '-', '')")} AS named FROM sittings s WHERE s.hub = ?1 AND s.started > ?2 AND s.source IS NOT NULL AND s.played > 0 AND s.undone = 0 AND s.follows = 0
@@ -41,10 +47,14 @@ export async function sourcesFound(env: Env, hub: string, addons: {id: string; n
     // (Every day kept, a few more than the window, so a hub counting for longer than it is told apart from one that began inside it.)
     env.DB.prepare(`SELECT source, sum(iif(day >= ?2, asked, 0)) AS asked, sum(iif(day >= ?2, had, 0)) AS had, sum(iif(day >= ?2, failed, 0)) AS failed, sum(iif(day >= ?2, late, 0)) AS late, sum(iif(day >= ?2, retried, 0)) AS retried, min(day) AS first
       FROM source_counts WHERE hub = ?1 AND day >= ?3 GROUP BY source`).bind(hub, first, dayOf(time - SOURCE_COUNTS_KEEP * 86400)),
+    // (Every entry of `tried` but the last, the version the sitting ended on.)
+    env.DB.prepare(`SELECT json_extract(e.value, '$.w') AS source, count(*) AS n, sum(iif(json_extract(e.value, '$.e') <= json_extract(e.value, '$.p'), 1, 0)) AS early
+      FROM sittings s, json_each(s.tried) e WHERE s.hub = ?1 AND s.started > ?2 AND s.tried IS NOT NULL AND s.undone = 0 AND e.key < json_array_length(s.tried) - 1 AND json_extract(e.value, '$.w') IS NOT NULL
+      GROUP BY 1`).bind(hub, from),
   ]);
   // Each name to its source, the first in the list's order taking a name two share.
   const by = new Map<string, string>(), counts: SourcesFound['counts'] = {};
-  for (const addon of addons) {counts[addon.id] = {found: 0, only: 0, asked: 0, had: 0, failed: 0, late: 0, retried: 0}; for (const name of sourceNames(addon)) if (!by.has(name)) by.set(name, addon.id);}
+  for (const addon of addons) {counts[addon.id] = {found: 0, only: 0, asked: 0, had: 0, failed: 0, late: 0, retried: 0, switched: 0, early: 0}; for (const name of sourceNames(addon)) if (!by.has(name)) by.set(name, addon.id);}
   let plays = 0;
   for (const row of found.results as {source: string; named: string | null; n: number}[]) {
     plays += row.n;
@@ -52,6 +62,10 @@ export async function sourcesFound(env: Env, hub: string, addons: {id: string; n
     let names: string[] = []; try {names = JSON.parse(row.named ?? '[]') as string[];} catch {names = [];}
     counts[id].found += row.n;
     if (names.length && names.every(name => by.get(name) === id)) counts[id].only += row.n;
+  }
+  for (const row of left.results as {source: string; n: number; early: number | null}[]) {
+    const id = by.get(row.source); if (!id) continue;
+    counts[id].switched += row.n; counts[id].early += row.early ?? 0;
   }
   let began = '';
   for (const row of looked.results as {source: string; asked: number; had: number; failed: number; late: number; retried: number; first: string}[]) {

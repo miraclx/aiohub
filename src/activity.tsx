@@ -17,6 +17,9 @@ export interface Noted {art?: string; person: string; item: string; started: num
   /* The version played in this sitting, in brief: its resolution and size ("1080p · 12.4 GB"; worker/front.ts, versionOf), and where it
      came from, in one word: the source that found it, else the service that served it ("Torrentio"; worker/front.ts, sourceWord). */
   version?: string; source?: string;
+  /* The versions it started and left for another, in order, each said as `version` and `source` are (worker/api.ts, versionsLeft;
+     learned:D-VR-3): none when it played one. */
+  before?: {version?: string; source?: string}[];
   /* The subtitle it started with as the hub chose it by their Subtitles, said: the track, or none, and why ("English · Full (Always)";
      worker/front.ts, subtitlePick). Kept, not shown (the owner, 9 Dec: it is for finding a fault; learned:L-PL-04). */
   subtitles?: string;
@@ -86,7 +89,7 @@ function told(row: Noted, now: number, code: string, old = false): Play | null {
     : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * FINISHED_AT ? ' · marked as watched' : finished(row) ? ' · finished' : share ? ` · stopped at ${Math.min(share, FINISHED_PCT - 1)}%` : '';
   const when = ran(row, days, heard, quiet, now);
   const parts = joined(partsOf(row)), seen = whole && row.parts ? parts.map(([a, b]) => [a / whole * 100, (b - a) / whole * 100] as [number, number]) : undefined;
-  return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && !finished(row)) ? share : undefined, on: row.device || 'An app', version: versionLine(row), where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && !finished(row)) ? share : undefined, on: row.device || 'An app', version: switchedLine(row), where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
     live: heard, quiet: quiet && days === 0, when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week',
     ...(row.together && row.with && row.with.length > 1 ? {together: row.together, with: row.with, item: row.item, started: row.started, ...(row.counted ? {counted: true} : {})} : {}),
     ...(row.asked?.length ? {asked: row.asked} : {}), ...(row.askable ? {askable: true, item: row.item, started: row.started, ...(row.asking ? {asking: row.asking} : {})} : {})};
@@ -201,6 +204,9 @@ const placeOf = (row: {place?: string | null; net?: string | null}) => row.place
 /* The version a play or a download had, as its details say it: the version in brief, then where it came from in one word ("1080p ·
    706 MB · Torrentio"; learned:D-VR-2), either alone when only it is known. */
 const versionLine = (row: {version?: string; source?: string}) => [row.version, row.source].filter(Boolean).join(' · ') || undefined;
+/* A play's versions as its details say them, in the order it started them, when it switched (learned:D-VR-3): "1080p · 647 MB · Comet,
+   then 1080p · 397 MB · Library", the last the one it ended on; one version as versionLine says it. */
+const switchedLine = (row: {version?: string; source?: string; before?: {version?: string; source?: string}[]}) => [...(row.before ?? []), row].map(versionLine).filter(Boolean).join(', then ') || undefined;
 function brief(net?: string | null) {
   let name = (net ?? '').split(',')[0].trim();
   for (let shorter = name.replace(ENDINGS, ''); shorter && shorter !== name; shorter = name.replace(ENDINGS, '')) name = shorter;
