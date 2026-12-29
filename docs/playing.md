@@ -72,6 +72,10 @@ Under **Playback**:
 No **Playback** tab on your page? Your manager sets these for you. Some apps keep an audio or subtitle choice of their own, and
 [Your apps](apps.md) says what to set in each.
 
+Managers can see which apps follow these. Under **Hub → Playback**, **Audio and subtitles in each app** has a line for each app:
+“Played the audio the hub picked in 14 of 16 plays, and the subtitle in 9 of 16.” An app that never tells the hub what it plays
+reads “Doesn’t say”, and plays where the hub picked nothing, such as a file with one audio track, are counted on their own.
+
 <br clear="right">
 
 ## Your place

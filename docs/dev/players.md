@@ -70,6 +70,10 @@ What this means for the hub:
   (`DefaultAudioStreamIndex`, and the file's own default mark, `IsDefault`, moved to it: the title's original language by default, from its `OriginalLanguage` or TMDB's), over the track 1
   AIOMetadata gives every version, and its starting subtitle is then picked against that track. An app that plays the server's
   default track follows it; one with an audio choice of its own may keep that. Re-check in each app with a dual-audio anime film.
+- **Whether each app plays the picks** (learned:D-AU-2, from 29 Dec): counted from every app's own play reports
+  (`AudioStreamIndex`, `SubtitleStreamIndex`) against the version's picks, once a sitting, by app and day: Hub, Playback, "Audio and
+  subtitles in each app". Strand and Nuvio said neither in Dec (learned:L-PL-10), so they read "Doesn’t say"; the card is where a
+  re-check of the two rows above starts.
 - **Subtitle names** (learned:L-PL-06): a track whose name says no language (AIOMetadata names a file's own track by its format:
   "subrip") is named for the apps: its language ("English", else "Unknown language"), its own title, "OpenSubtitles" for one from a
   subtitle source, and Forced or SDH ("English · OpenSubtitles"). So is a file's own track labelled by its language and format alone

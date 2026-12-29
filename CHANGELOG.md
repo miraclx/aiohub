@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-29
 
+- **Which apps follow your Audio and Subtitles.** Under **Hub → Playback**, a new card, **Audio and subtitles in each app**, says
+  for each app whether it played the audio and subtitle the hub picked: “Played the audio the hub picked in 14 of 16 plays, and the
+  subtitle in 9 of 16.” It also says when the track changed partway through a play, when an app doesn’t say what it plays, and
+  plays where the hub had nothing to pick. Counted once a play, by app, for the last 30 days; never a title or a person. Privacy
+  says so. learned:D-AU-2.
 - **Name your servers.** Under **Hub → Status → Servers**, any server can have a name. A public one comes named by the uptime
   tracker; your own you can name yourself, Harbor or Home box, as you add it or under **Name** in its details, and your name wins.
   Each row now shows the server’s address under its name, so you always know which server it is. The lines under each list, the

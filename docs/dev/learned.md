@@ -1756,6 +1756,47 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Re-check: Nuvio, not yet tried; after an AIOMetadata update (it may pick itself; their server reported 4.3.1 on 14 Dec).
 - Home: [features.md](features.md), Playback (Which audio plays).
 
+### D-AU-2 Each app's plays of the hub's audio and subtitle picks are counted, and shown to the manager
+- Decided: 29 Dec, by the owner: asked whether the apps have been well behaved, playing the audio and subtitle the hub picks, they gave
+  the go for a per-app count of it. What follows the go (how it is counted, kept and said) is mine.
+- Reason: the hub picks both for every version it answers with (D-AU-1, L-PL-02) and never knew what was played. Odin says it in its
+  reports; Strand and Nuvio said neither in Dec (L-PL-10). The temporary count of 9 to 17 Dec counted reports, not plays, and was read
+  by hand; this one is per play and on the page.
+- Rule (mine):
+  - The pick is kept with the version (front.ts, offered: `ai` and `si` in the version record, -1 for subtitles off, absent for none),
+    from the answer the app was given: `si` is subtitlePick's index, `ai` audioPick's by the original language the answer was picked
+    by. A pick no longer made is taken out, so nothing compares against an old one.
+  - Each sitting counts once in each kind, at the first report the hub notes of it (tracks.ts, tracksMarked): followed (the track
+    its reports named is the pick), switched (another; subtitles off against on either way), not said (no report has named one yet),
+    no pick (the hub picked none: one audio track, no subtitles, the file's own choice, no original language; or the version is not
+    known). The last two move once a later report names the track or the version (the count taken from where it was); the first two
+    are final, and a track named later that differs counts the sitting once under `later` (changed partway). The track counted is
+    the last one any report of the sitting named, so an app that says it on start and progress but not on stop (Odin) is followed.
+    Not counted: a tick, and a report counted for someone else in a watch session (the leader's own sitting counts the play).
+  - Shown under Hub, Playback, below Audio and Subtitles, the manager's alone (GET /api/tracks): "Audio and subtitles in each app",
+    a line per app with a counted play in the last 30 days, the most plays first, its plays beside its name: "Played the audio the
+    hub picked in 14 of 16 plays, and the subtitle in 9 of 16." (each out of the plays the app said and the hub picked), then only
+    what happened: "Changed partway through: subtitles in 3.", "Doesn’t say which audio or subtitle it plays." (a kind it never said
+    where the hub picked), "Didn’t say which audio in 4.", "Nothing picked by the hub: audio in 3." Under it, "Counted since 29 Dec."
+    Nothing shows while no play is counted.
+- Kept: track_counts (migrations/0124), one row a hub, UTC day (the sitting's start) and app (devices.app): followed, switched,
+  unsaid, nopick and later, for audio and for subtitles. Counts only: never a title, a track's language or a person. Each sitting's
+  first count lets the hub's days past 35 go; they go with the hub; never in a backup. The sitting keeps its marks (`tracks`: the
+  count it is in and the last index named, per kind), which go with it.
+- Cost: no new read and no write of its own on the report path. The pick comes with the version record and the marks with the
+  sitting, both read already by every noted report (a progress report at most once a minute: the 5 to 10 s reports between are
+  never read or written). The marks are written in the sitting's own statement; the counts' upsert (and with a sitting's first
+  count, the delete of old days) joins the same batch only when a count changes: once a sitting, and again for a move or a change
+  partway: the app's row of the day written (one row and its key), the sitting looked up by its key for the guard, and old days
+  found by (hub, day). GET /api/tracks: one statement, the hub's rows by (hub, day). No cron: nothing new under Background work.
+- Code: `worker/tracks.ts` (tracksMarked, tracksCounted, tracksFound), `worker/front.ts` (note, offered, Known), `worker/api.ts`
+  (GET /api/tracks, hub deletion), `worker/util.ts` (API_WORDS), `worker/backup.ts` (PLACES), `migrations/0124_track_counts.sql`, `src/data.ts` (TracksFound,
+  tracksSaid, tracksWhen), `src/settings.tsx` (TracksCard), `src/styles.css`, `src/sample/fake.ts`, `scripts/record-sample.mjs`,
+  `tests/api.test.mjs`, `tests/browser.mjs`
+- Re-check: once a week of plays is counted, which apps follow; then the Re-checks of D-AU-1 and L-PL-02 for Nuvio read from the card.
+- Home: [features.md](features.md), Audio and subtitles in each app; [players.md](players.md); [playing.md](../playing.md);
+  [PRIVACY.md](../../PRIVACY.md), Audio and subtitle counts.
+
 ### L-PL-03 Nuvio's "+" is its own library
 - Tags: players, trakt, mdblist
 - Seen: Nuvio's "+" on a title sent nothing to the hub (no FavoriteItems, no UserData in 25 minutes of logs around it) and

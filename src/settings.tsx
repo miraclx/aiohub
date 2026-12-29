@@ -4,8 +4,8 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {own, resetIn} from './live';
-import {FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, REVIEW_KIND, addonTroubleSaid, addonWhen, failedSaid, foundWhen, playsBar, sourceSaid, shippedNote} from './data';
-import type {AudioMode, ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SourcesFound, SubtitleMode, Watched} from './data';
+import {FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, REVIEW_KIND, addonTroubleSaid, addonWhen, failedSaid, foundWhen, playsBar, sourceSaid, shippedNote, tracksSaid, tracksWhen, counted} from './data';
+import type {AudioMode, ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SourcesFound, SubtitleMode, TracksFound, Watched} from './data';
 import {AddRow, Chips, Confirm, FromPill, Segments, Setting, Switch, hash, useInPlace} from './ui';
 import type {Scope, Toast} from './ui';
 import {Grip, atOf, moved} from './home';
@@ -46,7 +46,7 @@ function watchedHint(value: Watched, scope: Scope, mine?: boolean, reach?: Reach
     : reach === 'mdblist' ? ` For ${mine ? 'you' : 'them'} that goes by ${your} MDBList: something ${you} watched that only Trakt has stays in the other rows.` : '';
   return `Every row leaves out ${what}, but ${STAY}. Beyond the rows that suggest something new, that goes by what MDBList has as watched, so it needs MDBList sync.${own}`;
 }
-export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset, mine, kept, reach = kept ? 'whole' : 'none', limitSet}: EditorProps) {
+export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset, mine, kept, reach = kept ? 'whole' : 'none', limitSet, live}: EditorProps) {
   const line = (key: keyof Settings) => ({from: from[key], scope, onReset: () => reset(key), changed: fromDefault(values, key, scope)});
   const who = scope.level === 'hub' ? 'Everyone starts with these.' : scope.level === 'group' ? `Everyone in ${scope.names.group} starts with these.` : mine ? 'Yours. Anything you have not changed follows the group.' : 'Anything not changed here follows the group.';
   return <section>
@@ -70,6 +70,7 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
       {/* AIOStreams holds this once for the whole setup, so it is a Defaults-only switch. */}
       {scope.level === 'hub' && <Setting title="Skip buttons" hint="Skip intro, recap and credits, where the title has them marked." {...line('skip')}><Switch label="Skip buttons" checked={values.skip} onChange={value => set('skip', value)}/></Setting>}
     </div>
+    {scope.level === 'hub' && <TracksCard live={live}/>}
     <h3 className="sub">What shows up</h3>
     <div className="card settings">
       {limitSet ? <Setting title="Content limit" hint="Set for you by the manager."><span className="muted">{values.limit === 'kids' ? 'Kids' : values.limit === 'teen' ? 'Teens' : 'Everything'}</span></Setting> : <Setting title="Content limit" hint={values.limit === 'kids' ? 'Only titles rated PG or lower, in rows and in search. Anything without a rating is left out as well, so some rows come up shorter.' : values.limit === 'teen' ? 'Nothing rated above PG-13, in rows or in search.' : 'No limit on ratings.'} {...line('limit')}>
@@ -88,6 +89,23 @@ export function PlaybackEditor({hub, resolved: {values, from}, scope, set, reset
   </section>;
 }
 
+/* Whether each app plays the audio and subtitle these settings pick (worker/tracks.ts; learned:D-AU-2), under them on the manager's
+   Hub, Playback: read once as it opens, a line per app with a counted play, the most plays first, and the window under them. Nothing
+   shows until it comes, if it doesn't, or while no play is counted. */
+function TracksCard({live}: {live: Live}) {
+  const [found, setFound] = useState<TracksFound | null>(null);
+  useEffect(() => {
+    let on = true;
+    void live.call<TracksFound>('GET', '/api/tracks').then(got => {if (on) setFound(got);}, () => {});
+    return () => {on = false;};
+  }, []);
+  if (!found?.apps?.length) return null;
+  return <>
+    <h3 className="sub">Audio and subtitles in each app</h3>
+    <ul className="accounts tracks" aria-label="Audio and subtitles in each app">{found.apps.map(one => <li key={one.app}><div><strong>{one.app}</strong><p>{tracksSaid(one)}</p></div><span className="muted small">{counted(one.plays, 'play', 'plays')}</span></li>)}</ul>
+    <p className="muted small foot">{tracksWhen(found)}</p>
+  </>;
+}
 /* Subtitles (worker/front.ts, subtitled): when the apps turn subtitles on, inherited like the rest (person, group, hub). The hub says it in
    the user the apps read (SubtitleMode, and SubtitleLanguagePreference from the first subtitle language, else the first audio one): an app
    that follows the server's setting goes by it, one with its own setting may not (docs/dev/players.md, learned:L-PL-02). The language named

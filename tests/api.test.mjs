@@ -3880,6 +3880,97 @@ test('audio, per person and inherited: each version starts on the title’s orig
   await person(() => back.person); await group(() => back.group); await everyone(() => back.hub);
   for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'audio-${n}'`);
 });
+/* Whether each app plays the audio and subtitle the hub picked (worker/tracks.ts; learned:D-AU-2), from the apps' own play reports
+   through the hub: each sitting counted once in each kind, by app; a track named later than the first report moves a sitting out of
+   "not said"; a change partway through counted once under `later`; subtitles off against on a switch either way; nothing to compare
+   (one audio track, a version not known) "no pick". A report that changes no count writes none, and one not noted writes nothing. */
+test('track counts: each app’s plays of the hub’s audio and subtitle picks, by sitting: followed, switched, not said, no pick, and changed later; no write for a report that changes nothing', async () => {
+  const at = `/h/${hub.code}`, hubId = sql('SELECT id FROM hubs')[0].id;
+  const signIn = async (client, device) => {const got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: `MediaBrowser Client="${client}", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="${client}", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
+  const ask = async (app, path, body, ago = 0) => {const got = await fetch(`${BASE}${at}${path}`, {method: 'POST', headers: {'content-type': 'application/json', authorization: app.auth, 'x-test-ago': String(ago)}, body: JSON.stringify(body)}); await got.text(); return got.status;};
+  const report = async (app, kind, ago, fields = {}) => {assert.equal(await ask(app, kind === 'start' ? '/Sessions/Playing' : '/Sessions/Playing/Progress', {ItemId: 'film-audio', PositionTicks: (9100 - ago) * 1e7, ...fields}, ago), 204); await idle();};
+  const counts = () => Object.fromEntries(sql(`SELECT app, ${['audio', 'subtitle'].flatMap(kind => ['followed', 'switched', 'unsaid', 'nopick', 'later'].map(bucket => `sum(${kind}_${bucket}) AS ${kind}_${bucket}`)).join(', ')} FROM track_counts WHERE hub = '${hubId}' GROUP BY app`).map(({app, ...rest}) => [app, Object.fromEntries(Object.entries(rest).filter(([, n]) => n))]));
+  const state = async () => (await owner('GET', '/api/state')).body.hub;
+  const person = async change => {const p = (await state()).people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: change(p.settings), can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 200);};
+  const had = (await state()).people.find(one => one.id === 'ada').settings;
+  sql(`DELETE FROM track_counts WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item = 'film-audio'; DELETE FROM plays WHERE item = 'film-audio'`);
+  try {
+    // Her picks, as the audio test has them: DUAL English and Japanese audio (Japanese, 2) and full English lines (4); DUB one audio
+    // track (no audio pick) and subtitles off (-1); OTHER no Japanese audio (no audio pick) and English lines (3).
+    await person(settings => ({...settings, audioMode: 'original', subtitleMode: 'smart', subtitles: ['English'], languages: ['English']}));
+    const odin = await signIn('Odin', 'trk-odin'), strand = await signIn('Strand', 'trk-strand'), nuvio = await signIn('Nuvio', 'trk-nuvio');
+    for (const app of [odin, strand, nuvio]) assert.equal(await ask(app, `/Items/film-audio/PlaybackInfo?UserId=${app.me}`, {DeviceProfile: {}}), 200);
+    await idle();
+    // The version record keeps each version's pick by index (front.ts, offered): none where the hub picked none.
+    const record = JSON.parse(sql(`SELECT items FROM versions WHERE hub = '${hubId}' AND person = 'ada' AND item = 'filmaudio'`)[0].items).v;
+    assert.deepEqual(Object.fromEntries(Object.entries(record).map(([id, known]) => [id, [known.ai ?? null, known.si ?? null]])), {auddual: [2, 4], auddub: [null, -1], audother: [null, 3], audja: [2, null]});
+
+    // Odin plays DUAL on both picks: counted at its start, once.
+    await report(odin, 'start', 9000, {MediaSourceId: 'aud-dual', AudioStreamIndex: 2, SubtitleStreamIndex: 4});
+    assert.deepEqual(counts(), {Odin: {audio_followed: 1, subtitle_followed: 1}});
+    // Its next reports say the same: noted (the sitting is written), never counted again, and no write of the counts.
+    await fetch(`${BASE}/api/__test/reads`);
+    await report(odin, 'progress', 8880, {MediaSourceId: 'aud-dual', AudioStreamIndex: 2, SubtitleStreamIndex: 4});
+    await report(odin, 'progress', 8870, {MediaSourceId: 'aud-dual', AudioStreamIndex: 2, SubtitleStreamIndex: 4});
+    {const ran = (await readsLog()).map(one => one.sql); assert.ok(ran.some(one => /^UPDATE sittings SET position/.test(one)), 'the noted report wrote its sitting'); assert.ok(!ran.some(one => /track_counts/.test(one)), ran.filter(one => /track_counts/.test(one)).join('\n'));}
+    // Ten seconds on, a report not noted: nothing read or written for it.
+    await fetch(`${BASE}/api/__test/reads`); await report(odin, 'progress', 8860, {MediaSourceId: 'aud-dual', AudioStreamIndex: 2, SubtitleStreamIndex: 3});
+    assert.deepEqual((await readsLog()).filter(one => /sittings|track_counts|versions/.test(one.sql)), []);
+    // Its subtitle changed partway (to another, then off): counted once under later, the sitting still followed.
+    await report(odin, 'progress', 8760, {MediaSourceId: 'aud-dual', AudioStreamIndex: 2, SubtitleStreamIndex: 3});
+    await report(odin, 'progress', 8640, {MediaSourceId: 'aud-dual', AudioStreamIndex: 2, SubtitleStreamIndex: -1});
+    assert.deepEqual(counts(), {Odin: {audio_followed: 1, subtitle_followed: 1, subtitle_later: 1}});
+    // Another sitting, OTHER, subtitles off where the hub picked English lines: a switch; its audio had no pick.
+    await report(odin, 'start', 6000, {MediaSourceId: 'aud-other', AudioStreamIndex: 1, SubtitleStreamIndex: -1});
+    assert.deepEqual(counts().Odin, {audio_followed: 1, audio_nopick: 1, subtitle_followed: 1, subtitle_switched: 1, subtitle_later: 1});
+    // Strand says neither at first: not said; a later report naming another audio track moves the sitting to switched, once.
+    await report(strand, 'start', 5000, {MediaSourceId: 'aud-dual'});
+    assert.deepEqual(counts().Strand, {audio_unsaid: 1, subtitle_unsaid: 1});
+    await report(strand, 'progress', 4880, {MediaSourceId: 'aud-dual'});
+    await report(strand, 'progress', 4760, {MediaSourceId: 'aud-dual', AudioStreamIndex: 1});
+    await report(strand, 'progress', 4640, {MediaSourceId: 'aud-dual', AudioStreamIndex: 1});
+    assert.deepEqual(counts().Strand, {audio_switched: 1, subtitle_unsaid: 1});
+    // Nuvio names a version the hub never offered: nothing to compare. Then DUB, subtitles on where the hub picked off: a switch.
+    await report(nuvio, 'start', 3000, {MediaSourceId: 'aud-unknown', AudioStreamIndex: 1, SubtitleStreamIndex: 2});
+    await report(nuvio, 'start', 1000, {MediaSourceId: 'aud-dub', AudioStreamIndex: 1, SubtitleStreamIndex: 2});
+    assert.deepEqual(counts().Nuvio, {audio_nopick: 2, subtitle_nopick: 1, subtitle_switched: 1});
+    // The sitting keeps only which count it is in and the last track named, by index: no title, track or language.
+    assert.deepEqual(sql(`SELECT tracks FROM sittings WHERE item = 'film-audio' AND device = 'Odin · TV' ORDER BY started`).map(row => JSON.parse(row.tracks)),
+      [{a: {b: 'followed', i: 2}, s: {b: 'followed', i: -1, l: 1}}, {a: {b: 'nopick', i: 1}, s: {b: 'switched', i: -1}}]);
+    assert.deepEqual(sql('PRAGMA table_info(track_counts)').map(column => column.name).slice(0, 3), ['hub', 'day', 'app']);
+
+    // The manager's Hub, Playback: per app, the most plays first, with the first day counted; nobody else is answered.
+    const got = await owner('GET', '/api/tracks'); assert.equal(got.status, 200);
+    const zero = {followed: 0, switched: 0, unsaid: 0, nopick: 0, later: 0};
+    assert.deepEqual(got.body.apps, [
+      {app: 'Nuvio', plays: 2, audio: {...zero, nopick: 2}, subtitle: {...zero, nopick: 1, switched: 1}},
+      {app: 'Odin', plays: 2, audio: {...zero, followed: 1, nopick: 1}, subtitle: {...zero, followed: 1, switched: 1, later: 1}},
+      {app: 'Strand', plays: 1, audio: {...zero, switched: 1}, subtitle: {...zero, unsaid: 1}}]);
+    assert.equal(got.body.since, Date.parse(`${sql(`SELECT min(day) AS day FROM track_counts WHERE hub = '${hubId}'`)[0].day}T00:00:00Z`) / 1000);
+    assert.equal((await guest('GET', '/api/tracks')).status, 403);
+    // Days past 35 go with a sitting's first count; a day past 30 is not in the card.
+    sql(`INSERT INTO track_counts (hub, day, app, audio_followed) VALUES ('${hubId}', '2020-01-01', 'Odin', 5), ('${hubId}', '${new Date(Date.now() - 32 * 86400_000).toISOString().slice(0, 10)}', 'Odin', 7)`);
+    assert.equal((await owner('GET', '/api/tracks')).body.apps.find(one => one.app === 'Odin').audio.followed, 1);
+    await report(strand, 'start', 0, {MediaSourceId: 'aud-dub'});
+    assert.deepEqual(sql(`SELECT day, audio_followed FROM track_counts WHERE hub = '${hubId}' AND app = 'Odin' AND audio_followed > 1`).map(row => row.audio_followed), [7]);
+  } finally {
+    await person(() => had);
+    sql(`DELETE FROM track_counts WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item = 'film-audio'; DELETE FROM plays WHERE item = 'film-audio'; DELETE FROM devices WHERE device IN ('trk-odin', 'trk-strand', 'trk-nuvio')`);
+  }
+});
+/* What Hub, Playback says of each app (src/data.ts, tracksSaid, tracksWhen; learned:D-AU-2). */
+test('each app’s line on Audio and subtitles in each app says what it played, plainly', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {tracksSaid, tracksWhen} = await import('../src/data.ts'); hooks.deregister();
+  const c = (followed, switched, unsaid, nopick, later = 0) => ({followed, switched, unsaid, nopick, later});
+  assert.equal(tracksSaid({audio: c(14, 2, 0, 0), subtitle: c(9, 7, 0, 0, 3)}), 'Played the audio the hub picked in 14 of 16 plays, and the subtitle in 9 of 16. Changed partway through: subtitles in 3.');
+  assert.equal(tracksSaid({audio: c(0, 0, 20, 0), subtitle: c(0, 0, 18, 2)}), 'Doesn’t say which audio or subtitle it plays. Nothing picked by the hub: subtitles in 2.');
+  assert.equal(tracksSaid({audio: c(5, 0, 2, 3, 1), subtitle: c(0, 0, 10, 0)}), 'Played the audio the hub picked in 5 of 5 plays. Changed partway through: audio in 1. Doesn’t say which subtitle it plays. Didn’t say which audio in 2. Nothing picked by the hub: audio in 3.');
+  assert.equal(tracksSaid({audio: c(1, 0, 1, 0), subtitle: c(0, 1, 1, 0)}), 'Played the audio the hub picked in 1 of 1 play, and the subtitle in 0 of 1. Didn’t say which audio in 1, or which subtitle in 1.');
+  assert.equal(tracksSaid({audio: c(0, 0, 0, 4), subtitle: c(0, 0, 0, 4)}), 'Nothing picked by the hub: audio in 4, subtitles in 4.');
+  assert.equal(tracksWhen({since: Date.UTC(2026, 11, 29) / 1000}), 'Counted since 29 Dec.');
+});
 test('profile circles: a gate credential lists only its people, a person PIN is asked when picking or switching, tokens move the same device line, and members, invites, rotation and cleanup are user-owned', async () => {
   const at = `/h/${hub.code}`, restoreAttempts = givenBack(), kids = sql(`SELECT grp FROM people WHERE hub = (SELECT id FROM hubs) AND id = 'ada'`)[0].grp;
   const adav = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'), benn = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');

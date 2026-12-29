@@ -250,6 +250,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   A track's name says what it holds before its flag does: "Full", "Dialogue" or "SDH" is every line, "Signs", "Songs", "Forced" or
   "Foreign parts" only the forced ones, so Always picks the full lines of an anime release that flags them forced. What was chosen for
   each play is kept with it, for finding a fault, and not shown.
+- **Audio and subtitles in each app**, under Hub, Playback, for the manager (learned:D-AU-2): a line per app on whether it played
+  the audio and subtitle the hub picked, from its own play reports, once a play: "Played the audio the hub picked in 14 of 16 plays,
+  and the subtitle in 9 of 16.", what changed partway, what it didn't say ("Doesn’t say which audio or subtitle it plays."), and
+  plays with nothing picked. Counts by hub, app and day (track_counts), 35 days kept; never a title, a track or a person.
 - **Skip credits on films.** When their AIOMetadata has no markers for a film, the hub asks IntroDB for its end credits. The
   server's own markers always win, and shows are left to it.
 - **Playback settings**, under Playback: Quality (Data saver, Balanced, Best), Largest file, Audio languages, Instant streams
