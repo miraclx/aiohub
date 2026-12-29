@@ -48,8 +48,8 @@ const nameOf = id => heldBy(id)?.title ?? made(id);
 // address or a device (tests/run.sh, NOTIFY_VIA), its body as text.
 // The manager's own servers (the AIOMetadata one is the one that fails), the public ones the hub keeps as backups (the recorded site's
 // own choice, AIOSTREAMS_ORIGIN and AIOMETADATA_ORIGIN, as an operator may set them), and the manager's refresher: the addresses the local
-// run's stand-ins are shown under.
-const MINE = {home: 'https://aiometadata.example.com', streams: 'https://aiostreams.example.com'}, PUBLIC = {home: 'https://aiometadata.fortheweak.cloud', streams: 'https://aiostreams.fortheweak.cloud'};
+// run's stand-ins are shown under. All made up, the public ones too: Lighthouse, of the preview's made-up list (src/sample/uptime.json).
+const MINE = {home: 'https://aiometadata.example.com', streams: 'https://aiostreams.example.com'}, PUBLIC = {home: 'https://aiometadata.lighthouse.example.net', streams: 'https://aiostreams.lighthouse.example.net'};
 const REFRESHER = 'https://refresher.example.com', REFRESHER_PING = `${REFRESHER}/ping/our-place`;
 const fake = {configs: new Map(), homes: new Map(), made: 0, missed: new Set(), trakt: 0, dead: new Set(), notified: []};
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`;
@@ -509,8 +509,8 @@ function scrubbed(answers) {
     .replaceAll(STREAMS2, PUBLIC.streams).replaceAll(new URL(STREAMS2).host, new URL(PUBLIC.streams).host).replaceAll(`${UP}/api/auth/trakt`, `${MINE.home}/api/auth/trakt`).replaceAll(`${UP}/jellyfin`, `${MINE.home}/jellyfin`).replaceAll(UP, MINE.streams).replaceAll(BASE, '{site}').replaceAll(BASE.replace('127.0.0.1', 'localhost'), '{site}')
     .replaceAll(`"code":"${hubCode}"`, '"code":"k7m2x9"').replaceAll('local-trakt-client', 'sample-trakt-client');
   // (Nor an address of the local run's. The hub's own servers and refresher are shown under made-up example.com addresses (MINE,
-  // REFRESHER: the author's real ones were showing, 27 Dec); every public server shown is a real one's.)
-  const shown = [MINE.home, MINE.streams, REFRESHER].map(origin => new URL(origin).host);
+  // REFRESHER: the author's real ones were showing, 27 Dec), and its public ones under made-up ones too (PUBLIC, src/sample/uptime.json).)
+  const shown = [MINE.home, MINE.streams, PUBLIC.home, PUBLIC.streams, REFRESHER].map(origin => new URL(origin).host);
   if (/127\.0\.0\.1|localhost|sample password|\.example\b|example\.com/.test(shown.reduce((left, host) => left.replaceAll(host, ''), text))) throw new Error('something of the local run is still in the recording');
   return JSON.parse(text);
 }

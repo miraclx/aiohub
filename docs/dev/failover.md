@@ -229,19 +229,19 @@ Your hub stands on two outside services, each with a list. The top one is live. 
 and if the top one fails, the hub moves everyone there by itself and tells you.
 
 Home server       AIOMetadata                                  Drag to reorder. The top one is live.
-  ⋮⋮ Yeb          In use since 19:42: Midnight stopped answering · 99.88% up over 30 days       ›
-  ⋮⋮ Viren        Backup · Getting ready: 7 of 12 · 98.2% up over 30 days                      ›
-  ⋮⋮ Elf          Standing by · still set up for 12 people until 15 Dec, then cleared         ›
-  ⋮⋮ Midnight     Not answering since 19:40   (greyed)                                          ›
-     Nova         Leaving · removing setups, 9 of 12 done   (greyed, no grip)
-  History brought over to Yeb for 12 people.
-  7 old setups on Midnight still to be removed.
+  ⋮⋮ Lighthouse   In use since 19:42: Lantern stopped answering · 99.88% up over 30 days        ›
+  ⋮⋮ Northgate    Backup · Getting ready: 7 of 12 · 98.2% up over 30 days                      ›
+  ⋮⋮ Cobalt       Standing by · still set up for 12 people until 15 Dec, then cleared         ›
+  ⋮⋮ Lantern      Not answering since 19:40   (greyed)                                          ›
+     Foxglove     Leaving · removing setups, 9 of 12 done   (greyed, no grip)
+  History brought over to Lighthouse for 12 people.
+  7 old setups on Lantern still to be removed.
   [+ Add a server]
 Stream server  AIOStreams                                      Drag to reorder. The top one is live.
   ⋮⋮ streams.example        In use · Working                                                 ›
   ⋮⋮ backup.example         Backup · Ready (2 sources not offered there)                     ›
   ⋮⋮ spare.example          Standing by                                                      ›
-Your keys are kept on Yeb, streams.example, Viren and backup.example; on Elf until 15 Dec; and on Midnight until the old setups
+Your keys are kept on Lighthouse, streams.example, Northgate and backup.example; on Cobalt until 15 Dec; and on Lantern until the old setups
 there are removed.
 ```
 
@@ -251,13 +251,13 @@ stay (api.ts, keptUntil: only while the hub still holds some there); the keys li
 keysLine), where it read "on the live server and the next in line" through that week; old setups are a line under their list by the
 server's name, not a note on its row (on the live row they read as its fault); "History brought over" is the last move's, shown while some
 are still coming and for a day after the last arrived (it read on for 30 days); and a 401 to a removal counts as gone, as a read takes it
-(native.ts, removed: seven left on a server that no longer held them were "still to be removed" for good). "In use since 19:42: Midnight stopped answering" is the top row's status for a
-day after a move by itself, then plain In use. Remove asks first ("Remove Viren? Everyone's setups there are removed, and it stops standing
+(native.ts, removed: seven left on a server that no longer held them were "still to be removed" for good). "In use since 19:42: Lantern stopped answering" is the top row's status for a
+day after a move by itself, then plain In use. Remove asks first ("Remove Northgate? Everyone's setups there are removed, and it stops standing
 by."); a removed server drops to the bottom, greyed, "Leaving · removing setups, 9 of 12 done" (or "saving history first" while one waits
 for its history to be read), until none is left there, when its note goes from the hub's failover record too (native.ts, leavingTidied, by
 the cron as the last setup goes); one that is down is removed when it answers, tried weekly after 30 days and never given up on. The move asked
-first says "Ready for 8 of 12 people. Midnight stays live for the other 4 until theirs is ready, a few minutes. History follows within
-minutes, and Midnight stands by next.", or "Ready for everyone. ..." Add a server shows each public server in two lines, its name, then its
+first says "Ready for 8 of 12 people. Lantern stays live for the other 4 until theirs is ready, a few minutes. History follows within
+minutes, and Lantern stands by next.", or "Ready for everyone. ..." Add a server shows each public server in two lines, its name, then its
 address, uptime and whether it is on your list; those that can't be used with the hub are behind one line ("3 more can't be used with your
 hub").) One list a side, the same shape: the one in use first (the site's own server,
 AIOSTREAMS_ORIGIN or AIOMETADATA_ORIGIN, while the hub names none; a new site sets none, and the manager picks at setup or presses

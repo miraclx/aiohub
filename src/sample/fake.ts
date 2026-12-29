@@ -367,8 +367,8 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     return {...kept, rows: posters(kept.rows, [...hub.rows, ...(set?.rows ?? []), ...(who?.rows ?? [])], who, set)};
   }
   if (first === 'sync') return s.answers.owner['POST /api/sync'];
-  // Public servers' uptime (worker/uptime.ts): the tracker's figures as they were on the day the preview was recorded (uptime.json).
-  if (first === 'uptime') {const {servers, streams, from} = uptime; return {servers, streams, from};}
+  // Public servers' uptime (worker/uptime.ts): made-up servers and figures (uptime.json), with no tracker to credit (the page says they're made up).
+  if (first === 'uptime') {const {servers, streams} = uptime; return {servers, streams};}
   if (first === 'lists') return found(String(body.link ?? ''));
   if (first === 'circles') return circleReply(method, second, third, fourth, body, as);
   // The circles' order on People and every Connect page: whoever runs the hub's alone.

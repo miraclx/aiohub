@@ -615,13 +615,13 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   everything further down is "Standing by", with nothing made there. A server whose checks failed twice in a row, or that failed as the
   hub tried to move there, is greyed wherever it sits ("Not answering since 19:42", "Not working since 14:05") and sinks below
   the first one that passes; nothing climbs back by itself. Each listed server is checked once an hour, once for the whole site. Rows
-  are named as the uptime tracker names the server (Yeb, Midnight, Viren), with its uptime over 30 days; the address is in its detail.
-  For a day after the hub moved Home by itself, the top row says why ("In use since 19:42: Yeb stopped answering"). As Home's rows:
+  are named as the uptime tracker names the server (Lighthouse, Lantern, Northgate), with its uptime over 30 days; the address is in its detail.
+  For a day after the hub moved Home by itself, the top row says why ("In use since 19:42: Lighthouse stopped answering"). As Home's rows:
   the grip is the one way to reorder (pointer, touch or keyboard), and tapping a row opens it (address, place, uptime, people ready there,
   or for Streams which sources it offers: "Offers all 5 sources your hub uses", "4 of 5 sources (Torrentio isn't offered)"). The top is
-  the one in use: a new top is, for Home, the move, asked first ("Move everyone to Yeb now?", "Ready for 8 of 12 people. Midnight stays live
-  for the other 4 until theirs is ready, a few minutes. History follows within minutes, and Midnight stands by next."); for Streams only
-  the order each title's versions are asked in, done at once. Remove asks first ("Remove Viren? Everyone's setups there are removed, and
+  the one in use: a new top is, for Home, the move, asked first ("Move everyone to Lighthouse now?", "Ready for 8 of 12 people. Lantern stays live
+  for the other 4 until theirs is ready, a few minutes. History follows within minutes, and Lantern stands by next."); for Streams only
+  the order each title's versions are asked in, done at once. Remove asks first ("Remove Northgate? Everyone's setups there are removed, and
   it stops standing by."); the server then sits at the bottom, greyed, "Leaving · removing setups, 9 of 12 done" (or "saving history
   first"), until they are gone; one that is down is removed when it answers. Add a server lists the tracker's public servers, each as
   its name, then its address, uptime and whether it is on your list; those that can't be used with the hub are behind one line ("3 more
@@ -649,7 +649,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   AIOMetadata's and AIOStreams' groups, asked when the Servers card or the list opens and kept a day; each listed server's row shows
   its own figure. `SERVER_UPTIME` set to `off` turns it off; off or not answering, no list and no figure. A server whose AIOMetadata
   has player apps switched off (Jellyfin off there, as it says itself) is greyed and can't be picked: "Player apps aren't switched on
-  there". Asked of each AIOMetadata server with the list, so once a day at most.
+  there". Asked of each AIOMetadata server with the list, so once a day at most. The preview's public servers, names, addresses and figures are made up
+  (src/sample/uptime.json), and where a hub credits the tracker it says "These servers and their uptime are made up for the preview."
 - **Old setups cleared.** Setups left on the old server are removed in the background, once a day for 30 days, then once a week
   until the server confirms they are gone: never given up on. A person's own stays until their history is on the new server, and
   their 30 days start then. Servers says what is still there (past 30 days: "couldn't be removed yet. The hub keeps trying weekly;
@@ -736,14 +737,14 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   in one, whose play it is now, and that it is theirs once they take it), titled "Watch Together"; and Watched with's ask, Someone says
   you watched with them ("Watched With Ada", with Yes, I did and No, I didn't; learned:D-WT-2). The ones above at most once a day each (a paused player once for each device while it stays); watching together's as each happens (an invite, a join or
   leave, an end), and a refused play at most once in ten minutes. None of the ones above while they or their group are paused, nor after they leave; watching together's still come, as another member's doing. Their manager sees on their
-  Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself (titled Switched Servers: "Yeb is now in use for Home: Midnight
+  Settings only on how many devices they have them on ("On 2 devices", or "Off"). For the manager, one line when the hub acted by itself (titled Switched Servers: "Lighthouse is now in use for Home: Lantern
   stopped answering for 3 people.") or needs the manager (titled Needs a Look), the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Nora: Reached today's
   limit."), or the hub's own ("The hub reached today's budget. Plays start again in about 2 hours."), sent once: not again while it stays, nor within a day of going.
   Besides the lines above: a person's app that stopped reporting plays ("Jonah: Looks like they're watching on Strand on Mac, but it
   isn't sending their progress (none since 17 Nov). Ask them to check it's up to date.": plays it did not report on 3 days or more of the last week, and no report from it in that
   week; until it reports again), or that sends their progress and then plays on without it twice or more in a week ("... but it stops
-  sending their progress partway through.", learned:D-DL-2; until a week passes with fewer); old setups on a server still there after 30 days ("Old setups on Viren couldn't be removed yet. The
+  sending their progress partway through.", learned:D-DL-2; until a week passes with fewer); old setups on a server still there after 30 days ("Old setups on Northgate couldn't be removed yet. The
   hub keeps trying weekly; your keys may still be there."); "No backup downloaded in 7 days." (the database's own restore window); and a busy day, past 60% of the
   site's allowance, once a day (the bar on People says it on the page, so it is not a Needs a look line); and the hub's database past 70%
   of the rows it may read today on the Free plan ("AIOHub has used 72% of today's database allowance. If it runs out, apps and

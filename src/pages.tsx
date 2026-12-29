@@ -2393,8 +2393,8 @@ const SIDES = {
   home: {title: 'Home server', server: 'aiometadata', name: 'AIOMetadata', at: '/api/host/homes', order: 'Drag to reorder. The top one is in use.', added: 'Added to the end of the list.', made: 'Picking one checks it first, then adds it to the end of the list.', gone: 'Everyone’s setups there are removed, and it stops standing by.'},
   streams: {title: 'Stream server', server: 'aiostreams', name: 'AIOStreams', at: '/api/host/streams', order: 'Drag to reorder. The top one is in use.', added: 'Added to the end of the list.', made: 'Picking one checks it first, then adds it to the end of the list.', gone: 'The hub’s setup there is removed, and it stops standing by.'},
 } as const;
-/* Public servers' uptime (worker/uptime.ts), asked once when the card opens; null until it answers. (The preview answers with the tracker's
-   figures from the day it was recorded: src/sample/uptime.json.) A server is named as the tracker names it, else by its host (nameOf). */
+/* Public servers' uptime (worker/uptime.ts), asked once when the card opens; null until it answers. (The preview answers with made-up servers
+   and figures, src/sample/uptime.json, and says so where a hub credits the tracker: PublicServers.) A server is named as the tracker names it, else by its host (nameOf). */
 type Uptime = {host: string; name: string; d30: number; players?: false};
 type Uptimes = {servers: Uptime[]; streams?: Uptime[]; from?: {name: string; url: string}};
 const hostIn = (address: string) => {try {return new URL(address.trim()).host.toLowerCase();} catch {return '';}};
@@ -2584,7 +2584,8 @@ function PublicServers({live, got: given, side = 'home', current = '', taken = [
     <p className="small">Public {SIDES[side].name} servers, and how much of the last 30 days each was up:</p>
     <ul>{usable.map(line)}{more && unusable.map(line)}</ul>
     {!!unusable.length && <button type="button" className="link small" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Hide the ones that can’t be used' : `${unusable.length} more can’t be used with your hub`}</button>}
-    {credit && got?.from && <p className="muted small">Uptime from the <a className="link" href={got.from.url} target="_blank" rel="noreferrer">{got.from.name}</a>.</p>}
+    {credit && (SAMPLE ? <p className="muted small">These servers and their uptime are made up for the preview.</p>
+      : got?.from && <p className="muted small">Uptime from the <a className="link" href={got.from.url} target="_blank" rel="noreferrer">{got.from.name}</a>.</p>)}
   </div>;
 }
 /* What Pick for me chose for one side, at setup (SetupPage; worker/api.ts, pickServers): the one in use, then its backup when one passed. */
