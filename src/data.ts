@@ -419,8 +419,14 @@ export interface Hub {
      many were given up on before 8 Dec and stay there. By side (`side`): one host may serve both. */
   leaving?: {side: 'home' | 'streams'; host: string; count: number; gaveUp: number; late?: number; name?: string}[];
   /* Manager only, once any title was asked to play: what came back from AIOStreams through people's own setups, the last two weeks
-     (worker/servers.ts, countStreams): asked, none because AIOStreams failed, none for a title nobody here has played; since (UTC day). */
-  streams?: {asked: number; failed: number; none: number; since: string};
+     (worker/servers.ts, countStreams): asked, none because AIOStreams failed, none for a title nobody here has played, found only on
+     another try within 10 minutes (`retried`); since (UTC day). */
+  streams?: {asked: number; failed: number; none: number; retried: number; since: string};
+  /* Manager only, once anyone opened a title to play: what people got, the last two weeks (worker/servers.ts, OPENS; learned:D-AD-5):
+     opens, versions on the first ask (`found`), only on a later ask within 10 minutes (`retried`), the rest none; `played`: the app
+     reported playing within those 10 minutes; `foundMs` and `playMs`: the waits from the first ask, summed (over found and retried, and
+     over played); since (UTC day). Nothing shows it yet. */
+  opens?: {opens: number; found: number; retried: number; played: number; foundMs: number; playMs: number; since: string};
   // The background work (manager only): last run (unix seconds), runs counted, calls waiting for Trakt, the last day the
   // Trakt/MDBList check finished, for how many people, and how many are part way through. `every`: how often it runs, in seconds
   // (300, or 60 with RUN_EVERY_MINUTE on: worker/util.ts, runEvery).
@@ -1994,7 +2000,8 @@ export const shippedNote = (id: string, debrid: string) => id === 'library' ? 'W
    lookups of a title's versions, how many it was asked on, had streams on, failed on, and was said to have timed out on (`late`);
    `plays`, every play found, whichever source; `since`, while plays have been counted less than 30 days, when that began; `looked`,
    the same for lookups. Shown as one bar of the hub's plays over the sources (playsBar) and a sentence on each (sourceSaid). */
-export interface SourceCount {found: number; only: number; asked: number; had: number; failed: number; late: number}
+// `retried`: of `had`, the lookups where it had streams only on another try within 10 minutes (learned:D-AD-5, amended 29 Dec).
+export interface SourceCount {found: number; only: number; asked: number; had: number; failed: number; late: number; retried: number}
 export interface SourcesFound {counts: Record<string, SourceCount>; plays: number; since?: number; looked?: number}
 const dayWord = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'});
 /* The window the counts are of, said once under the sources: "Counted for everyone in the hub since 25 Dec.", "… in the last 30

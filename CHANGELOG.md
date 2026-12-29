@@ -4,6 +4,13 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-29
 
+- **How each play went for the person.** Every time someone opens a title to play it, the hub now notes how it went for them:
+  something to play on the first try, only after trying again, or nothing; whether it started playing within 10 minutes; and how
+  long they waited. Counted by day and app, never the title or who. No page shows it yet: it's for the new Status and Sources rows.
+- **A failure someone saw counts.** Changed from earlier today: when a try finds nothing and the person tries again and gets a
+  stream, the Streams line and **Hub → Sources** now count one failure and one find, since someone saw the failure. Only an app's
+  own repeat asks within a few seconds, which nobody sees, still count once, and a stream found that way is counted as needing a
+  second ask. Privacy says so. learned:D-AD-5.
 - **Heard before the hub’s budget runs out.** Once the hub passes 80% of its daily budget, counting anything you added today,
   **Needs a look** says so on top, with **Add 10% today**: “The hub has used about 32,000 of today’s 40,000. It resets in about 6
   hours.” You get it as a notification once that day, under the budget’s switch, now called **The hub near or at its daily

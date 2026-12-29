@@ -4083,7 +4083,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     by that hash, not by reading a source's name in the placeholder's text: the placeholder's first line is the stream label the hub
     gives AIOStreams (its formatter: "💩 Unknown" for a stream with no file), not the source's name, and the first placeholder's Id
     is replaced by the title's (index.ts withDefaultSourceId), so only its name is the same at both ends.
-  - The same person asking again for the same title within 10 minutes counts once, for stream_counts (asked, failed, none) and for
+  - (Replaced the same day by attempts: the next amendment.) The same person asking again for the same title within 10 minutes counts once, for stream_counts (asked, failed, none) and for
     source_counts, by the best that came of it: a later ask in the window that finds versions moves the one count from failed or none
     to found (stream_counts), and a source that has streams now after failing or having none is moved to had (source_counts), once
     each; the person got a stream. Mine: held in each running copy's memory (servers.ts askOf, a Window keyed by hub, person and
@@ -4096,6 +4096,57 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   Cost: no new read or write on the stream path; a placeholder-only PlaybackInfo reads the HEARD row once (in place of the look for
   whether the title was played, when a source is named); a repeat within 10 minutes reads and writes nothing, but the one that first
   does better than the window's count: one write (one statement for stream_counts; for source_counts up to three in one batch).
+- Amended again 29 Dec, by the owner, on what the counts are for: "What are we trying to learn from collecting data anyway … Isn't
+  what matters the human experience" (with vision rule 2, docs/vision.md: the hub sees everything and makes the most of it), and,
+  of a failure whose retry found versions: "did the user see the failure? If so then why not count it. Someone saw that". The rule
+  the owner set: record what each person actually experienced when they opened a title, so the hub can act on it and the owner can see
+  it; and a failure someone saw is counted, even when a later try found versions. This replaces the bullet above that counted the
+  same person's asks for a title within 10 minutes once, by their best: that hid failures people saw. What follows is mine, not the
+  owner's rule, but where marked:
+  - An attempt: one go at a title, the asks an app makes on its own as a title opens, each within 3 s (servers.ts, ATTEMPT_GAP) of the
+    answer to the one before. Each attempt counts once, in stream_counts and source_counts, by its own best: an ask in it that finds
+    versions after one that found none moves its count to found (for a source, to had), as the person saw versions; and adds one to
+    `retried` in the same statement (migrations/0126), so a failure the app got past on its own, which nobody saw, stays visible. A
+    person trying again later is another attempt, counted on its own: a failed attempt and a found one are one failed and one found
+    (the owner's rule). The same for source_counts (streams.ts: AIOMetadata's lookups through the hub, each answer's time less how long
+    it took).
+  - Why 3 s, from Workers logs (26-29 Dec, read-only, aggregates only; the logs redact the title's id, so these are the gaps between
+    one person's consecutive PlaybackInfo asks, any title): 13 people, 355 asks, 342 gaps. 68 under 1 s and 39 more from 1 to 3 s (35
+    a second), then 5 to 10 a second from 3 to 10 s (a small rise at 6-7 s), 2 to 4 a second from 10 to 20 s, and a long tail from 90
+    s on (a person going back and opening again, or the next title). Grouped at 2 s, most runs are pairs (66 pairs, 8 of three): an
+    app's own back-to-back asks. The gap is from the previous answer, not its start: a slow failing ask (AIOMetadata waits up to 15 s)
+    and the app's ask right after it are one attempt. Not settled by the logs: whether the 3-10 s asks are the app again (as a title's
+    page opens and then plays) or a person; 3 s counts them as the person's, so a failure there counts as seen. The per-title gaps,
+    once the hub has its own counts of them, would settle it.
+  - An open is one person asking for one title's versions (an app's PlaybackInfo through their own AIOMetadata setup), with their
+    attempts at it within 10 minutes of the first the same open (servers.ts, askOf). Its outcome from the person's side: found in the
+    first attempt (on the app's own ask again too); found only in a later attempt (`retried`: they saw none, or a failure, and tried
+    again); or never. Found means a version to play came back: a source's own trouble message alone, or none, or AIOMetadata saying
+    AIOStreams did not answer, is not found. An error answer from their server (5xx) is an ask that found none, for the open alone
+    (servers.ts, openFailed); stream_counts stays a count of answers that came, as before.
+  - Played: the app reported the title playing within the open (front.ts, note: a start report, or the report that opens a sitting;
+    not a play counted for someone else in a watch session, nor a tick), once an open (servers.ts, playOpened). A play needs no found
+    ask in the same copy, so played can, rarely, exceed found and retried.
+  - How long they waited, in ms, summed so a page can average them: from the open's first ask (when the app asked: the answer's time
+    less how long it took) until the first answer with versions (`found_ms`, over found and retried), and until the play began
+    (`play_ms`, over played).
+  - Kept a day at a time by hub and app (open_counts, migrations/0126; the app as track_counts names it, `other` for none), 35 days as
+    source_counts and track_counts, gone with the hub, never in a backup. Not by person (the owner allowed it only under the existing
+    per-person rules; nothing yet needs it) and not by Stream server: the app's PlaybackInfo goes to AIOMetadata, and which Stream server
+    answered AIOMetadata's lookup is a separate request (streams.ts) keyed by the lookup's address, not the app's title id; joining the
+    two is not cheap. A day is the open's first ask's (UTC); a retry or a play past midnight moves that day's row.
+  - Held in each running copy's memory, as before: an ask or a play report another copy answers is not joined to it (the open counted
+    there once more, or the play not counted), so played and retried are at least as many as said. An ask in an attempt before the
+    attempt's first count is written can't move it.
+  - Given to the manager's page with the Servers counts (GET /api/state, `opens`: the last two weeks, as `streams`; `retried` on
+    `streams`, and on each source's count from GET /api/sources); no page shows them yet, as the Status and Sources rows are being
+    redesigned.
+  Cost: each attempt writes its count, as each lookup did before the window (one batch: stream_counts' upsert, with the open's two
+  statements on its first; for source_counts, the one upsert in HEARD's batch); the empty answer's look for whether the title was
+  played, once an attempt. The ask in an attempt that first finds versions after none: one batch (stream_counts' move, the open's
+  move). An error answer that opens an open: one batch of two. The play: one statement in the batch that writes the sitting anyway. A
+  repeat in an attempt that changes nothing reads and writes nothing. /api/state reads one more statement, the hub's rows of the last
+  two weeks by key (a row an app a day).
 - Reason: D-AD-4's line said what a source found, but nothing of whether it answered at all, or failed. Whether a source pulls its
   weight is first a ranking (who carries the hub), then a funnel (asked, had something, was played, was the only one). The data for
   failures already passed through the hub in every lookup and was thrown away: AIOStreams adds an error stream for each source that
@@ -4142,7 +4193,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   - The window: the last 30 days. Plays since 25 Dec (D-AD-4); lookups since the first day counted for the hub, or today with none.
     Said once under the list (above).
   - Counted for the whole hub, never a person's; only the manager's Sources asks (GET /api/sources).
-- Kept: source_counts (migrations/0122), one row a hub, UTC day and source (the id Sources lists it by): asked, had, failed, late.
+- Kept: source_counts (migrations/0122), one row a hub, UTC day and source (the id Sources lists it by): asked, had, failed, late;
+  and since 29 Dec retried (migrations/0126), with stream_counts' retried and open_counts (above).
   Counts only, never who looked, what was asked or an error's words. Each lookup's write lets the hub's days past 35 go; it goes with
   the hub; never in a backup (PRIVACY.md, Stream lookups).
 - Cost: no new read on the stream path: the hub's sources (ids, names, defaults, what is missing) come with the hub's row the lookup
@@ -4150,7 +4202,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   in the batch that writes HEARD. GET /api/sources: the counts kept by (hub, day), a row a source a day, 35 days at most, in its one
   batch; the versions read for Offered on is gone. No cron: nothing new under Background work.
 - Code: `worker/streams.ts` (heardOf, countingOf, sourceIn, noticeKey, noticesNamed, failure, SOURCE_COUNTS_KEEP), `worker/servers.ts`
-  (answerOf, askOf, countStreams), `worker/native.ts` (sourcesOn, SETUPS_VERSION),
+  (answerOf, askOf, ATTEMPT_GAP, countStreams, OPENS, openFailed, playOpened, opensQuery), `worker/front.ts` (note; the PlaybackInfo counts),
+  `migrations/0126_open_counts.sql`, `worker/native.ts` (sourcesOn, SETUPS_VERSION),
   `worker/found.ts` (sourcesFound), `worker/api.ts` (hub deletion), `worker/backup.ts` (PLACES), `migrations/0122_source_counts.sql`,
   `src/settings.tsx` (SourcesEditor, PlaysBar), `src/data.ts` (SourcesFound, foundWhen, shareOf, SOURCE_HUES, playsBar, sourceSaid, failedSaid), `src/styles.css`,
   `scripts/record-sample.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`

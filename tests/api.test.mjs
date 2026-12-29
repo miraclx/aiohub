@@ -1808,7 +1808,7 @@ test('each lookup counts, for each stream source on for whoever looked, whether 
     await look('tt9000203', []);
     const third = counts(); for (const id of Object.keys(expected)) assert.equal(third[id].asked, on.includes(id) ? 3 : 2, id);
     // Counts only: never an error's words, a link or a key, nor a title.
-    assert.deepEqual(sql('PRAGMA table_info(source_counts)').map(column => column.name), ['hub', 'day', 'source', 'asked', 'had', 'failed', 'late']);
+    assert.deepEqual(sql('PRAGMA table_info(source_counts)').map(column => column.name), ['hub', 'day', 'source', 'asked', 'had', 'failed', 'late', 'retried']);
     const kept = JSON.stringify(sql(`SELECT * FROM source_counts WHERE hub = '${hubId}'`)); for (const word of ['s3cret', 'http', 'timed', 'Invalid', 'tt90002', 'Elsewhere']) assert.ok(!kept.includes(word), word);
     // The manager's Sources reads them, for the last 30 days, since today (nothing before was counted).
     const got = (await owner('GET', '/api/sources')).body;
@@ -1823,9 +1823,10 @@ test('each lookup counts, for each stream source on for whoever looked, whether 
    to open instead, AIOStreams' type 'external' with the source's name as streamData.addon, as Pithos sends when it can't reach Proteus,
    counts as that source failing, alone or beside real versions; the placeholder AIOMetadata makes of it (its name and title on two lines,
    4.3.2 toNotice) is noted as that source's, by a hash alone; with a version of its own in the same answer it had streams, never failed.
-   The same person's lookup of the same title again within 10 minutes counts once, by its best (failed, then streams: had); past 10
-   minutes, again. */
-test('a stream source’s own trouble message counts as that source failing, and a lookup of the same title again within 10 minutes counts once (learned:D-AD-5, amended 29 Dec)', async () => {
+   The same person's lookups of the same title in one attempt (each within a few seconds of the last answer, as an app asks again on
+   its own) count once, by its best (failed, then streams: had, and `retried`); a lookup later is another attempt, counted on its own,
+   so a failure someone saw stays counted. */
+test('a stream source’s own trouble message counts as that source failing, and an app’s own lookups again of the same title count once (learned:D-AD-5, amended 29 Dec)', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, was = (await owner('GET', '/api/state')).body.hub, url = playerOf('Ada L').config.jellyfinStreamUrl;
   const pithos = {id: 'custom-troublepithos', name: 'Pithos', note: 'MovieBox streams.', custom: true, url: 'https://pithos.example/k3y/manifest.json'};
   const {noticeKey} = await bundled("export {noticeKey} from './worker/streams';");
@@ -1853,10 +1854,10 @@ test('a stream source’s own trouble message counts as that source failing, and
     // Beside a real version: Pithos failed all the same, and the library had it.
     await look('tt9000212', [version(1), notice]);
     assert.deepEqual([counts()[pithos.id], counts().library], [{asked: 2, had: 0, failed: 2, late: 0}, {asked: 2, had: 1, failed: 0, late: 0}]);
-    // Asked again at once, as an app retrying: nothing more is counted.
+    // Asked again at once, as an app does on its own: the same attempt, nothing more is counted.
     await look('tt9000212', [version(1), notice]); await look('tt9000211', [notice]);
     assert.deepEqual([counts()[pithos.id], counts().library.asked], [{asked: 2, had: 0, failed: 2, late: 0}, 2]);
-    // Eleven minutes apart: twice; and a third at once after the second, still twice.
+    // Eleven minutes apart: two attempts, twice; and a third at once after the second, still twice.
     await look('tt9000213', [notice], 660); await look('tt9000213', [notice]); await look('tt9000213', [notice]);
     assert.deepEqual(counts()[pithos.id], {asked: 4, had: 0, failed: 4, late: 0});
     // A page from a source the hub doesn't list says nothing of anyone.
@@ -1865,12 +1866,18 @@ test('a stream source’s own trouble message counts as that source failing, and
     // Its own version and its message in one answer: it had streams, and did not fail.
     const own = n => ({name: 'Pithos', url: `https://pithos.example/file${n}.mp4`, streamData: {type: 'http', addon: 'Pithos', parsedFile: {resolution: '1080p'}}});
     await look('tt9000215', [own(5), notice]); assert.deepEqual(counts()[pithos.id], {asked: 6, had: 1, failed: 4, late: 0});
-    // Failed, then streams on a retry within 10 minutes: the one count moves to had, once; failing again after changes nothing.
+    // Failed, then streams on the app's own lookup again at once: the one count moves to had, once; failing again after changes nothing.
     await look('tt9000216', [notice]); assert.deepEqual(counts()[pithos.id], {asked: 7, had: 1, failed: 5, late: 0});
     await look('tt9000216', [own(6)]); assert.deepEqual(counts()[pithos.id], {asked: 7, had: 2, failed: 4, late: 0});
-    await look('tt9000216', [own(6)]); await look('tt9000216', [notice]); assert.deepEqual(counts()[pithos.id], {asked: 7, had: 2, failed: 4, late: 0});
-    // Streams, then failing on a retry: had, as it was.
+    // (Counted as needing another try, beside the move: `retried`, for Pithos only; the library was asked and had nothing either time.)
+    const retried = () => Object.fromEntries(sql(`SELECT source, sum(retried) AS n FROM source_counts WHERE hub = '${hubId}' GROUP BY source`).map(row => [row.source, row.n]));
+    assert.deepEqual([retried()[pithos.id], retried().library], [1, 0]);
+    await look('tt9000216', [own(6)]); await look('tt9000216', [notice]); assert.deepEqual([counts()[pithos.id], retried()[pithos.id]], [{asked: 7, had: 2, failed: 4, late: 0}, 1]);
+    // Streams, then failing on the app's lookup again: had, as it was.
     await look('tt9000217', [own(7)]); await look('tt9000217', [notice]); assert.deepEqual(counts()[pithos.id], {asked: 8, had: 3, failed: 4, late: 0});
+    // Failed, then streams when the person tried again a minute later: another attempt. Someone saw the failure, so it stays counted,
+    // and the streams count too; nothing moves.
+    await look('tt9000218', [notice], 60); await look('tt9000218', [own(8)]); assert.deepEqual([counts()[pithos.id], retried()[pithos.id]], [{asked: 10, had: 4, failed: 5, late: 0}, 1]);
   } finally {
     delete fake.streamAnswers; sql(`DELETE FROM source_counts WHERE hub = '${hubId}'`);
     const now = (await owner('GET', '/api/state')).body.hub; await owner('PUT', '/api/hub', {...now, addons: was.addons, defaults: was.defaults});
@@ -1879,45 +1886,114 @@ test('a stream source’s own trouble message counts as that source failing, and
 /* What came back when a title was asked to play (worker/servers.ts, countStreams), as AIOMetadata 4.3.2 answers: placeholders alone that a
    stream source sent (noted as its own as AIOStreams' answer passed through: noticesNamed) are that source's trouble, never the Stream
    server's: asked, and nothing more; placeholders nobody can be named for count as before (none, or failed for a title someone here has
-   played); a version beside a source's placeholder is found. The same person asking again for the same title within 10 minutes counts
-   once, with nothing read or written, but a retry that finds versions after a failed or none moves that one count to found (one write);
-   past 10 minutes, again; another hub's ask is its own. */
-test('placeholders alone that a stream source sent are its trouble, not the Stream server’s; asking again within 10 minutes counts once, by its best (worker/servers.ts, countStreams; learned:D-AD-5, amended 29 Dec)', {skip: !process.features.typescript}, async () => {
-  const {env, run, counts} = await memoryDb(), {countStreams, noticesNamed, noticeKey, ASKED_AGAIN} = await bundled("export {countStreams, ASKED_AGAIN} from './worker/servers'; export {noticesNamed, noticeKey} from './worker/streams';");
+   played); a version beside a source's placeholder is found. Counted once an attempt (the owner, 29 Dec: "did the user see the
+   failure? If so then why not count it. Someone saw that"): an app's own asks again, each within ATTEMPT_GAP of the last answer,
+   count once with nothing read or written, but the one that finds versions after a failed or none moves that one count to found and
+   adds to `retried` (one write); the person trying again later is another attempt, so a failure they saw stays counted; another hub's
+   ask is its own. */
+test('placeholders alone that a stream source sent are its trouble, not the Stream server’s; each attempt counts once, by its best, and a failure someone saw stays counted (worker/servers.ts, countStreams; learned:D-AD-5, amended 29 Dec)', {skip: !process.features.typescript}, async () => {
+  const {env, run, counts} = await memoryDb(), {countStreams, noticesNamed, noticeKey, ATTEMPT_GAP} = await bundled("export {countStreams, ATTEMPT_GAP} from './worker/servers'; export {noticesNamed, noticeKey} from './worker/streams';");
   const T = Date.now(), notice = 'Pithos\nPithos can’t reach your Proteus.', held = name => ({Id: 'n1', Type: 'Placeholder', Path: '/jellyfin/placeholder.mp4', Name: name});
-  const of = sources => JSON.stringify({MediaSources: sources}), real = {Id: 'v1', Type: 'Default', Path: 'https://files.test/v.mkv'};
+  const of = sources => JSON.stringify({MediaSources: sources}), real = {Id: 'v1', Type: 'Default', Path: 'https://files.test/v.mkv'}, unknown = of([held('💩 Unknown\nSomething else')]);
   run('INSERT INTO people (hub, id, grp, name, data, jf, invite, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ['h', 'p', 'g', 'Pat', '{}', 'jf-p', 'inv-p', 1]);
   for (const item of ['played', 'unnamed']) run('INSERT INTO plays (hub, person, item, title, updated) VALUES (?, ?, ?, ?, ?)', ['h', 'p', item, 'Played', 1]);
   run('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?)', ['h', 'p', 'heard', Math.floor(T / 1000), JSON.stringify({[await noticeKey('h', notice)]: {n: 'custom-pithos', t: Math.floor(T / 1000)}})]);
   const ask = (item, text, at = T, hub = 'h') => countStreams(env, hub, 'p', item, text, at, names => noticesNamed(env, hub, 'p', names));
   const total = hub => ({...run('SELECT coalesce(sum(asked), 0) AS asked, coalesce(sum(failed), 0) AS failed, coalesce(sum(none), 0) AS none FROM stream_counts WHERE hub = ?', [hub]).results[0]});
+  const retried = hub => run('SELECT coalesce(sum(retried), 0) AS n FROM stream_counts WHERE hub = ?', [hub]).results[0].n;
   // Pithos's notice alone, for a title played here: asked, not failed.
   await ask('played', of([held(notice)])); assert.deepEqual(total('h'), {asked: 1, failed: 0, none: 0});
   // A notice nobody can be named for, for a title played here: AIOStreams' failure, as before.
-  await ask('unnamed', of([held('💩 Unknown\nSomething else')])); assert.deepEqual(total('h'), {asked: 2, failed: 1, none: 0});
+  await ask('unnamed', unknown); assert.deepEqual(total('h'), {asked: 2, failed: 1, none: 0});
   // A version and Pithos's notice: found.
   await ask('mixed', of([real, held(notice)])); assert.deepEqual(total('h'), {asked: 3, failed: 1, none: 0});
-  // Again within 10 minutes: nothing read, nothing written, nothing counted.
-  const before = counts.db; await ask('unnamed', of([held('💩 Unknown\nSomething else')]), T + 60_000); await ask('played', of([held(notice)]), T + ASKED_AGAIN - 1);
+  // The app asking again at once (within ATTEMPT_GAP of the last answer), and again within that of the one before: nothing read,
+  // nothing written, nothing counted.
+  const before = counts.db; await ask('unnamed', unknown, T + 1000); await ask('unnamed', unknown, T + 1000 + ATTEMPT_GAP); await ask('played', of([held(notice)]), T + ATTEMPT_GAP);
   assert.equal(counts.db, before); assert.deepEqual(total('h'), {asked: 3, failed: 1, none: 0});
-  // Past 10 minutes: counted again.
-  await ask('unnamed', of([held('💩 Unknown\nSomething else')]), T + ASKED_AGAIN); assert.deepEqual(total('h'), {asked: 4, failed: 2, none: 0});
+  // The person trying again a minute later: another attempt, counted on its own.
+  await ask('unnamed', unknown, T + 60_000); assert.deepEqual(total('h'), {asked: 4, failed: 2, none: 0});
   // Another hub's ask of a title by the same ids is its own.
   await ask('mixed', of([real]), T + 60_000, 'other'); assert.deepEqual(total('other'), {asked: 1, failed: 0, none: 0});
-  // The window counts its best: failed, then found on a retry, is one found (one write); a third ask, found or failed, changes nothing.
-  const fresh = () => total('fresh'), failedOnce = of([held('💩 Unknown\nSomething else')]), playedHere = item => run('INSERT INTO plays (hub, person, item, title, updated) VALUES (?, ?, ?, ?, ?)', ['fresh', 'p', item, 'Played', 1]);
+  // An attempt counts its best: failed, then found on the app's own ask a second later, is one found and one retried (one write); a
+  // third ask in it, found or failed, changes nothing.
+  const fresh = () => total('fresh'), failedOnce = unknown, playedHere = item => run('INSERT INTO plays (hub, person, item, title, updated) VALUES (?, ?, ?, ?, ?)', ['fresh', 'p', item, 'Played', 1]);
   run('INSERT INTO people (hub, id, grp, name, data, jf, invite, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', ['fresh', 'p', 'g', 'Pat', '{}', 'jf-p2', 'inv-p2', 1]);
-  for (const item of ['flip', 'keep', 'twice']) playedHere(item);
+  for (const item of ['flip', 'keep', 'twice', 'seen']) playedHere(item);
   await ask('flip', failedOnce, T, 'fresh'); assert.deepEqual(fresh(), {asked: 1, failed: 1, none: 0});
-  let at = counts.db; await ask('flip', of([real]), T + 60_000, 'fresh'); assert.deepEqual([fresh(), counts.db - at], [{asked: 1, failed: 0, none: 0}, 1]);
-  at = counts.db; await ask('flip', of([real]), T + 90_000, 'fresh'); await ask('flip', failedOnce, T + 120_000, 'fresh'); assert.deepEqual([fresh(), counts.db - at], [{asked: 1, failed: 0, none: 0}, 0]);
-  // Found, then failed on a retry: one found, nothing read or written for the retry.
-  await ask('keep', of([real]), T, 'fresh'); at = counts.db; await ask('keep', failedOnce, T + 60_000, 'fresh'); assert.deepEqual([fresh(), counts.db - at], [{asked: 2, failed: 0, none: 0}, 0]);
-  // Failed twice: one failed.
-  await ask('twice', failedOnce, T, 'fresh'); at = counts.db; await ask('twice', failedOnce, T + 60_000, 'fresh'); assert.deepEqual([fresh(), counts.db - at], [{asked: 3, failed: 1, none: 0}, 0]);
-  // None for a title nobody here has played, then found: one found.
-  await ask('obscure', of([]), T, 'fresh'); assert.deepEqual(fresh(), {asked: 4, failed: 1, none: 1});
-  await ask('obscure', of([real]), T + 60_000, 'fresh'); assert.deepEqual(fresh(), {asked: 4, failed: 1, none: 0});
+  let at = counts.db; await ask('flip', of([real]), T + 1000, 'fresh'); assert.deepEqual([fresh(), retried('fresh'), counts.db - at], [{asked: 1, failed: 0, none: 0}, 1, 1]);
+  at = counts.db; await ask('flip', of([real]), T + 2000, 'fresh'); await ask('flip', failedOnce, T + 3000, 'fresh'); assert.deepEqual([fresh(), counts.db - at], [{asked: 1, failed: 0, none: 0}, 0]);
+  // Found, then failed on the app's ask again: one found, nothing read or written for it.
+  await ask('keep', of([real]), T, 'fresh'); at = counts.db; await ask('keep', failedOnce, T + 1000, 'fresh'); assert.deepEqual([fresh(), counts.db - at], [{asked: 2, failed: 0, none: 0}, 0]);
+  // Failed twice in one attempt: one failed.
+  await ask('twice', failedOnce, T, 'fresh'); at = counts.db; await ask('twice', failedOnce, T + 1000, 'fresh'); assert.deepEqual([fresh(), counts.db - at], [{asked: 3, failed: 1, none: 0}, 0]);
+  // Failed, then found when the person tried again a minute later: they saw the failure, so it stays: one failed and one found.
+  await ask('seen', failedOnce, T, 'fresh'); await ask('seen', of([real]), T + 60_000, 'fresh'); assert.deepEqual([fresh(), retried('fresh')], [{asked: 5, failed: 2, none: 0}, 1]);
+  // None for a title nobody here has played, then found on the app's ask again: one found.
+  await ask('obscure', of([]), T, 'fresh'); assert.deepEqual(fresh(), {asked: 6, failed: 2, none: 1});
+  await ask('obscure', of([real]), T + 1000, 'fresh'); assert.deepEqual(fresh(), {asked: 6, failed: 2, none: 0});
+});
+/* What each person got when they opened a title (worker/servers.ts, OPENS; learned:D-AD-5, amended 29 Dec): an open is their attempts
+   at one title within 10 minutes; found in the first attempt (on the app's own ask again too), found only in a later attempt
+   (`retried`: they saw a failure, or nothing, and tried again), or never; played when a play began in the open (playOpened, once);
+   the waits from the first ask, summed in ms. An error answer (openFailed) is an ask that found none, for the open alone. A repeat in
+   an attempt that changes nothing reads and writes nothing; the ask that first finds versions is one batch; each hub and each app its
+   own row. */
+test('each open is counted by what the person got: found at once, found after trying again, or never; played or not; how long they waited (worker/servers.ts, OPENS; learned:D-AD-5, amended 29 Dec)', {skip: !process.features.typescript}, async () => {
+  const {env, run, counts} = await memoryDb(), {countStreams, openFailed, playOpened, ASKED_AGAIN} = await bundled("export {countStreams, openFailed, playOpened, ASKED_AGAIN} from './worker/servers';");
+  const T = Date.now(), of = sources => JSON.stringify({MediaSources: sources}), real = of([{Id: 'v1', Type: 'Default', Path: 'https://files.test/v.mkv'}]);
+  const down = of([{Id: 'n1', Type: 'Placeholder', Path: '/jellyfin/placeholder.mp4', Name: 'Stream addon not reachable'}]), empty = of([]);
+  const ask = (item, text, at = T, took = 0, hub = 'h', app = 'Odin') => countStreams(env, hub, 'p', item, text, at, undefined, app, took);
+  const opens = (hub = 'h', app = 'Odin') => ({...run('SELECT opens, found, retried, played, found_ms, play_ms FROM open_counts WHERE hub = ? AND app = ?', [hub, app]).results[0]});
+  const streams = hub => ({...run('SELECT asked, failed, none, retried FROM stream_counts WHERE hub = ?', [hub]).results[0]});
+  const played = async (item, at, hub = 'h') => {const work = playOpened(env, hub, 'p', item, at); if (work.length) await env.DB.batch(work); return work.length;};
+  for (const hub of ['h', 'other']) run('INSERT INTO people (hub, id, grp, name, data, jf, invite, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [hub, 'p', 'g', 'Pat', '{}', `jf-${hub}`, `inv-${hub}`, 1]);
+  // Found on the first ask, which took 1.5 s: one open, found, waited 1,500 ms.
+  await ask('first', real, T, 1500);
+  assert.deepEqual(opens(), {opens: 1, found: 1, retried: 0, played: 0, found_ms: 1500, play_ms: 0});
+  // The app asking again in the same attempt: nothing read, nothing written, nothing counted.
+  let at = [counts.db, counts.written]; await ask('first', real, T + 1000, 900); await ask('first', empty, T + 2000);
+  assert.deepEqual([[counts.db, counts.written], opens().opens, streams('h').asked], [at, 1, 1]);
+  // Opened again half a minute later: another attempt for the Stream server's count, the same open.
+  await ask('first', real, T + 30_000); assert.deepEqual([opens().opens, streams('h').asked], [1, 2]);
+  // Failed (AIOMetadata said AIOStreams did not answer), and the person tried again a minute later and got versions: found after
+  // trying again, waited from the first ask (made 500 ms before its answer) until that answer: 60.5 s. The failure they saw stays
+  // counted; the found attempt counts too. One batch.
+  await ask('retry', down, T, 500); assert.deepEqual([opens(), streams('h')], [{opens: 2, found: 1, retried: 0, played: 0, found_ms: 1500, play_ms: 0}, {asked: 3, failed: 1, none: 0, retried: 0}]);
+  at = counts.db; await ask('retry', real, T + 60_000);
+  assert.deepEqual([opens(), streams('h'), counts.db - at], [{opens: 2, found: 1, retried: 1, played: 0, found_ms: 62_000, play_ms: 0}, {asked: 4, failed: 1, none: 0, retried: 0}, 1]);
+  // Failed, and the app's own ask a second later found versions: the person saw versions, so the open is found at once, and the
+  // Stream server's one count moves to found, with `retried` saying it took the app a second ask. One batch.
+  await ask('appfix', down, T); at = counts.db; await ask('appfix', real, T + 1000);
+  assert.deepEqual([opens(), streams('h'), counts.db - at], [{opens: 3, found: 2, retried: 1, played: 0, found_ms: 63_000, play_ms: 0}, {asked: 5, failed: 1, none: 0, retried: 1}, 1]);
+  // A third ask, found or not, changes nothing and costs nothing.
+  at = [counts.db, counts.written]; await ask('appfix', real, T + 2000); await ask('appfix', down, T + 3000); assert.deepEqual([counts.db, counts.written], at);
+  // Never: none on every ask. One open, neither found nor retried; the app's ask again costs nothing; the person's try two minutes
+  // later counts for the Stream server and leaves the open as it was.
+  await ask('never', empty, T); at = counts.db; await ask('never', empty, T + 1000); assert.equal(counts.db, at);
+  await ask('never', empty, T + 120_000); assert.deepEqual([opens(), streams('h')], [{opens: 4, found: 2, retried: 1, played: 0, found_ms: 63_000, play_ms: 0}, {asked: 7, failed: 1, none: 2, retried: 1}]);
+  // Played 30 s after the first ask (made 1.5 s before its answer): played, 31.5 s; a second start in the open is not another.
+  assert.equal(await played('first', T + 30_000), 1); assert.equal(await played('first', T + 40_000), 0);
+  assert.deepEqual(opens(), {opens: 4, found: 2, retried: 1, played: 1, found_ms: 63_000, play_ms: 31_500});
+  // A play past the open's 10 minutes, or of a title nobody opened here, counts nothing and costs nothing.
+  at = counts.db; assert.equal(await played('never', T + ASKED_AGAIN + 1000), 0); assert.equal(await played('unopened', T), 0); assert.equal(counts.db, at);
+  // Their server answered an error (5xx): an open with nothing found, and no stream count (that is of answers that came). Tried again
+  // 20 s later and found: after trying again, waited from the failed ask (300 ms before its answer); the stream count is that answer's.
+  await openFailed(env, 'h', 'p', 'errored', 'Odin', T, 300); assert.deepEqual([opens().opens, opens().found, streams('h').asked], [5, 2, 7]);
+  await ask('errored', real, T + 20_000);
+  assert.deepEqual([opens(), streams('h')], [{opens: 5, found: 2, retried: 2, played: 1, found_ms: 83_300, play_ms: 31_500}, {asked: 8, failed: 1, none: 2, retried: 1}]);
+  at = counts.db; await openFailed(env, 'h', 'p', 'errored', 'Odin', T + 30_000); assert.equal(counts.db, at);
+  // An error, then the app's own ask a second later found versions: found at once.
+  await openFailed(env, 'h', 'p', 'errorfix', 'Odin', T); await ask('errorfix', real, T + 1000);
+  assert.deepEqual([opens(), streams('h')], [{opens: 6, found: 3, retried: 2, played: 1, found_ms: 84_300, play_ms: 31_500}, {asked: 9, failed: 1, none: 2, retried: 1}]);
+  // The same person asking from another app in the same open: the same open, in the first app's row. Another title there: that app's.
+  await ask('first', real, T + 31_000, 0, 'h', 'Strand'); assert.deepEqual([opens().opens, opens('h', 'Strand')], [6, {}]);
+  await ask('elsewhere', real, T, 800, 'h', 'Strand'); assert.deepEqual(opens('h', 'Strand'), {opens: 1, found: 1, retried: 0, played: 0, found_ms: 800, play_ms: 0});
+  // Each hub its own, the same person's id and title in another hub included, and a play there is that hub's.
+  await ask('first', real, T, 0, 'other'); assert.deepEqual(opens('other'), {opens: 1, found: 1, retried: 0, played: 0, found_ms: 0, play_ms: 0});
+  assert.equal(await played('first', T + 5000, 'other'), 1); assert.deepEqual([opens('other').played, opens().played], [1, 1]);
+  // Counts only: no title, no person.
+  const kept = JSON.stringify(run('SELECT * FROM open_counts', []).results); for (const word of ['first', 'retry', 'never', 'errored', 'Pat', '"p"']) assert.ok(!kept.includes(word), word);
 });
 /* A lookup asked of two Stream servers (worker/streams.ts, race): when one answers, the other still being asked is called off as OUTRUN,
    and that is no failure for the log (failure); none answering in time, each is 'no answer'; a bad status is said by its class. */
@@ -1943,7 +2019,7 @@ test('a Stream server called off because the other answered first is not logged 
    kept, said from their first day counted (`looked`) until that is before the window, and from today while there are none. */
 test('Sources counts the last 30 days once counting has run that long, and since the hub began when it began later (learned:D-AD-4, D-AD-5)', {skip: !process.features.typescript}, async () => {
   const {env, run} = await memoryDb(), {sourcesFound, COUNTED_FROM} = await bundled("export {sourcesFound, COUNTED_FROM} from './worker/found';"), DAY = 86400, time = COUNTED_FROM + 45 * DAY;
-  const addons = [{id: 'library', name: 'Your library'}, {id: 'torrentio', name: 'Torrentio'}], dayOf = at => new Date(at * 1000).toISOString().slice(0, 10), none = {asked: 0, had: 0, failed: 0, late: 0};
+  const addons = [{id: 'library', name: 'Your library'}, {id: 'torrentio', name: 'Torrentio'}], dayOf = at => new Date(at * 1000).toISOString().slice(0, 10), none = {asked: 0, had: 0, failed: 0, late: 0, retried: 0};
   run('INSERT INTO hubs (id, code, owner, data, created) VALUES (?, ?, ?, ?, ?)', ['h', 'c', 'o', '{}', COUNTED_FROM - DAY]);
   run('INSERT INTO versions (hub, person, item, at, items) VALUES (?, ?, ?, ?, ?)', ['h', 'p', 'film', time - DAY, JSON.stringify({v: {a1: {a: 'Torrentio'}}})]);
   for (const started of [time - DAY, time - 31 * DAY]) run('INSERT INTO sittings (hub, person, item, started, updated, played, source) VALUES (?, ?, ?, ?, ?, ?, ?)', ['h', 'p', 'film', started, started + 60, started + 30, 'Torrentio']);
@@ -1956,7 +2032,7 @@ test('Sources counts the last 30 days once counting has run that long, and since
   const counts = (hub, ago, source, asked, had, failed, late) => run('INSERT INTO source_counts (hub, day, source, asked, had, failed, late) VALUES (?, ?, ?, ?, ?, ?, ?)', [hub, dayOf(time - ago * DAY), source, asked, had, failed, late]);
   counts('h', 1, 'torrentio', 10, 7, 2, 1); counts('h', 3, 'torrentio', 5, 5, 0, 0); counts('h', 3, 'library', 15, 4, 0, 0); counts('other', 1, 'torrentio', 99, 99, 99, 99);
   let got = await sourcesFound(env, 'h', addons, time);
-  assert.deepEqual([got.counts.torrentio, got.counts.library, got.looked], [{found: 1, only: 1, asked: 15, had: 12, failed: 2, late: 1}, {found: 0, only: 0, asked: 15, had: 4, failed: 0, late: 0}, Date.parse(`${dayOf(time - 3 * DAY)}T00:00:00Z`) / 1000]);
+  assert.deepEqual([got.counts.torrentio, got.counts.library, got.looked], [{found: 1, only: 1, asked: 15, had: 12, failed: 2, late: 1, retried: 0}, {found: 0, only: 0, asked: 15, had: 4, failed: 0, late: 0, retried: 0}, Date.parse(`${dayOf(time - 3 * DAY)}T00:00:00Z`) / 1000]);
   counts('h', 32, 'torrentio', 40, 40, 40, 40); got = await sourcesFound(env, 'h', addons, time);
   assert.deepEqual([got.counts.torrentio.asked, 'looked' in got], [15, false]);
 });

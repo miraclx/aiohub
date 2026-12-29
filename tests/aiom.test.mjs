@@ -10963,7 +10963,7 @@ test('what came back when a title was asked to play is counted for the Servers c
   for (const name of ['No streams found for this title', 'No playable stream for this title', 'Stream addon answered 401: check the UUID and password in the addon URL', '[x] Torrentio timed out']) assert.equal(streamed(of([held(name)])), 'empty', name);
   // Through the hub, from her app: a title she played, one nobody here has, one AIOMetadata says AIOStreams did not answer for, one found.
   const PLAYED = 'a1110100-0000-eaf7-78ff-ffffff510000', OBSCURE = 'a1110100-0000-eaf7-78ff-ffffff520000', SAID = 'a1110100-0000-eaf7-78ff-ffffff530000', FOUND = 'a1110100-0000-eaf7-78ff-ffffff540000';
-  sql(`DELETE FROM stream_counts; INSERT OR REPLACE INTO plays (hub, person, item, title, updated) SELECT id, 'ada', '${PLAYED}', 'Played Before', 1 FROM hubs`);
+  sql(`DELETE FROM stream_counts; DELETE FROM open_counts; INSERT OR REPLACE INTO plays (hub, person, item, title, updated) SELECT id, 'ada', '${PLAYED}', 'Played Before', 1 FROM hubs`);
   fake.playback = id => ({[PLAYED]: {MediaSources: [], ErrorCode: 'NoCompatibleStream'}, [OBSCURE]: {MediaSources: [], ErrorCode: 'NoCompatibleStream'}, [SAID]: {MediaSources: [held('Stream addon not reachable')]}, [FOUND]: {MediaSources: [{Id: 'v1', Type: 'Default', Path: 'https://files.test/v.mkv'}]}})[id];
   const signed = await signInAs('Ada', 'streams'), app = homeApp(signed.AccessToken, {deviceId: 'streams'});
   await idle(); await fetch(`${BASE}/api/__test/reads`);
@@ -10973,10 +10973,17 @@ test('what came back when a title was asked to play is counted for the Servers c
   // most, never every play and fetch of the hub (learned:L-CO-03). Asked only of the two empty answers.
   const people = sql('SELECT count(*) AS n FROM people')[0].n, known = (await (await fetch(`${BASE}/api/__test/reads`)).json()).filter(one => one.sql.startsWith('SELECT 1 FROM people p WHERE p.hub = ?1 AND (EXISTS'));
   assert.ok(known.length === 2 && known.every(one => one.read <= 2 * people), JSON.stringify([people, known]));
-  const shown = (await owner('GET', '/api/state')).body.hub.streams; assert.deepEqual(shown, {asked: 4, failed: 2, none: 1, since: new Date().toISOString().slice(0, 10)});
+  const shown = (await owner('GET', '/api/state')).body.hub.streams; assert.deepEqual(shown, {asked: 4, failed: 2, none: 1, retried: 0, since: new Date().toISOString().slice(0, 10)});
+  // What she got of each open (servers.ts, OPENS; learned:D-AD-5, amended 29 Dec): four opens, one found at once, none on a retry; then
+  // her app reports playing the one found, and that open played, once, with the wait from her ask.
+  const opened = () => sql('SELECT sum(opens) AS opens, sum(found) AS found, sum(retried) AS retried, sum(played) AS played, sum(found_ms) > 0 AS waited, sum(play_ms) >= sum(found_ms) AND sum(play_ms) > 0 AS later FROM open_counts')[0];
+  assert.deepEqual(opened(), {opens: 4, found: 1, retried: 0, played: 0, waited: 1, later: 0});
+  for (let n = 0; n < 2; n++) assert.equal((await app('/Sessions/Playing', {method: 'POST', body: JSON.stringify({ItemId: FOUND, PositionTicks: 0})})).status, 204);
+  await idle(); assert.deepEqual(opened(), {opens: 4, found: 1, retried: 0, played: 1, waited: 1, later: 1});
+  const state = (await owner('GET', '/api/state')).body.hub.opens; assert.deepEqual([state.opens, state.found, state.retried, state.played, state.since], [4, 1, 0, 1, new Date().toISOString().slice(0, 10)]);
   // Not AIOMetadata's trouble: it answered every one, and a 200 is fine by the rule for its calls.
   assert.equal(judge('POST', `/Items/${PLAYED}/PlaybackInfo`, 200, 300), 'ok');
-  sql("DELETE FROM stream_counts; DELETE FROM plays WHERE item = '" + PLAYED + "'");
+  sql(`DELETE FROM stream_counts; DELETE FROM open_counts; DELETE FROM plays WHERE item IN ('${PLAYED}', '${FOUND}'); DELETE FROM sittings WHERE item = '${FOUND}'`);
 });
 /* ---------- moving to another server (worker/native.ts, moveHome) ---------- */
 // The vault as the hub keeps it, opened and sealed with the test run's own key (tests/local.vars): a test sees every setup the hub knows,

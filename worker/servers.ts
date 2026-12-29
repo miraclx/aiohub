@@ -145,9 +145,10 @@ export type Trouble = Omit<Span, 'minutes'> & {server: Server};
    failing, counted for it on Sources (source_counts), and the server only asked: it answered. A title's other placeholders ("No streams
    found", a notice nobody can be named for) say nothing of AIOStreams being down, and count as before. Two weeks of counts decide
    whether a second AIOStreams is worth it.
-   A person asking again for the same title within ASKED_AGAIN (an app retrying every few seconds, a person pressing play again) is
-   counted once (askOf), by the best that came of it: a later ask that found versions moves the window's one count from failed or none
-   to found, once. */
+   Counted once an attempt (askOf): an app's own asks again within seconds count once, by the best that came of them (a later ask in
+   the attempt that found versions moves its count from failed or none to found, and adds to `retried`, migrations/0126: the app
+   found them on its own second ask); a person trying again is another attempt, counted on its own, so a failure they saw stays
+   counted. What the person got of each open is counted as well (OPENS, below). */
 export const STREAMS_KEEP = 14;
 const PLACEHOLDER = /\/jellyfin\/placeholder\.mp4$/, DOWN = /^stream addon (not reachable|did not answer|answered (5\d\d|429)\b)/i;
 /* What one PlaybackInfo answer held: 'found', 'failed', or 'empty' (none, and nothing said of why: whether the title is known decides),
@@ -163,54 +164,129 @@ export function answerOf(text: string): {got: 'found' | 'failed' | 'empty'; noti
   return names.some(name => DOWN.test(name.trim())) ? {got: 'failed', notices: []} : {got: 'empty', notices: names.filter(Boolean)};
 }
 export const streamed = (text: string) => answerOf(text)?.got ?? null;
-/* Whether this ask is the first of its kind (`key`: always the hub's id, the person's and the title's) in ASKED_AGAIN, as this running
-   copy of the Worker saw it, and that window's own record (Window: what its one count said, filled by whoever counted it), so a later
-   ask that did better can move the count, once. Held in memory, never read or written anywhere, so another copy may count a repeat
-   once more. */
-export const ASKED_AGAIN = 600_000;
-/* `at` when the window began; `day` the day its count went to; `got` what the Stream server's count said (countStreams; 'asked' for
-   a source's own trouble alone); `sources` what each source's said (streams.ts, heardOf): asked, had, failed and late, by id. */
-export interface Window {at: number; day?: string; got?: 'found' | 'failed' | 'none' | 'asked'; sources?: {asked: string[]; had: string[]; failed: string[]; late: string[]}}
+/* Asks counted by what the person saw (the owner, 29 Dec: "did the user see the failure? If so then why not count it. Someone saw
+   that"; learned:D-AD-5, amended). `key`: always the hub's id, the person's and the title's.
+   - An attempt: one go at a title, the asks an app makes on its own as a title opens, each within ATTEMPT_GAP of the answer to the one
+     before (measured from Workers logs, 26-29 Dec: of a person's back-to-back asks, a third come within 3 s of the last, most within
+     1 s, and a few a second after that; learned:D-AD-5). Counted once (stream_counts; source_counts, streams.ts), by its best: an ask in
+     it that finds versions after one that found none moves its count to found, as the person saw versions. A new attempt counts on its
+     own: a failure someone saw stays a failure when a later attempt finds versions.
+   - An open (Window): one person's attempts at one title within ASKED_AGAIN of the first, counted once by what they got (OPENS, below).
+   Held in this copy's memory, never read or written anywhere, so another copy may count a repeat once more. */
+export const ASKED_AGAIN = 600_000, ATTEMPT_GAP = 3_000;
+/* An open: `at` when it began (its first counted answer); `asked` when its earliest ask was made (an answer can come back after a later
+   ask's); `attempt` the attempt now under way; `open` what the person got (OPENS, below). */
+export interface Window {at: number; asked?: number; attempt?: Attempt; open?: Open}
+/* An attempt: `n` its place in the open (1 for the first); `last` when its latest answer came; `counted` once the Stream server's count
+   has begun (countStreams; an attempt whose asks all had error answers has none: openFailed); `day` the day its count went to; `got`
+   what that count said ('asked' for a source's own trouble alone); `sources` what each source's said (streams.ts, heardOf): asked,
+   had, failed and late, by id. */
+export interface Attempt {n: number; last: number; counted?: boolean; day?: string; got?: 'found' | 'failed' | 'none' | 'asked'; sources?: {asked: string[]; had: string[]; failed: string[]; late: string[]}}
+/* An open as counted: the app whose row it is in (`app`), the day its count went to (`day`, once written), whether versions came back
+   (`found`) and whether it played (`played`). */
+export interface Open {app: string; day?: string; found?: boolean; played?: boolean}
 const asks = new Map<string, Window>();
-export function askOf(key: string, at = Date.now()): {first: boolean; window: Window} {
-  const was = asks.get(key);
-  if (was && at >= was.at && at - was.at < ASKED_AGAIN) return {first: false, window: was};
-  if (asks.size >= 5000) {for (const [one, window] of asks) if (at - window.at >= ASKED_AGAIN) asks.delete(one); if (asks.size >= 5000) asks.clear();}
-  const window: Window = {at}; asks.set(key, window);
-  return {first: true, window};
+/* An ask answered at `at` and made at `asked`: its open (`first` when it begins one) and its attempt (`fresh` when it begins one). */
+export function askOf(key: string, at = Date.now(), asked = at): {first: boolean; fresh: boolean; window: Window; attempt: Attempt} {
+  let window = asks.get(key), first = false;
+  if (!window || at < window.at || at - window.at >= ASKED_AGAIN) {
+    if (asks.size >= 5000) {for (const [one, held] of asks) if (at - held.at >= ASKED_AGAIN) asks.delete(one); if (asks.size >= 5000) asks.clear();}
+    window = {at}; asks.set(key, window); first = true;
+  }
+  window.asked = Math.min(window.asked ?? asked, asked);
+  const was = window.attempt, fresh = !was || asked - was.last > ATTEMPT_GAP;
+  const attempt = fresh ? window.attempt = {n: (was?.n ?? 0) + 1, last: at} : was!;
+  attempt.last = Math.max(attempt.last, at);
+  return {first, fresh, window, attempt};
 }
+
+/* ---------- what each person got when they opened a title ---------- */
+/* What matters is what the person got (the owner, 29 Dec: "What are we trying to learn from collecting data anyway … Isn't what
+   matters the human experience"; learned:D-AD-5, amended). An open is one person asking for one title's versions (PlaybackInfo through
+   their own AIOMetadata setup), their attempts at the same title within ASKED_AGAIN the same open (askOf). Counted a day at a time by
+   hub and app (open_counts, migrations/0126): `opens`; `found`, versions came back in the first attempt; `retried`, only in a later
+   attempt (they saw none, or a failure, and tried again: an error answer from their server counts as an ask that found none,
+   openFailed); the rest never found any. `played`: the app reported it playing within the open (front.ts, note: a start report, or
+   the report that opens a sitting; playOpened). `found_ms` and `play_ms`: from the first ask until the first answer with versions, and
+   until the play began, summed, so the page can say how long people waited. Never a title, a person or an answer.
+   Each open's first ask writes in the batch that writes stream_counts anyway (an upsert and the days past OPENS_KEEP let go); the ask
+   that first finds versions after none, one statement (in one batch with stream_counts' own); the play, one statement in the batch
+   that writes the sitting anyway. A repeat within an attempt that changes nothing reads and writes nothing. Held in this copy's memory
+   with the open: an ask or a play report another copy of the Worker answers is not joined to it (the open is counted there once more,
+   or the play not counted), so `played` and `retried` are at least as many as said. */
+export const OPENS_KEEP = 35;
+const appOf = (app: string) => app.slice(0, 60) || 'other', dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
+const opened = (env: Env, hub: string, open: Open, day: string, found: boolean, waited: number, at: number) => [
+  env.DB.prepare('INSERT INTO open_counts (hub, day, app, opens, found, found_ms) VALUES (?, ?, ?, 1, ?, ?) ON CONFLICT (hub, day, app) DO UPDATE SET opens = opens + 1, found = found + excluded.found, found_ms = found_ms + excluded.found_ms')
+    .bind(hub, day, open.app, found ? 1 : 0, found ? Math.max(0, Math.round(waited)) : 0),
+  env.DB.prepare('DELETE FROM open_counts WHERE hub = ? AND day < ?').bind(hub, dayOf(at - OPENS_KEEP * 86_400_000)),
+];
+/* Their server answered an ask for a title's versions with an error of its own (5xx): an ask that found none, for the open alone (the
+   Stream server's count is of answers that came: countStreams). Opens an open when it is the first; nothing else is written. `at`:
+   when it was answered; `took`: how long that took. */
+export async function openFailed(env: Env, hub: string, person: string, item: string, app: string, at = Date.now(), took = 0) {
+  const {window} = askOf(`${hub}/${person}/${item}`, at, at - Math.max(0, took));
+  if (window.open) return;
+  const open: Open = window.open = {app: appOf(app), found: false}, day = dayOf(at);
+  await env.DB.batch(opened(env, hub, open, day, false, 0, at));
+  open.day = day;
+}
+/* A play began (`at`, its report's time): counted for the open of the title, once, as statements for the batch that writes the sitting.
+   None when there is no such open in this copy's memory, or it has played already. */
+export function playOpened(env: Env, hub: string, person: string, item: string, at = Date.now()): D1PreparedStatement[] {
+  const window = asks.get(`${hub}/${person}/${item}`), open = window?.open, from = window?.asked ?? window?.at ?? 0;
+  if (!open?.day || open.played || at < from || at - from >= ASKED_AGAIN) return [];
+  open.played = true;
+  return [env.DB.prepare('UPDATE open_counts SET played = played + 1, play_ms = play_ms + ? WHERE hub = ? AND day = ? AND app = ?').bind(Math.round(at - from), hub, open.day, open.app)];
+}
+/* For the manager's page (api.ts, state): the opens of the last two weeks (as streamsQuery's), together. */
+export const opensQuery = (env: Env, hub: string, at = Date.now()) => env.DB.prepare(`SELECT coalesce(sum(opens), 0) AS opens, coalesce(sum(found), 0) AS found, coalesce(sum(retried), 0) AS retried, coalesce(sum(played), 0) AS played,
+  coalesce(sum(found_ms), 0) AS foundMs, coalesce(sum(play_ms), 0) AS playMs, min(day) AS since FROM open_counts WHERE hub = ? AND day >= ?`).bind(hub, dayOf(at - (STREAMS_KEEP - 1) * 86_400_000));
+
 /* One answer counted, after it was given: an empty one is AIOStreams' failure when someone in the hub played or downloaded the title.
    Asked of each person with the people, by their own plays' and fetches' keys (hub, person, item): two looks a person, a few rows
    each answer however many plays the hub has. By the title alone (`WHERE hub = ? AND item = ?`, no index has it) a title nobody
    here has read every play and fetch of the hub (learned:L-CO-03); an index on it would cost a row written with every new play and
    every title opened, for an answer that only comes when a title has no versions.
    `named`: whether a stream source can be named for any of the placeholders an answer held alone (streams.ts, noticesNamed: one row
-   read, only for such an answer, and in place of the look above when one can). A repeat within ASKED_AGAIN reads and writes nothing,
-   but the one that first finds versions after a count of failed or none: one write, moving that count to found. */
-export async function countStreams(env: Env, hub: string, person: string, item: string, text: string, at = Date.now(), named?: (notices: string[]) => Promise<boolean>) {
+   read, only for such an answer, and in place of the look above when one can). Counted once an attempt (askOf): a repeat in it reads
+   and writes nothing, but the one that first finds versions after a count of failed or none: one write, moving that count to found
+   and adding to `retried` (the app's own ask again found them: the person never saw the failure), with the open's move (OPENS) in
+   the same batch. `app`: the app that asked (the open's row); `took`: how long the answer took, so waits run from when it was asked. */
+export async function countStreams(env: Env, hub: string, person: string, item: string, text: string, at = Date.now(), named?: (notices: string[]) => Promise<boolean>, app = '', took = 0) {
   const read = answerOf(text); if (!read) return;
-  const {first, window} = askOf(`${hub}/${person}/${item}`, at);
-  if (!first) {
-    // (Asked again: only versions found where the window's count said failed or none change anything.)
-    const was = window.got;
-    if (read.got !== 'found' || (was !== 'failed' && was !== 'none') || !window.day) return;
-    window.got = 'found';
-    await env.DB.prepare(`UPDATE stream_counts SET ${was} = max(0, ${was} - 1) WHERE hub = ? AND day = ?`).bind(hub, window.day).run();
+  const {window, attempt} = askOf(`${hub}/${person}/${item}`, at, at - Math.max(0, took)), found = read.got === 'found', moves: D1PreparedStatement[] = [];
+  // The open: its first ask counted with the rest, below; a later one that finds versions where none came moves it, once: to found
+  // when it is in the first attempt still (the app asked again by itself), else to retried (the person tried again).
+  const open = window.open, opening = !open;
+  if (!open) window.open = {app: appOf(app), found};
+  else if (found && !open.found && open.day) {
+    open.found = true;
+    moves.push(env.DB.prepare(`UPDATE open_counts SET ${attempt.n === 1 ? 'found = found + 1' : 'retried = retried + 1'}, found_ms = found_ms + ? WHERE hub = ? AND day = ? AND app = ?`).bind(Math.max(0, Math.round(at - window.asked!)), hub, open.day, open.app));
+  }
+  if (attempt.counted) {
+    // (Asked again in the attempt: only versions found where its count said failed or none change anything.)
+    const was = attempt.got;
+    if (found && (was === 'failed' || was === 'none') && attempt.day) {attempt.got = 'found'; moves.push(env.DB.prepare(`UPDATE stream_counts SET ${was} = max(0, ${was} - 1), retried = retried + 1 WHERE hub = ? AND day = ?`).bind(hub, attempt.day));}
+    if (moves.length) await env.DB.batch(moves);
     return;
   }
+  attempt.counted = true;
   // (A source's own trouble, and the server answered: asked, and nothing more.)
   const theirs = read.got === 'empty' && read.notices.length > 0 && !!named && await named(read.notices).catch(() => false);
   // (`item` in its one form, as plays keep it; fetches keep the same without dashes: versions.ts, canonical.)
   const title = item, flat = item.toLowerCase().replace(/-/g, '');
   const known = read.got === 'empty' && !theirs && !!await env.DB.prepare(`SELECT 1 FROM people p WHERE p.hub = ?1 AND (EXISTS (SELECT 1 FROM plays WHERE hub = ?1 AND person = p.id AND item = ?2)
     OR EXISTS (SELECT 1 FROM fetches WHERE hub = ?1 AND person = p.id AND item = ?3)) LIMIT 1`).bind(hub, title, flat).first();
-  const failed = read.got === 'failed' || known ? 1 : 0, none = read.got === 'empty' && !theirs && !known ? 1 : 0, day = new Date(at).toISOString().slice(0, 10);
+  const failed = read.got === 'failed' || known ? 1 : 0, none = read.got === 'empty' && !theirs && !known ? 1 : 0, day = dayOf(at);
   await env.DB.batch([
     env.DB.prepare('INSERT INTO stream_counts (hub, day, asked, failed, none) VALUES (?, ?, 1, ?, ?) ON CONFLICT (hub, day) DO UPDATE SET asked = asked + 1, failed = failed + excluded.failed, none = none + excluded.none').bind(hub, day, failed, none),
-    env.DB.prepare('DELETE FROM stream_counts WHERE hub = ? AND day < ?').bind(hub, new Date(at - STREAMS_KEEP * 86_400_000).toISOString().slice(0, 10)),
+    env.DB.prepare('DELETE FROM stream_counts WHERE hub = ? AND day < ?').bind(hub, dayOf(at - STREAMS_KEEP * 86_400_000)),
+    ...(opening ? opened(env, hub, window.open!, day, found, at - window.asked!, at) : []), ...moves,
   ]);
-  // (Noted once written, so a later ask that did better moves what is there.)
-  window.day = day; window.got = failed ? 'failed' : none ? 'none' : read.got === 'found' ? 'found' : 'asked';
+  // (Noted once written, so a later ask in the attempt that did better moves what is there.)
+  attempt.day = day; attempt.got = failed ? 'failed' : none ? 'none' : found ? 'found' : 'asked';
+  if (opening) window.open!.day = day;
 }
 /* For the manager's page (api.ts, state): the last two weeks' counts, together. */
-export const streamsQuery = (env: Env, hub: string) => env.DB.prepare('SELECT coalesce(sum(asked), 0) AS asked, coalesce(sum(failed), 0) AS failed, coalesce(sum(none), 0) AS none, min(day) AS since FROM stream_counts WHERE hub = ?').bind(hub);
+export const streamsQuery = (env: Env, hub: string) => env.DB.prepare('SELECT coalesce(sum(asked), 0) AS asked, coalesce(sum(failed), 0) AS failed, coalesce(sum(none), 0) AS none, coalesce(sum(retried), 0) AS retried, min(day) AS since FROM stream_counts WHERE hub = ?').bind(hub);

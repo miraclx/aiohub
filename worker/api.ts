@@ -44,7 +44,7 @@ import {detailOf, homesOf, kindsOf, namesOf, pickFromAgain, pickHour, pickingFor
 import {LIKED_ROW, SHELF, SHELF_ROW, likedList, mdblistLists, shelfFrom, shelfId, shelved, traktLists, wantsShelf} from './shelf';
 import {MOST_SHARED, SHAREABLE, share, sharesFrom, sharesQuery, sharesShown, unshare} from './shared';
 import type {Trouble} from './servers';
-import {QUIET, streamsQuery, troubleQuery} from './servers';
+import {QUIET, opensQuery, streamsQuery, troubleQuery} from './servers';
 import {dueQuery, keeping, voided} from './kept';
 import {marks, spread} from './graph';
 import {DAILY_HOUR} from '../src/graph';
@@ -979,7 +979,7 @@ async function state(env: Env, given: Who) {
   // Every Home in the hub kept as its changes before a page reads it, so the page only ever works on those (homes.ts).
   const who = await unsettledIn(env, given.hub.id, given.hub.data) ? {...given, hub: {...given.hub, data: await settle(env, given.hub.id)}} : given;
   const hub = who.hub, data = JSON.parse(hub.data) as HubData, mine = who.person;
-  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shaped, shares, trouble, kept, streamed, owedRows, silentRows, signinRows, readRows, appRows, pushRows, circleRows, memberRows, managerRows, inviteRows, pinRows, addonRows, tvRows, tvSeenRows, pinWaitRows, ownCount, ownRefused, ...queued] = await env.DB.batch([
+  const [groups, people, devices, owner, ready, keys, passkeys, traktLinks, listKeys, jobs, plays, picked, shelves, seeNows, syncs, waits, tolds, favs, passkeyCounts, levels, counts, rate, shaped, shares, trouble, kept, streamed, openedRows, owedRows, silentRows, signinRows, readRows, appRows, pushRows, circleRows, memberRows, managerRows, inviteRows, pinRows, addonRows, tvRows, tvSeenRows, pinWaitRows, ownCount, ownRefused, ...queued] = await env.DB.batch([
     env.DB.prepare('SELECT id, name, data, version FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, theme, accent FROM people WHERE hub = ? AND id = ?').bind(hub.id, mine) : env.DB.prepare('SELECT id, grp, name, data, joined, paused, version, created, left_at, findable FROM people WHERE hub = ? ORDER BY created, id').bind(hub.id),
     mine ? env.DB.prepare('SELECT ref, person, app, name, seen, place, net, circle FROM devices WHERE hub = ? AND person = ? ORDER BY seen DESC').bind(hub.id, mine) : env.DB.prepare('SELECT ref, person, app, name, seen, place, net, circle FROM devices WHERE hub = ? ORDER BY seen DESC').bind(hub.id),
@@ -1068,6 +1068,8 @@ async function state(env: Env, given: Who) {
     mine || !keeping(env) ? env.DB.prepare('SELECT 1 WHERE 0') : dueQuery(env, hub.id),
     // What came back when titles were asked to play, the last two weeks (servers.ts, countStreams), for the Servers card.
     mine ? env.DB.prepare('SELECT 1 WHERE 0') : streamsQuery(env, hub.id),
+    // What people got when they opened a title to play, the last two weeks (servers.ts, OPENS): nothing shows it yet.
+    mine ? env.DB.prepare('SELECT 1 WHERE 0') : opensQuery(env, hub.id),
     // A copy of their history owed for over a day to a setup made again that has not taken it in (history.ts): since when, never what.
     owedQuery(env, hub.id, mine ?? null),
     // An app of someone's that stopped reporting plays (silentQuery), for the manager's Needs a look.
@@ -1242,7 +1244,9 @@ async function state(env: Env, given: Who) {
       // Each with its server's name, as the uptime tracker gives it (else its host), for Needs a look's line on it (src/data.ts, hubNeedsOf).
       ...(leaving.length ? {leaving: leaving.map(({held: _, late, ...one}) => ({...one, ...(late ? {late, name: namer((jobs.results[0] as {names?: string | null}).names, data.hostNames)(`https://${one.host}`)} : {})}))} : {}),
       // For the manager, once any title was asked to play: what AIOStreams gave the last two weeks (servers.ts, countStreams).
-      ...(!mine && Number((streamed.results[0] as {asked?: number} | undefined)?.asked) ? {streams: streamed.results[0] as {asked: number; failed: number; none: number; since: string}} : {}),
+      ...(!mine && Number((streamed.results[0] as {asked?: number} | undefined)?.asked) ? {streams: streamed.results[0] as NonNullable<Hub['streams']>} : {}),
+      // And what people got when they opened a title (servers.ts, OPENS; learned:D-AD-5): found at once, on another try, or not; played.
+      ...(!mine && Number((openedRows.results[0] as {opens?: number} | undefined)?.opens) ? {opens: openedRows.results[0] as NonNullable<Hub['opens']>} : {}),
       ...(!mine && trouble.results.length ? {trouble: (trouble.results as Trouble[]).map(span => span.server !== 'aiometadata' ? span : {...span, ...(during(keptNow?.stood, span) ? {stood: true} : {}), ...(during(keptNow?.opened, span) ? {opened: true} : {})})} : {}),
       // The UTC hour the day's For you picking starts, so a Home can say when the next picks come.
       forYouHour: pickHour(env),
@@ -2795,7 +2799,7 @@ async function removeHub(request: Request, env: Env, who: Who, body: Body) {
   const stays = await removePlayers(env, who.hub);
   if (stays.length && body.anyway !== true) bad(409, `${stays.map(one => `${one.count === 1 ? 'One setup' : `${one.count} setups`} on ${one.host}`).join(' and ')} could not be removed: the server did not confirm. Nothing else was deleted. Try again, or delete anyway and leave ${stays.reduce((all, one) => all + one.count, 0) === 1 ? 'it' : 'them'} there.`);
   const hub = who.hub.id;
-  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'shown_lists', 'shown', 'opens', 'credits', 'row_days', 'notices', 'person_passkeys', 'pushes', 'notes_sent', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'source_counts', 'track_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'together', 'together_people', 'together_plays', 'clips', 'circles', 'circle_members', 'circle_managers', 'circle_invites', 'circle_links', 'circle_gates', 'circle_seen', 'person_pins', 'addon_checks', 'versions', 'id_moves', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
+  await env.DB.batch([...['devices', 'plays', 'sittings', 'subtitles', 'starts', 'fetches', 'watchlist_taps', 'heard_fields', 'quick', 'secrets', 'rows_keys', 'trakt_outbox', 'rows_cache', 'drift', 'sync', 'favs', 'hearts', 'drops', 'sent', 'level', 'foryou', 'foryou_sync', 'pick_days', 'shown_lists', 'shown', 'opens', 'credits', 'row_days', 'notices', 'person_passkeys', 'pushes', 'notes_sent', 'requests_people', 'server_minutes', 'server_trouble', 'server_people', 'stream_counts', 'source_counts', 'track_counts', 'open_counts', 'shared_lists', 'kept', 'kept_people', 'server_history', 'answers', 'together', 'together_people', 'together_plays', 'clips', 'circles', 'circle_members', 'circle_managers', 'circle_invites', 'circle_links', 'circle_gates', 'circle_seen', 'person_pins', 'addon_checks', 'versions', 'id_moves', 'people', 'groups', 'ops', 'passkey_challenges'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub = ?`).bind(hub)), env.DB.prepare('DELETE FROM sessions WHERE hub = ? OR account = ?').bind(hub, who.account!.id),
     env.DB.prepare("DELETE FROM passkey_challenges WHERE hub = '' AND owner = ?").bind(who.account!.id),
     env.DB.prepare('DELETE FROM hubs WHERE id = ?').bind(hub), env.DB.prepare('DELETE FROM passkeys WHERE account = ?').bind(who.account!.id), env.DB.prepare('DELETE FROM accounts WHERE id = ?').bind(who.account!.id)]);
   // Player apps stop reaching it at once, not when this copy of the Worker next looks the hub up.

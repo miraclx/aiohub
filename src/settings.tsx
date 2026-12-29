@@ -368,7 +368,7 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
           const note = absent ? 'Not offered by your AIOStreams server.' : !addon.custom && shipped.some(item => item.id === addon.id) ? shippedNote(addon.id, values.debrid) : addon.custom && described[addon.id] ? addonNote(described[addon.id], scope.level, addon.note ?? '') : addon.note;
           // What it did for the hub, in one sentence (sourceSaid: played, never played, no streams, or off), and what failed, if anything,
           // while it was on; its colour in the bar beside its name, when it has a part there. Nothing for one the server doesn't offer.
-          const count = weighed && !absent ? found.counts[addon.id] ?? {found: 0, only: 0, asked: 0, had: 0, failed: 0, late: 0} : null;
+          const count = weighed && !absent ? found.counts[addon.id] ?? {found: 0, only: 0, asked: 0, had: 0, failed: 0, late: 0, retried: 0} : null;
           const sentence = count ? sourceSaid(count, found!.plays, on) : '', failed = count && on ? failedSaid(count) : '', hue = bar?.find(part => part.id === addon.id)?.hue;
           // Configure (a manifest that says it can be): its own page in a new tab, and here a field for the new link it gives.
           const configure = addon.custom && scope.level === 'hub' && !!addon.url && configurable[addon.url];

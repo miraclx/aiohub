@@ -37,7 +37,7 @@ import {CARRY_ON, LEAD_QUIET, OWN_SCREEN, claim, free, heldBy, inIt, leads, memb
 import type {Later, Session} from './together';
 import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
-import {SLOW, countStreams, judge, tally} from './servers';
+import {SLOW, countStreams, judge, openFailed, playOpened, tally} from './servers';
 import {countSetRight, setRight, showAsked} from './nextup';
 import {addressKey, heardAt, noticesNamed, race} from './streams';
 import type {Heard} from './streams';
@@ -427,6 +427,10 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   const marking = kind === 'mark' || counted ? null : tracksMarked(goes ? goes.tracks : null, report, played ? {ai: played.ai, si: played.si} : null);
   // (After a cut, a second later at least, as its start is its key.)
   const begins = after ? Math.max(stamp, after.started + 1) : stamp;
+  // A play begun (a start report, or the report that opens a sitting), for what the person got of the open of this title within the last
+  // 10 minutes (servers.ts, OPENS: playOpened): once an open, in the batch that writes the sitting. Not a play counted for someone else
+  // in a watch session, nor a tick.
+  const opening = !aside && !counted && (kind === 'start' || (kind === 'progress' && !goes && !after)) ? playOpened(env, hub, seat.person, item, when) : [];
   // When the sitting was last heard playing (`played`, learned:D-ON-1): now, for a start or a report playing; for a pause or a stop,
   // now too when it was playing until then (heard so in the last three minutes, as Activity counts it on), else when it last was.
   const playingNow = (kind === 'start' || kind === 'progress') && !paused ? 1 : 0;
@@ -471,7 +475,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   if (aside) {if (!looked) return; const work = sitting(length, position, far(length, position)); if (work.length) await env.DB.batch(work);}
   // (The screen it follows now: this one, `screen`, learned:D-PB-1.)
   // (A play noted with no name, its server not answering then, takes it from the first look-up that does: learned:L-RP-05.)
-  else if (looked) {const over = far(length, position), named = known.title ? null : await calledBy(seat, item); await env.DB.batch([...(named ? [env.DB.prepare('UPDATE plays SET title = ?, detail = ?, art = ? WHERE hub = ? AND person = ? AND item = ?').bind(named.title.slice(0, 200), named.detail.slice(0, 120), named.art, hub, seat.person, item)] : []), env.DB.prepare('UPDATE plays SET position = ?, playing = ?, paused = ?, since = ?, device = ?, screen = ?, updated = ?, place = ?, net = ?, parts = ?, pauses = ?, idle = ?, over = max(over, ?), duration = CASE WHEN duration > 0 THEN duration ELSE ? END, unwatched = 0 WHERE hub = ? AND person = ? AND item = ?').bind(position, playing, pausedNow, since, seat.on, seat.screen, stamp, where.place, where.net, parts, pauses, idle, over, length, hub, seat.person, item), ...sitting(length, position, over)]); ended = done(length, position, known.art, over);}
+  else if (looked) {const over = far(length, position), named = known.title ? null : await calledBy(seat, item); await env.DB.batch([...(named ? [env.DB.prepare('UPDATE plays SET title = ?, detail = ?, art = ? WHERE hub = ? AND person = ? AND item = ?').bind(named.title.slice(0, 200), named.detail.slice(0, 120), named.art, hub, seat.person, item)] : []), env.DB.prepare('UPDATE plays SET position = ?, playing = ?, paused = ?, since = ?, device = ?, screen = ?, updated = ?, place = ?, net = ?, parts = ?, pauses = ?, idle = ?, over = max(over, ?), duration = CASE WHEN duration > 0 THEN duration ELSE ? END, unwatched = 0 WHERE hub = ? AND person = ? AND item = ?').bind(position, playing, pausedNow, since, seat.on, seat.screen, stamp, where.place, where.net, parts, pauses, idle, over, length, hub, seat.person, item), ...sitting(length, position, over), ...opening]); ended = done(length, position, known.art, over);}
   else {
     // First report for this title: ask their server what it is called, as this person. Not told (it did not answer, or knows no such
     // title): the play is noted all the same, under the name its file was noted with if it was, else none until a later report's
@@ -483,7 +487,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     // none yet takes the listing's, or the version's, as above.)
     length ||= Math.round(Number(about.RunTimeTicks ?? 0) / 1e7) || filed(); const at = kind === 'mark' ? length : position, over = far(length, at);
     await env.DB.batch([env.DB.prepare('INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, place, net, paused, since, parts, pauses, idle, over, screen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person, item) DO UPDATE SET position = excluded.position, playing = excluded.playing, paused = excluded.paused, since = excluded.since, device = excluded.device, screen = excluded.screen, updated = excluded.updated, art = excluded.art, place = excluded.place, net = excluded.net, parts = excluded.parts, pauses = excluded.pauses, idle = excluded.idle, over = max(plays.over, excluded.over), duration = CASE WHEN plays.duration > 0 THEN plays.duration ELSE excluded.duration END, unwatched = 0')
-      .bind(hub, seat.person, item, title.slice(0, 200), detail.slice(0, 120), at, length, seat.on, playing, stamp, art, where.place, where.net, pausedNow, stamp, parts, pauses, idle, over, seat.screen), ...sitting(length, at, over)]);
+      .bind(hub, seat.person, item, title.slice(0, 200), detail.slice(0, 120), at, length, seat.on, playing, stamp, art, where.place, where.net, pausedNow, stamp, parts, pauses, idle, over, seat.screen), ...sitting(length, at, over), ...opening]);
     ended = done(length, at, art, over);
   }
   // A tick that comes while a sitting is under way (heard in the last minute) is the app's own, as it moves on to the next.
@@ -3068,6 +3072,11 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   }
   if (upstream.status === 101) return upstream;
   await touch(upstream.status);
+  // Asked for a title's versions and given an error (5xx): the person got none, an ask of the open that found nothing (servers.ts,
+  // openFailed). Nothing else counts it: the Stream server's count is of answers that came.
+  if (asked && live?.kind === VIA && !gateSays && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status >= 500) {
+    const seat = live; ctx.waitUntil(logged('open failed', openFailed(env, hub, seat.person, canonical(asked[1]), seat.app, whenOf(request, env), Date.now() - started)));
+  }
   // A heart made or taken away in an app, once their own server took it (2xx): passed on to their Trakt watchlist if they
   // turned that on (see hearted). Only ever from here, after the answer, for a request an app sent.
   // Every such tap, for everyone, is also noted for Activity (see tapped).
@@ -3180,9 +3189,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     try {text = JSON.stringify(strip(JSON.parse(text)));} catch {/* leave as is */}
   }
   // The versions AIOStreams gave through their own setup, counted for the Servers card (servers.ts, countStreams), as they came: a
-  // placeholder alone is told for a stream source's by what passed through on its way (streams.ts, noticesNamed).
+  // placeholder alone is told for a stream source's by what passed through on its way (streams.ts, noticesNamed). With them, what the
+  // person got of the open (servers.ts, OPENS), by their app, from when the app asked.
   if (asked && live?.kind === VIA && !gateSays && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status === 200 && type.includes('json')) {
-    const seat = live; ctx.waitUntil(logged('streamed', countStreams(env, hub, seat.person, canonical(asked[1]), text, whenOf(request, env), notices => noticesNamed(env, hub, seat.person, notices))));
+    const seat = live; ctx.waitUntil(logged('streamed', countStreams(env, hub, seat.person, canonical(asked[1]), text, whenOf(request, env), notices => noticesNamed(env, hub, seat.person, notices), seat.app, Date.now() - started)));
   }
   if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, kin, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(logged('noteSubtitles', noteSubtitles(env, live!.hub, live!.person, got))) : undefined);
   // The audio each version starts with, by the person's Audio (startingAudio, above), then the subtitle, which goes by that audio, and the

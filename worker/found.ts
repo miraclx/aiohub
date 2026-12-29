@@ -39,12 +39,12 @@ export async function sourcesFound(env: Env, hub: string, addons: {id: string; n
       UNION ALL SELECT f.source, ${named('f.person', 'f.item')} FROM fetches f WHERE f.hub = ?1 AND f.at > ?2 AND f.at <= ?3 AND f.title IS NOT NULL AND f.source IS NOT NULL AND ${interestRule('?3')}
     ) GROUP BY source, named`).bind(hub, from, time - 120),
     // (Every day kept, a few more than the window, so a hub counting for longer than it is told apart from one that began inside it.)
-    env.DB.prepare(`SELECT source, sum(iif(day >= ?2, asked, 0)) AS asked, sum(iif(day >= ?2, had, 0)) AS had, sum(iif(day >= ?2, failed, 0)) AS failed, sum(iif(day >= ?2, late, 0)) AS late, min(day) AS first
+    env.DB.prepare(`SELECT source, sum(iif(day >= ?2, asked, 0)) AS asked, sum(iif(day >= ?2, had, 0)) AS had, sum(iif(day >= ?2, failed, 0)) AS failed, sum(iif(day >= ?2, late, 0)) AS late, sum(iif(day >= ?2, retried, 0)) AS retried, min(day) AS first
       FROM source_counts WHERE hub = ?1 AND day >= ?3 GROUP BY source`).bind(hub, first, dayOf(time - SOURCE_COUNTS_KEEP * 86400)),
   ]);
   // Each name to its source, the first in the list's order taking a name two share.
   const by = new Map<string, string>(), counts: SourcesFound['counts'] = {};
-  for (const addon of addons) {counts[addon.id] = {found: 0, only: 0, asked: 0, had: 0, failed: 0, late: 0}; for (const name of sourceNames(addon)) if (!by.has(name)) by.set(name, addon.id);}
+  for (const addon of addons) {counts[addon.id] = {found: 0, only: 0, asked: 0, had: 0, failed: 0, late: 0, retried: 0}; for (const name of sourceNames(addon)) if (!by.has(name)) by.set(name, addon.id);}
   let plays = 0;
   for (const row of found.results as {source: string; named: string | null; n: number}[]) {
     plays += row.n;
@@ -54,10 +54,10 @@ export async function sourcesFound(env: Env, hub: string, addons: {id: string; n
     if (names.length && names.every(name => by.get(name) === id)) counts[id].only += row.n;
   }
   let began = '';
-  for (const row of looked.results as {source: string; asked: number; had: number; failed: number; late: number; first: string}[]) {
+  for (const row of looked.results as {source: string; asked: number; had: number; failed: number; late: number; retried: number; first: string}[]) {
     if (!began || row.first < began) began = row.first;
     const count = counts[row.source]; if (!count) continue;
-    Object.assign(count, {asked: row.asked, had: row.had, failed: row.failed, late: row.late});
+    Object.assign(count, {asked: row.asked, had: row.had, failed: row.failed, late: row.late, retried: row.retried});
   }
   const since = Math.max(COUNTED_FROM, (made.results[0] as {created?: number} | undefined)?.created ?? 0), lookups = began ? Date.parse(`${began}T00:00:00Z`) / 1000 : Date.parse(`${dayOf(time)}T00:00:00Z`) / 1000;
   return {counts, plays, ...(time - since < COUNTED * 86400 ? {since} : {}), ...(!began || began > first ? {looked: lookups} : {})};

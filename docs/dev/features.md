@@ -275,7 +275,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   trouble message (a stream with no file, only a page to open, as Pithos sends when it can't reach Proteus); no answer in
   time: one whose error says it timed out (absence is never counted: Balanced and Fast stop waiting once they have enough). Counted as
   each lookup passes through the hub (worker/streams.ts, SOURCE_COUNTS: source_counts, by hub, day and source, 35 days; the same person's lookup of the same title
-  again within 10 minutes once, by its best), plays from
+  again within a few seconds once, by its best, a had that came only on the app's own second lookup counted under `retried` too;
+  a lookup the person makes later counts on its own), plays from
   the version record and what Activity keeps of each play (worker/found.ts), read once as the manager's Sources opens (GET
   /api/sources, the manager's alone). One line under the list says the window: "Counted for everyone in the hub in the last 30 days.",
   "… since 25 Dec.", or "Counted for everyone in the hub: plays since 25 Dec, lookups since 28 Dec." while the two differ. The built-in
@@ -789,8 +790,18 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **What plays brought back.** Under the Streams list, the last two weeks: how many times apps asked for versions, how often
   AIOStreams gave none for a title played here before (its failing), and how often none for a title nobody here has played. A
   stream source's own trouble message alone (Pithos saying it can't reach Proteus) is that source's, counted on Sources, not
-  AIOStreams'; the same person asking again for the same title within 10 minutes counts once, as found if any of those asks found
-  versions (learned:D-AD-5, amended 29 Dec). Subtitle counts (no titles) are kept too, for whoever runs the copy; no page shows them.
+  AIOStreams'. Each attempt counts once: an app's own asks again within a few seconds (3 s from the last answer) are one, found if
+  any of them found versions, with `retried` saying the app needed its second ask; the person trying again later is another attempt,
+  so a failure they saw stays counted even when the next try finds versions (the owner, 29 Dec: "did the user see the failure? If
+  so then why not count it. Someone saw that"; learned:D-AD-5, amended). Subtitle counts (no titles) are kept too, for whoever runs
+  the copy; no page shows them.
+- **What people got when they opened a title.** Each time someone opens a title to play it (their attempts at it within 10 minutes
+  are one open), the hub counts what they got: versions on the first attempt, only after trying again, or never (an error answer from
+  their server counts as an ask that found none); whether their app reported it playing within those 10 minutes; and how long they
+  waited, from the first ask until versions came back and until the play began. By hub, day and app, 35 days kept (open_counts;
+  worker/servers.ts, OPENS); never a title or a person. Recorded, and given to the manager's page with the rest of the Servers
+  counts (the last two weeks, `opens`), but no page shows it yet: the Status and Sources rows are being redesigned (learned:D-AD-5,
+  amended 29 Dec).
 - **Backups.** Download a backup, under Hub, General: the whole hub as one file, locked with a passphrase only the manager
   knows. The card says when they last downloaded one ("You last downloaded one 7 days ago.", or "You haven’t downloaded one yet."). A new copy of the site starts from it with Start from a backup, on its first page, with every sync off.
 - **Delete this hub** offers a backup first, says which server didn't confirm removing its setups, and Delete anyway leaves
