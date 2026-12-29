@@ -1746,6 +1746,12 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `worker/front.ts` (forcedOnly, subtitlePick, trackSaid, sized)
 - Amended 11 Dec: the same release in Strand started the signs and songs by Strand's own rule, the hub's choice (the full lines) unread
   (L-PL-08). A file's own track labelled "English ass Forced" with Title "Full" is now named "English · Full", without Forced.
+- Amended 29 Dec: forced lines from any language were picked. The default mode and Only forced lines took the best forced track of
+  any language, so an English film with French, Italian or Czech forced tracks started with those on: 47 sittings across 7 people on
+  the author's hub (the investigation of the owner's question of 29 Dec, D-AU-3). Forced lines now come only in the person's subtitle
+  languages, else from a track that names no language; otherwise off. And audio that names no language was always taken as theirs, so
+  an untagged Japanese track got no subtitles: now, where the title's original language is known and isn't theirs, it is taken as the
+  original's and gets their full lines (mine, D-AU-3).
 - Re-check: when a pick is reported wrong; the players' own "remember for this series" covers a person's choice meanwhile.
 
 ### D-AU-1 The audio a version starts on is the person's choice, the original language by default
@@ -1775,6 +1781,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   default); its Anime Audio set to Sub plays Japanese (it looks anime up itself, on TMDB and Trakt). English on Blade Runner on 13 Dec was
   its own English setting. Odin goes by the hub's pick: on No Preference it played English on Blade Runner 2099 S1E8 and Japanese on
   Attack on Titan S1E6, as picked, which closes the Odin re-check. For Strand: Audio Language English, Anime Audio Sub (the owner's).
+- Amended 29 Dec (D-AU-3): "Versions are never moved for it" no longer holds for Original language. A version can only start on a
+  track it has, and a one-track English dub came first on anime, so for a person on Original language who doesn't speak the title's
+  language, a version with a track in it now goes first (versions.ts, originalFirst), and their Streams setup ranks such files higher.
 - Re-check: Nuvio, not yet tried; after an AIOMetadata update (it may pick itself; their server reported 4.3.1 on 14 Dec).
 - Home: [features.md](features.md), Playback (Which audio plays).
 
@@ -1793,6 +1802,56 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   audio and subtitle as before (D-AU-1, L-PL-02).
 - Code: `worker/forget.ts` (forgetTrackCounts), `migrations/0124_track_counts.sql`, `tests/api.test.mjs`
 - Home: [PRIVACY.md](../../PRIVACY.md), Audio and subtitle counts.
+
+### D-AU-3 Anime opens in its own language, and forced lines only in yours
+- Decided: 29 Dec. The owner asked: "sometimes watching aot the auto picked stream would be english only.. no japanese, what do we
+  tell the players to pick? that, and sometimes a player won't have any subs picked even when it has them. is there a setting not
+  working well?" The answer was two faults in the hub, not a setting; the coordinating session briefed both fixes under vision rule 2
+  (the hub makes the most of what it sees). How each is done is mine, labelled below.
+- Seen: (1) Attack on Titan opened on a one-track English dub for a member on Original language: the hub starts each version on the
+  original's track (D-AU-1), but a file with only English has none to start on. AIOStreams ranked it first: the Streams setup sorted
+  library, cached, resolution, then language with [their languages, Dual Audio, Multi], and a file ranks by the first of its languages
+  in that list (AIOStreams v2.38.1, sorter.ts). A dub says "English" in its name; a Japanese release often says nothing ("Unknown",
+  last). languageFirst only moved a first version the person couldn't follow, and a dub they can. (2) The default subtitle mode picked
+  forced lines in any language (L-PL-04, amended): 47 sittings across 7 people on the author's hub started French, Italian or Czech
+  forced lines on English films; and audio that names no language was taken as theirs, so untagged Japanese audio got no subtitles,
+  which is one way "won't have any subs picked" happens.
+- Evidence: the hub's source (front.ts subtitlePick, versions.ts languageFirst, native.ts playback); AIOStreams v2.38.1 source
+  (streams/sorter.ts, the language key; streams/filterer.ts, which adds "Original" to a file whose name says the title's original
+  language from TMDB; utils/language-list.ts, where "Original" is a valid name); prod sittings and version records, 29 Dec (counts
+  only, read-only). On the 54-title subtitles study (tests/versions-study.json.gz), the 16 titles made in Japanese, Korean or German:
+  the new rule moves two first versions, Exit 8 (a Spanish dub to Russian and Japanese) and Naruto (Russian and English to Japanese,
+  English and French); the other 14 already opened on one with the original, or had none (Doraemon, Monogatari).
+- Rule (mine):
+  - Forced lines, in the default mode and Only forced lines: from a track in the person's subtitle languages (theirs first), else
+    from one that names no language; otherwise none. A forced track in another language is for that language's viewers.
+  - Audio that names no language, in the default mode: the person's, as before, unless the title's original language is known and
+    isn't theirs; then the original's, so their full lines come on and Activity says "(the audio names no language, the title’s
+    isn’t yours)". Why: subtitles on a dub cost a tap; none on audio they can't follow costs the episode. The original language is
+    looked up for this only when some version's audio names none.
+  - The original language first (versions.ts, originalFirst), after languageFirst, only for a person on Original language whose
+    audio languages don't include the title's: when the first version names its audio and none of it is the original's, the first
+    version after it that has a track in that language, isn't suspect, can be followed (languageFirst's test) and plays at once too
+    goes first. Library and cached may change places for this alone, as both play at once; one to be fetched never comes ahead of
+    one that plays now. Not below 720p when the first is 720p or better (an SD file is a worse evening than a dub; my line). A
+    version that names no audio is never moved, nor moved ahead of. My language and The file's default: no change.
+  - The Streams setup's language order, for a person on Original language: Original, Dual Audio, Multi, then their languages; for
+    My language and The file's default, their languages, Dual Audio, Multi, as before. Why Dual Audio and Multi ahead of English: a
+    dual-audio release that says only "Dual Audio" ranked below a dub that says "English", and AIOStreams keeps five a resolution
+    (resultLimits), so dubs could crowd it out before the hub saw it. An English film's English file says English, so it is
+    Original too and nothing moves there. Every such setup is written once (SETUPS_VERSION 28).
+  - Each version's audio languages are kept in its record (`l`, in the file's order, 'und' for a track that names none), so a dub
+    that opened can be seen later. In the record's JSON: no migration.
+- Not done: a Japanese release whose name and tracks say no language can't be told from a dub by the hub; it stays where AIOStreams
+  put it. Apps that keep their own audio choice still win (Strand's Anime Audio, including the App Store Strand on a Mac; Nuvio Web,
+  which may play a file's first track: apps.md).
+- Code: `worker/front.ts` (subtitlePick, unnamedAudio, originalCodes, rightFirst, offered, Known), `worker/versions.ts` (originalFirst,
+  Reader), `worker/native.ts` (playback, SETUPS_VERSION), `tests/api.test.mjs`, `tests/aiom.test.mjs`
+- Re-check: in a week, from the version records (`l`) and the sittings that played them: how often a version whose only audio is in
+  the person's language opened a title made in another language for someone on Original language, and how often the version played
+  has the original's track.
+- Home: [features.md](features.md), The original language first; [playing.md](../playing.md), The right file first, Audio and
+  subtitles; [apps.md](../apps.md), Strand, Nuvio.
 
 ### L-PL-03 Nuvio's "+" is its own library
 - Tags: players, trakt, mdblist

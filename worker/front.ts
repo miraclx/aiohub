@@ -1367,14 +1367,15 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
    its way to their server (streams.ts, heardOf) says where it comes from, joined by its address (Path), of which only a hash is looked
    up (heardAt). Nothing of a label is read (people write their own label formats), nor a file's name; no address is kept.
    Each entry (Known): `d` the version in brief (versionOf), `s` its size in bytes, `r` its length in seconds (RunTimeTicks: AIOMetadata
-   gives the file's own when the stream addon reported one, else the listing's, learned:L-MK-02), `u` the subtitle said, `w` where it
+   gives the file's own when the stream addon reported one, else the listing's, learned:L-MK-02), `u` the subtitle said, `l` the languages its audio tracks
+   name, in the file's order ('und' for one that names none: a dub with one track is ["eng"]; learned:D-AU-3), `w` where it
    comes from in one word (sourceWord: the addon that found it), `by` the service's id, `a` the addon's name, `k` its type, `f` when it was first offered. `ids`:
    a server Id an app may name that is not the version's own (AIOMetadata gives the title's id to its first version: withDefaultSourceId),
    to it; `t` the title's id as the app asked (asTitle); `one` the version, when the latest answer held one alone. Merged into what was
    there (a version offered once stays, with its first `f`); written only when the answer says something this copy has not written in
    the last hour; gone after 30 days (forget.ts, VERSIONS_KEEP). One write a title opened, as the sizes kept before it took. */
 export const VERSIONS_KEEP = 30 * 86400;
-interface Known {d?: string; s?: number; r?: number; u?: string; w?: string; by?: string; a?: string; k?: string; f?: number}
+interface Known {d?: string; s?: number; r?: number; u?: string; l?: string[]; w?: string; by?: string; a?: string; k?: string; f?: number}
 interface Offered {v?: Record<string, Known>; ids?: Record<string, string>; t?: string; one?: string}
 const offeredAt = new Map<string, {items: string; at: number}>();
 /* A version in brief, for Activity: its resolution and its size ("1080p · 12.4 GB", "2160p", "3.1 GB"). The resolution from its
@@ -1399,7 +1400,7 @@ const SERVICE_NAMES: Record<string, string> = {realdebrid: 'Real-Debrid', debrid
    name, never its link (learned:D-AD-3). */
 export const sourceWord = (heard: Heard) => heard.a ? SOURCE_SAID[heard.a] ?? heard.a : heard.s ? SERVICE_NAMES[heard.s] ?? heard.s : undefined;
 type Given = {Id?: unknown; Type?: unknown; Size?: unknown; Path?: unknown; MediaStreams?: unknown; RunTimeTicks?: unknown; DefaultAudioStreamIndex?: unknown; aiostreams?: {id?: unknown}};
-async function offered(env: Env, seat: Seat, id: string, raw: string, given: string, keep: boolean) {
+async function offered(env: Env, seat: Seat, id: string, raw: string, given: string, keep: boolean, language = '') {
   let sources: unknown;
   try {sources = (JSON.parse(raw) as {MediaSources?: unknown})?.MediaSources;} catch {return;}
   if (!Array.isArray(sources) || !sources.length) return;
@@ -1417,8 +1418,9 @@ async function offered(env: Env, seat: Seat, id: string, raw: string, given: str
     const at = sourceOf(source.Id as string), own = ownOf(source), key = own || at, from = heard[paths[n]], size = Number(source.Size), runs = Math.round(Number(source.RunTimeTicks) / 1e7);
     if (own && own !== at) ids[at] = own;
     const d = versionOf(source, from?.q ?? ''), w = from ? sourceWord(from) : undefined;
-    const seen = matched.get(own ? `o:${own}` : `p:${String(source.Path)}`), u = seen ? subtitlePick(seen, seat.mode, wanted).said : '';
-    v[key] = {...(d ? {d} : {}), ...(Number.isSafeInteger(size) && size > 0 ? {s: size} : {}), ...(runs > 0 ? {r: runs} : {}), ...(u ? {u} : {}), ...(w ? {w} : {}), ...(from?.s ? {by: from.s} : {}), ...(from?.a ? {a: from.a} : {}), ...(from?.k ? {k: from.k} : {})};
+    const seen = matched.get(own ? `o:${own}` : `p:${String(source.Path)}`), u = seen ? subtitlePick(seen, seat.mode, wanted, language).said : '';
+    const l = (Array.isArray(source.MediaStreams) ? source.MediaStreams as Track[] : []).filter(track => track?.Type === 'Audio').map(track => String(track.Language ?? '').toLowerCase().split(/[-_]/)[0].slice(0, 8) || 'und').slice(0, 12);
+    v[key] = {...(d ? {d} : {}), ...(Number.isSafeInteger(size) && size > 0 ? {s: size} : {}), ...(runs > 0 ? {r: runs} : {}), ...(u ? {u} : {}), ...(l.length ? {l} : {}), ...(w ? {w} : {}), ...(from?.s ? {by: from.s} : {}), ...(from?.a ? {a: from.a} : {}), ...(from?.k ? {k: from.k} : {})};
     if (typeof source.Path === 'string') addresses[key] = source.Path;
   });
   const keys = Object.keys(v);
@@ -1941,7 +1943,10 @@ function languagesOf(saved: string | null): string[] {
    starts with (DefaultSubtitleStreamIndex), picked as a Jellyfin server picks it for that mode (its MediaStreamSelector), since their
    server leaves it unset: an app that plays what the server picks follows the person's choice whatever it reads of the user. Smart: in
    their language when the audio is in another, else only forced lines; audio that names no language is taken as theirs (most such files
-   are). Always: in their language, full lines before forced. Only forced: forced lines, theirs first. Never: none (-1). As the file
+   are), unless the title's original language is known and is not theirs: then it is taken as the original's, and gets their full lines
+   (learned:L-PL-04, amended 29 Dec). Always: in their language, full lines before forced. Only forced: forced lines in their language,
+   else ones that name no language (never another language's: a French "forced" track on an English film is French lines for French
+   viewers, 29 Dec), theirs first. Never: none (-1). As the file
    says (Default): left as their server gave it; so is a version with no subtitles, and one with none in their language where
    theirs is called for. Their language is any of their subtitle languages (else audio), in their order; never
    their per-show choices (not kept). */
@@ -2015,22 +2020,26 @@ const FULL_LINES = /\b(full|dialogue|dialog|sdh)\b/i, FORCED_LINES = /\b(signs?|
 const trackName = (track: Track) => typeof track.Title === 'string' && track.Title.trim() ? track.Title : typeof track.DisplayTitle === 'string' ? track.DisplayTitle : '';
 export const forcedOnly = (track: Track) => {const name = trackName(track); return FULL_LINES.test(name) ? false : FORCED_LINES.test(name) ? true : !!track.IsForced;};
 const WHY: Record<SubtitleMode, string> = {smart: '', always: 'Always', forced: 'Only forced lines', never: 'Never', file: ''};
-export function subtitlePick(source: {MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown}, mode: SubtitleMode, wanted: string[]): {index?: number; said: string} {
+export function subtitlePick(source: {MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown}, mode: SubtitleMode, wanted: string[], original = ''): {index?: number; said: string} {
   if (mode === 'file' || !Array.isArray(source.MediaStreams)) return {said: ''};
   const streams = source.MediaStreams as Track[], lang = (track: Track) => String(track.Language ?? '').toLowerCase().split(/[-_]/)[0], theirs = (track: Track) => wanted.includes(lang(track));
+  const unnamed = (track: Track) => !lang(track) || lang(track) === 'und';
   const subs = streams.filter(track => track.Type === 'Subtitle' && typeof track.Index === 'number'), rank = (track: Track) => {const at = wanted.indexOf(lang(track)); return at < 0 ? wanted.length : at;};
   const best = (list: Track[]) => [...list].sort((a, b) => rank(a) - rank(b))[0];
   const audios = streams.filter(track => track.Type === 'Audio'), audio = audios.find(track => track.Index === source.DefaultAudioStreamIndex) ?? audios[0];
-  const heard = audio ? lang(audio) : '', foreign = !!heard && heard !== 'und' && !theirs(audio!);
-  const full = best(subs.filter(track => theirs(track) && !forcedOnly(track))) ?? best(subs.filter(theirs)), forced = best(subs.filter(forcedOnly));
-  const why = `(${WHY[mode] || (foreign ? 'the audio isn’t in your language' : 'the audio is in your language')})`;
+  // (Audio that names no language, on a title whose original language is known and not theirs: most likely the original's. Their
+  // full lines cost a tap to turn off where it was a dub after all; none, on audio they can't follow, costs the episode.)
+  const guessed = !!audio && unnamed(audio) && !!languageKey(original) && !wanted.some(code => sameLanguage(code, original));
+  const foreign = !!audio && (unnamed(audio) ? guessed : !theirs(audio));
+  const full = best(subs.filter(track => theirs(track) && !forcedOnly(track))) ?? best(subs.filter(theirs)), forced = best(subs.filter(track => forcedOnly(track) && (theirs(track) || unnamed(track))));
+  const why = `(${WHY[mode] || (guessed ? 'the audio names no language, the title’s isn’t yours' : foreign ? 'the audio isn’t in your language' : 'the audio is in your language')})`;
   if (!subs.length) return {said: ''};
   // Theirs called for and none there: left as their server gave it (the app's own choice), as a Jellyfin server would fall back.
   const wantsTheirs = mode === 'always' || (mode === 'smart' && foreign), picked = mode === 'never' ? undefined : mode === 'forced' ? forced : wantsTheirs ? full : forced;
   if (picked) return {index: picked.Index as number, said: `${trackSaid(picked, lang(picked))} ${why}`};
   return wantsTheirs ? {said: `none in your language ${why}`} : {index: -1, said: `${mode === 'never' ? 'off' : 'no forced lines'} ${why}`};
 }
-const subtitleIndex = (source: {MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown}, mode: SubtitleMode, wanted: string[]) => subtitlePick(source, mode, wanted).index;
+const subtitleIndex = (source: {MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown}, mode: SubtitleMode, wanted: string[], original = '') => subtitlePick(source, mode, wanted, original).index;
 /* A track as Activity says it: its language's name, then its name without the language and the brackets a mislabel adds ("English -
    Full (Forced)" is "English · Full"), at most 40 characters; with no name of its own, "forced lines" for one that holds only those. */
 function trackSaid(track: Track, code: string) {
@@ -2060,6 +2069,13 @@ export function languageKey(code: unknown): string {
   if (listed) return listed.name.toLowerCase();
   if (AUDIO_SAID[plain]) return languageKey(AUDIO_SAID[plain]);
   try {const canonical = Intl.getCanonicalLocales(plain)[0]?.toLowerCase().split('-')[0] ?? plain; const again = LANGUAGES.find(one => one.tracks.includes(canonical)); return again ? again.name.toLowerCase() : canonical;} catch {return plain;}
+}
+/* The codes tracks name a language by (LANGUAGES: "ja" is "jpn" and "ja"), for the title's original language when it is not one of
+   `mine` (their audio languages); none when it is, or when nothing says it. A language the table lacks: its code as given. */
+export function originalCodes(original: string, mine: string[]): string[] {
+  const key = languageKey(original);
+  if (!key || mine.some(code => languageKey(code) === key)) return [];
+  return LANGUAGES.find(one => one.name.toLowerCase() === key)?.tracks ?? [key];
 }
 export const sameLanguage = (a: unknown, b: unknown) => {const one = languageKey(a); return !!one && one === languageKey(b);};
 export function audioPick(source: {MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown}, sound: AudioMode, original: string, mine: string[]): number | undefined {
@@ -2104,14 +2120,24 @@ function startingAudio(text: string, seat: Pick<Seat, 'audio' | 'sound'>, origin
   }
   return changed ? JSON.stringify(answer) : text;
 }
-function startingSubtitles(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mode'>) {
+function startingSubtitles(text: string, seat: Pick<Seat, 'subs' | 'audio' | 'mode'>, original = '') {
   if (seat.mode === 'file') return text;
   let answer: {MediaSources?: unknown}; try {answer = JSON.parse(text);} catch {return text;}
   if (!Array.isArray(answer?.MediaSources)) return text;
   const wanted = wantedOf(seat);
-  for (const source of answer.MediaSources as Record<string, unknown>[]) {if (source && typeof source === 'object') {const at = subtitleIndex(source, seat.mode, wanted); if (at !== undefined) source.DefaultSubtitleStreamIndex = at;}}
+  for (const source of answer.MediaSources as Record<string, unknown>[]) {if (source && typeof source === 'object') {const at = subtitleIndex(source, seat.mode, wanted, original); if (at !== undefined) source.DefaultSubtitleStreamIndex = at;}}
   return JSON.stringify(answer);
 }
+/* Whether some version starts on audio that names no language (its default track, else its first): only then does the subtitle wait
+   for the title's original language (subtitlePick, `guessed`). */
+const unnamedAudio = (text: string) => {
+  let answer: {MediaSources?: unknown}; try {answer = JSON.parse(text);} catch {return false;}
+  return Array.isArray(answer?.MediaSources) && (answer.MediaSources as {MediaStreams?: unknown; DefaultAudioStreamIndex?: unknown}[]).some(source => {
+    const audios = Array.isArray(source?.MediaStreams) ? (source.MediaStreams as Track[]).filter(track => track?.Type === 'Audio') : [];
+    const audio = audios.find(track => track.Index === source.DefaultAudioStreamIndex) ?? audios[0];
+    return !!audio && !languageKey(audio.Language);
+  });
+};
 /* A subtitle track's name, for one whose name says no language (learned:L-PL-06): AIOMetadata names a file's own track by its raw
    language and format, so one with no language is "subrip", and a code is "eng subrip"; Strand shows that as it is. Such a track is
    named the language's name, what its own title says beside the format, where it came from, and its flags: "English · OpenSubtitles",
@@ -2273,8 +2299,12 @@ async function rightFirst(env: Env, seat: Seat, item: string, text: string, name
   // for the title says, as a play of one is turned back by it (front, pairOf); else a play by its own id would be another version's.
   if (!known) {const held = paired ? pair ?? await pairOf(env, seat, item) : null; return held ? JSON.stringify({...answer, MediaSources: sources.map(source => typeof source.Id === 'string' ? {...source, Id: exchanged(held, source.Id)} : source)}) : text;}
   if (!facts && answer.Type === 'Movie') {if (kept.size > 500) kept.clear(); kept.set(factsAt(seat, `f:${item.toLowerCase()}`), {at: Date.now(), value: known});}
-  const reader = seat.audio.length ? {audio: seat.audio, subtitles: seat.subs, marks: Object.values(MARKS)} : undefined;
-  const got = arranged(sources, known, item, kin ? await Promise.race([kin.catch(() => null), late]) : null, reader, paired);
+  const kinNow = kin ? await Promise.race([kin.catch(() => null), late]) : null;
+  // (The title's original language, for a version that has it first (versions.ts, originalFirst), as the audio is picked by it: their
+  // server's, else TMDB's.)
+  const original = seat.sound === 'original' ? originalCodes(known.original || kinNow?.language || '', seat.audio) : [];
+  const reader = seat.audio.length ? {audio: seat.audio, subtitles: seat.subs, marks: Object.values(MARKS), waiting: MARKS.waiting, original} : undefined;
+  const got = arranged(sources, known, item, kinNow, reader, paired);
   if (paired) await keepPair(env, seat, item, got.pair);
   return got.sources === sources ? text : JSON.stringify({...answer, MediaSources: got.sources});
 }
@@ -3183,10 +3213,15 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, kin, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(logged('noteSubtitles', noteSubtitles(env, live!.hub, live!.person, got))) : undefined);
   // The audio each version starts with, by the person's Audio (startingAudio, above), then the subtitle, which goes by that audio, and the
   // user an app reads, by their Subtitles (subtitled, above).
+  // (`language`: the title's original language, for the audio each version starts on and for the subtitle of a version whose audio
+  // names no language: looked up only when either needs it.)
+  let language = '';
   if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) {
     text = namedTracks(text);
-    if (live.sound !== 'file' && choosable(text)) text = startingAudio(text, live, await originalFor(text, facts, kin));
-    text = startingSubtitles(text, live);
+    const choosing = live.sound !== 'file' && choosable(text);
+    if (choosing || (live.mode === 'smart' && unnamedAudio(text))) language = await originalFor(text, facts, kin);
+    if (choosing) text = startingAudio(text, live, language);
+    text = startingSubtitles(text, live, language);
   }
   if (live && request.method === 'GET' && upstream.status === 200 && type.includes('json')) {
     if (CONFIG.test(lower)) {
@@ -3197,7 +3232,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   }
   // What is known of each version (the version record, offered): from their server's answer, and the app's for the subtitle each starts
   // with; with each version's stream address, kept from their server's answer to a play (see keepStreams).
-  if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && theirs.includes('"MediaSources"')) {const shown = text; ctx.waitUntil(logged('offered', offered(env, live, asked[1], theirs, shown, !!asked[2] && live.kind === VIA)));}
+  if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && theirs.includes('"MediaSources"')) {const shown = text; ctx.waitUntil(logged('offered', offered(env, live, asked[1], theirs, shown, !!asked[2] && live.kind === VIA, language)));}
   // Strand reads a file's own subtitle tracks from the file ("In this file"): the server's list of them is left out for it, after the
   // choice above was made and kept (ownSubtitlesOut; learned:L-PL-08).
   if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && STRAND.test(live.app) && text.includes('"MediaStreams"')) text = ownSubtitlesOut(text);

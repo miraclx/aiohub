@@ -1938,6 +1938,39 @@ test('the right file first, the person’s language: a first version whose audio
   assert.deepEqual(arranged(sample, {...facts, film: true}, 'v0', null, reader).sources.map(source => source.Id), ['v0', 'v2', 'v1'], 'the sample goes down and is not taken: the next one is, under the title’s id');
   assert.equal(arranged(sample, {...facts, film: true}, 'v0', null, reader).pair.other, 'v2');
 });
+test('the right file first, the original language: for an English speaker on Original language, a first version with no track in the title’s language gives its place to the next unsuspected one they can follow that has one, ready or in the library, no less than 720p where the first is; on the 16 titles of the subtitles study made in Japanese, Korean or German that moves two', () => {
+  const reader = {audio: ['eng', 'en'], subtitles: ['eng', 'en'], marks: ['⚡', '⏳', '☁️'], waiting: '⏳'}, facts = {runtime: 0, years: null, name: '', own: '', others: []};
+  const ja = {...reader, original: ['jpn', 'ja']};
+  const sources = versions => versions.map(([mark, audio, own, ext, height], at) => ({Id: `v${at}`, Name: `${mark} 🚀 1080p`, MediaStreams: [...(height ? [{Type: 'Video', Width: height * 16 / 9, Height: height}] : []), ...audio.map(Language => ({Type: 'Audio', Language})), ...own.map(([Language, forced]) => ({Type: 'Subtitle', Language, IsExternal: false, IsForced: !!forced})), ...ext.map(([Language, failed]) => ({Type: 'Subtitle', Language, IsExternal: true, Title: failed ? '[❌] OpenSubtitles' : 'OpenSubtitles'}))]}));
+  const made = (...list) => sources(list), ids = got => got.sources.map(source => source.Id);
+  // The study's titles in another language, with the original language TMDB gives each: Exit 8 opened on a Spanish dub (English lines
+  // from OpenSubtitles) and Naruto on Russian and English; each now opens on one with Japanese. The rest already opened on one.
+  const ORIGINAL = {ja: ['jpn', 'ja'], ko: ['kor', 'ko'], de: ['ger', 'deu', 'de']}, titles = {'The Boy and the Heron': 'ja', 'Exit 8': 'ja', 'Shin Godzilla': 'ja', 'Demon Slayer -Kimetsu no Yaiba- The Movie: Mugen Train': 'ja',
+    'Tokyo Godfathers': 'ja', 'Ghost in the Shell': 'ja', 'Haikyu!!': 'ja', 'Doraemon': 'ja', 'Monogatari': 'ja', 'Naruto': 'ja', 'Bungo Stray Dogs': 'ja', 'The Gangster, the Cop, the Devil': 'ko', 'Alchemy of Souls': 'ko', 'Bloodhounds': 'ko',
+    'All Quiet on the Western Front': 'de', 'Babylon Berlin': 'de'};
+  const studied = STUDY.languages.filter(title => titles[title.what]); assert.equal(studied.length, 16);
+  const moved = studied.flatMap(title => {const was = arranged(sources(title.versions), facts, 'v0', null, reader, false).sources[0].Id, got = arranged(sources(title.versions), facts, 'v0', null, {...reader, original: ORIGINAL[titles[title.what]]}, false).sources[0].Id; return was === got ? [] : [[title.what, was, got]];});
+  assert.deepEqual(moved, [['Exit 8', 'v0', 'v5'], ['Naruto', 'v0', 'v1']]);
+  // A one-track dub in the library gives its place to a Japanese release ready to play, which takes the title's own id (the exchange:
+  // the dub now carries the other's).
+  {const got = arranged(made(['☁️', ['eng'], [], []], ['⚡', ['eng'], [], []], ['⚡', ['jpn'], [['eng', 0]], []]), facts, 'v0', null, ja); assert.deepEqual([ids(got), got.sources[0].Name, got.pair, got.language], [['v0', 'v2', 'v1'], '⚡ 🚀 1080p', {held: 'v0', other: 'v2'}, true]);
+    assert.deepEqual(got.sources[0].MediaStreams.filter(track => track.Type === 'Audio').map(track => track.Language), ['jpn']);}
+  // Dual audio counts: it has Japanese.
+  assert.deepEqual(ids(arranged(made(['⚡', ['eng'], [], []], ['⚡', ['eng', 'jpn'], [], []]), facts, 'v0', null, ja, false)), ['v1', 'v0']);
+  // Never one to be fetched ahead of one that plays now; nor one they can't follow (Japanese with no English lines); nor a suspect one;
+  // nor ahead of a first that names no audio, or one that has Japanese.
+  assert.deepEqual(ids(arranged(made(['☁️', ['eng'], [], []], ['⏳', ['eng', 'jpn'], [], []]), facts, 'v0', null, ja, false)), ['v0', 'v1']);
+  assert.deepEqual(ids(arranged(made(['⚡', ['eng'], [], []], ['⚡', ['jpn'], [], []], ['⚡', ['jpn'], [], [['eng', 0]]]), facts, 'v0', null, ja, false)), ['v2', 'v0', 'v1']);
+  {const sample = made(['⚡', ['eng'], [], []], ['⚡', ['eng', 'jpn'], [], []]); sample[0].Path = 'https://files.example/play/Film.2024.mkv'; sample[1].Path = 'https://files.example/play/Film.2024.sample.mkv';
+    assert.deepEqual(ids(arranged(sample, {...facts, film: true}, 'v0', null, ja, false)), ['v0', 'v1'], 'the sample goes down and is not taken');}
+  assert.deepEqual(ids(arranged(made(['⚡', ['und'], [], []], ['⚡', ['eng', 'jpn'], [], []]), facts, 'v0', null, ja, false)), ['v0', 'v1']);
+  assert.deepEqual(ids(arranged(made(['⚡', ['jpn', 'eng'], [], []], ['⚡', ['jpn'], [['eng', 0]], []]), facts, 'v0', null, ja, false)), ['v0', 'v1']);
+  // An SD file never takes a 1080p one's place; 720p does.
+  assert.deepEqual(ids(arranged(made(['⚡', ['eng'], [], [], 1080], ['⚡', ['eng', 'jpn'], [], [], 480]), facts, 'v0', null, ja, false)), ['v0', 'v1']);
+  assert.deepEqual(ids(arranged(made(['⚡', ['eng'], [], [], 1080], ['⚡', ['eng', 'jpn'], [], [], 720]), facts, 'v0', null, ja, false)), ['v1', 'v0']);
+  // Not for anyone else (no original said: My language, The file's default, or a language of their own).
+  assert.deepEqual(ids(arranged(made(['⚡', ['eng'], [], []], ['⚡', ['eng', 'jpn'], [], []]), facts, 'v0', null, reader, false)), ['v0', 'v1']);
+});
 test('an app signed in before its person’s sign-in changed carries on without signing in again', async () => {
   const rename = async name => {const ada = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name, groupId: ada.groupId, rows: ada.rows, settings: ada.settings, can: ada.can, trakt: ada.trakt, lists: ada.lists, v: ada.v})).status, 200); await syncAll();};
   // A new name means a new sign-in on her own server, kept without a session: the app's next request makes one.

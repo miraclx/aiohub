@@ -121,7 +121,14 @@ export function playback(stored: Stored, settings: Settings, runtime = false) {
   stored.excludedQualities = ['CAM', 'SCR', 'TS', 'TC'];
   const movies = Math.min(bytes, quality.most?.[0] ?? bytes), series = Math.min(bytes, quality.most?.[1] ?? bytes);
   stored.size = {...(stored.size as object ?? {}), global: {movies: [0, movies], series: [0, series], anime: [0, series]}};
-  stored.preferredLanguages = [...settings.languages.filter(item => STREAM_LANGUAGES.has(item)), 'Dual Audio', 'Multi'];
+  // The languages a file's name says, ranked after resolution (AIOStreams v2.38.1, sorter.ts: a file ranks by the first of its languages
+  // in this list; filterer.ts adds "Original" to a file whose name says the title's original language, from TMDB). For a person whose
+  // Audio is Original language (the default), the original first, then a release that says two or more languages, then theirs: a dub
+  // in their language says "English" where a Japanese release says nothing, so with theirs first a one-track English dub topped every
+  // anime list (29 Dec; learned:D-AU-3). An English film's English file says both, so nothing moves there. Their language first for
+  // My language and The file's default, as before.
+  const languages = settings.languages.filter(item => STREAM_LANGUAGES.has(item));
+  stored.preferredLanguages = (settings.audioMode ?? 'original') === 'original' ? ['Original', 'Dual Audio', 'Multi', ...languages] : [...languages, 'Dual Audio', 'Multi'];
   const {global, ...resolution} = quality.bitrate;
   stored.bitrate = {useMetadataRuntime: runtime, global, resolution};
   stored.preferredEncodes = quality.encodes ?? [];
@@ -1154,8 +1161,10 @@ export const SETUPS_OWNER = NOBODY;
    17 people on the author's hub on 25 Dec); the rest write nothing. Filling it later saves nothing.
    26: each person's stream record notes which sources are on for them (sourcesOn; streams.ts, SOURCE_COUNTS; learned:D-AD-5;
    2026-12-27), so what each source did on their lookups is counted from the first lookup after. Nothing is sent to AIOStreams or
-   AIOMetadata: one record written a person, once. */
-export const SETUPS_VERSION = 26, SETUPS = 'setups';
+   AIOMetadata: one record written a person, once.
+   28: for a person whose Audio is Original language, AIOStreams ranks a file whose name says the title's original language first, then
+   one that says two or more, then theirs (playback, preferredLanguages; learned:D-AU-3; 2026-12-29): every such setup is written once. */
+export const SETUPS_VERSION = 28, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {

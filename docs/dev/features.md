@@ -227,6 +227,14 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   or an episode whose stated running time every version disagrees with while they agree with each other.
 - **A first version they can follow.** When its audio is known and not in their languages, and it has no subtitle in theirs,
   the next version that plays as soon and that they can follow takes its place.
+- **The original language first.** For a person on Original language (the default) whose audio languages don't include the title's
+  own, a first version that names its audio and has none in that language gives its place to the next one that has a track in it,
+  that they can follow, that isn't a likely wrong file, and that plays at once too (a library and a cached version may change places
+  for this; one to be fetched never comes first), at 720p or better when the first is. So a one-track English dub no longer opens an
+  anime ahead of a Japanese or dual-audio release. AIOStreams helps from its side: for these people their Streams setup ranks a file
+  whose name says the title's language first ("Original"), then one that says two or more ("Dual Audio", "Multi"), then their own
+  languages; My language and The file's default keep their languages first. Each version's audio languages are kept in its record
+  (`l`), so a dub that opened can be seen. learned:D-AU-3.
 - **Plays through a server restart.** When their AIOMetadata forgets a version (it restarted) or doesn't answer for its stream,
   the app is sent to the address that version had a moment before, kept six hours, sealed, for that person and title.
 - **Subtitle languages:** subtitles from OpenSubtitles in their languages only, beside the file's own tracks. A source that failed is
@@ -243,12 +251,16 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   (Japanese for most anime), else the file's default; or the first of the person's audio languages the file has, else the original
   language. Versions stay in their order. The subtitle each version starts with then goes by that audio: Japanese audio with "When the
   audio isn't in your language" starts with English subtitles, an English dub starts with none. Some apps keep a choice of their own:
-  Strand goes by its own Audio Language only (English, with Anime Audio on Sub, is the closest to Original; learned:D-AU-1).
+  Strand goes by its own Audio Language only (English, with Anime Audio on Sub, is the closest to Original; learned:D-AU-1). Audio
+  that names no language counts as the person's, unless the title's original language is known and isn't theirs: then it counts as
+  the original's and gets their subtitles (learned:D-AU-3).
 - **When subtitles come on**, under Playback, Subtitles: "When the audio isn't in your language" (the default), Always, Only forced
   lines, Never, or As the file says; for a person, a group or the whole hub. The apps are told it with the person's language, and
   each version of a title starts with the subtitle it calls for. Some apps keep a choice of their own (Players, Subtitles on or off).
   A track's name says what it holds before its flag does: "Full", "Dialogue" or "SDH" is every line, "Signs", "Songs", "Forced" or
-  "Foreign parts" only the forced ones, so Always picks the full lines of an anime release that flags them forced. What was chosen for
+  "Foreign parts" only the forced ones, so Always picks the full lines of an anime release that flags them forced. Forced lines come on
+  only in the person's subtitle languages, or from a track that names no language: a French "forced" track on an English film stays
+  off (learned:D-AU-3). What was chosen for
   each play is kept with it, for finding a fault, and not shown.
 - **Skip credits on films.** When their AIOMetadata has no markers for a film, the hub asks IntroDB for its end credits. The
   server's own markers always win, and shows are left to it.

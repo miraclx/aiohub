@@ -105,6 +105,23 @@ const TITLES = {
     {Id: `${v}-dub`, Name: 'DUB', DefaultAudioStreamIndex: 1, MediaStreams: [{Type: 'Video', Index: 0}, {Type: 'Audio', Index: 1, Language: 'eng'}, {Type: 'Subtitle', Index: 2, Language: 'eng'}]},
     {Id: `${v}-other`, Name: 'OTHER', DefaultAudioStreamIndex: 2, MediaStreams: [{Type: 'Video', Index: 0}, {Type: 'Audio', Index: 1, Language: 'ita'}, {Type: 'Audio', Index: 2, Language: 'fre'}, {Type: 'Subtitle', Index: 3, Language: 'eng'}]},
     {Id: `${v}-ja`, Name: 'JA', DefaultAudioStreamIndex: 1, MediaStreams: [{Type: 'Video', Index: 0}, {Type: 'Audio', Index: 1, Language: 'eng'}, {Type: 'Audio', Index: 2, Language: 'ja'}]}].map(source => ({...source, Path: `https://streams.example/${source.Id}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultSubtitleStreamIndex: null}))}])),
+  // Forced lines in other languages (29 Dec: French, Italian and Czech "forced" tracks were turned on for English films): an English film
+  // with French forced lines and full English ones (FR); French and English forced lines (BOTH); French forced lines and forced lines
+  // that name no language (UND); audio that names no language, with full English lines and English signs and songs (BARE). The same
+  // again for a film made in Japanese (film-forced-ja), where the audio that names none is taken as Japanese.
+  ...Object.fromEntries([['film-forced', 'en', 'ff'], ['film-forced-ja', 'ja', 'fj']].map(([id, original, v]) => [id, {Name: original === 'en' ? 'Paper Harbor' : 'Paper Harbor East', Type: 'Movie', RunTimeTicks: 5400 * 1e7, OriginalLanguage: original, MediaSources: [
+    {Id: `${v}-fr`, Name: 'FR', MediaStreams: [{Type: 'Audio', Index: 0, Language: 'eng'}, {Type: 'Subtitle', Index: 1, Language: 'fre', IsForced: true, Title: 'French Forced'}, {Type: 'Subtitle', Index: 2, Language: 'eng', Title: 'English'}]},
+    {Id: `${v}-both`, Name: 'BOTH', MediaStreams: [{Type: 'Audio', Index: 0, Language: 'eng'}, {Type: 'Subtitle', Index: 1, Language: 'fre', IsForced: true}, {Type: 'Subtitle', Index: 2, Language: 'eng', IsForced: true}]},
+    {Id: `${v}-und`, Name: 'UND', MediaStreams: [{Type: 'Audio', Index: 0, Language: 'eng'}, {Type: 'Subtitle', Index: 1, Language: 'ita', IsForced: true}, {Type: 'Subtitle', Index: 2, IsForced: true}]},
+    {Id: `${v}-bare`, Name: 'BARE', MediaStreams: [{Type: 'Audio', Index: 0}, {Type: 'Subtitle', Index: 1, Language: 'eng', Title: 'English - Full'}, {Type: 'Subtitle', Index: 2, Language: 'eng', Title: 'English - Signs & Songs'}]}].map(source => ({...source, Path: `https://streams.example/${source.Id}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultAudioStreamIndex: 0, DefaultSubtitleStreamIndex: null}))}])),
+  // Anime as AIOStreams ranked it (29 Dec, Attack on Titan): a one-track English dub in the library first, another ready to play, then a
+  // Japanese release ready to play with full English lines, and one with English and Japanese still to be fetched (film-dub). The
+  // same with the Japanese release gone (film-dub-wait): only the one to be fetched has Japanese.
+  ...Object.fromEntries([['film-dub', 'du', true], ['film-dub-wait', 'dw', false]].map(([id, v, ready]) => [id, {Name: ready ? 'Iron Lotus' : 'Iron Lotus Again', Type: 'Movie', RunTimeTicks: 1440 * 1e7, OriginalLanguage: 'ja', MediaSources: [
+    {Id: `${v}-dub`, Name: '☁️ DUB', MediaStreams: [{Type: 'Video', Index: 0, Width: 1920, Height: 1080}, {Type: 'Audio', Index: 1, Language: 'eng'}, {Type: 'Subtitle', Index: 2, Language: 'eng', Title: 'English - Signs & Songs'}]},
+    {Id: `${v}-dub2`, Name: '⚡ DUB2', MediaStreams: [{Type: 'Video', Index: 0, Width: 1920, Height: 1080}, {Type: 'Audio', Index: 1, Language: 'eng'}]},
+    ...(ready ? [{Id: `${v}-jp`, Name: '⚡ JP', MediaStreams: [{Type: 'Video', Index: 0, Width: 1920, Height: 1080}, {Type: 'Audio', Index: 1, Language: 'jpn'}, {Type: 'Subtitle', Index: 2, Language: 'eng', Title: 'English - Full'}]}] : []),
+    {Id: `${v}-dual`, Name: '⏳ DUAL', MediaStreams: [{Type: 'Video', Index: 0, Width: 1920, Height: 1080}, {Type: 'Audio', Index: 1, Language: 'eng'}, {Type: 'Audio', Index: 2, Language: 'jpn'}, {Type: 'Subtitle', Index: 3, Language: 'eng', Title: 'English - Full'}]}].map(source => ({...source, Path: `https://streams.example/${source.Id}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', DefaultAudioStreamIndex: 1, DefaultSubtitleStreamIndex: null, RunTimeTicks: 1440 * 1e7}))}])),
   'film-gate': {Name: 'Lantern Road', Type: 'Movie', RunTimeTicks: 5400 * 1e7, MediaSources: ['1080p', '2160p'].map((name, n) => ({Id: `src${n}0000000000000000000000000000`, Name: name, Path: `https://streams.example/${n}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv'}))},
 };
 /* A socket asked of a person's own AIOMetadata setup (/jellyfin/<setup>/socket), as a Jellyfin server takes one: signed in by a header
@@ -683,7 +700,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // Playback defaults travel too: best quality was chosen earlier, with the default 25 GB cap and cached-first order.
   assert.deepEqual(setup.excludedResolutions, []); assert.equal(setup.preferredResolutions[0], '2160p'); assert.deepEqual(setup.size.global.movies, [0, 25e9]);
   assert.deepEqual(setup.sortCriteria.global.slice(0, 2).map(item => item.key), ['library', 'cached']); assert.equal(setup.dynamicAddonFetching.enabled, true); assert.equal(setup.jellyfin.segments, true);
-  assert.deepEqual(setup.preferredLanguages, ['English', 'Dual Audio', 'Multi']);
+  assert.deepEqual(setup.preferredLanguages, ['Original', 'Dual Audio', 'Multi', 'English'], 'Original language (the default): the original first, then two or more, then theirs');
   // The right file first: AIOStreams leaves out a file dated another year (not a film with no year in its name) and an episode
   // file named for another episode. Never title matching that drops doubtful files.
   assert.deepEqual(setup.yearMatching, {enabled: true, tolerance: 1, strict: false, requestTypes: [], addons: []}); assert.equal(setup.tmdbApiKey, 'good-tmdb-key');
@@ -1248,13 +1265,14 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
     const nuvioSaw = await shownTo('nuvio'); assert.deepEqual(nuvioSaw, [['film-src', 'src-own-2'], ['src-own-3', 'src-own-3'], ['src-own-2', 'src-own-1']]);
     assert.deepEqual(await shownTo('aio'), [['src-own-2', 'src-own-2'], ['src-own-3', 'src-own-3'], ['film-src', 'src-own-1']]);
     // One record for her and the title, each version by its own id, from both answers: its resolution (its video track's, else what AIOStreams
-    // read), size, length, and where it comes from in one word. The third AIOStreams said nothing of: its resolution and size all the same.
+    // read), size, length, its audio tracks' languages ('und': one that names none), and where it comes from in one word. The third
+    // AIOStreams said nothing of: its resolution and size all the same.
     for (let i = 0; i < 50 && !sql("SELECT count(*) AS n FROM versions WHERE item = 'filmsrc'")[0].n; i++) await new Promise(done => setTimeout(done, 100));
     const record = JSON.parse(sql("SELECT items FROM versions WHERE item = 'filmsrc'")[0].items);
     assert.deepEqual(Object.fromEntries(Object.entries(record.v).map(([id, {f, ...known}]) => [id, known])), {
-      srcown1: {d: '2160p · 8.2 GB', s: 8.2e9, r: 600, w: 'Library', by: 'torbox', a: 'StremThru Store', k: 'debrid'},
-      srcown2: {d: '1080p · 706 MB', s: 706e6, r: 3000, w: 'Pithos', a: 'Pithos', k: 'http'},
-      srcown3: {d: '720p · 1.5 GB', s: 1.5e9}});
+      srcown1: {d: '2160p · 8.2 GB', s: 8.2e9, r: 600, l: ['und'], w: 'Library', by: 'torbox', a: 'StremThru Store', k: 'debrid'},
+      srcown2: {d: '1080p · 706 MB', s: 706e6, r: 3000, l: ['und'], w: 'Pithos', a: 'Pithos', k: 'http'},
+      srcown3: {d: '720p · 1.5 GB', s: 1.5e9, l: ['und']}});
     assert.deepEqual([record.ids, record.t, 'one' in record], [{filmsrc: 'srcown1'}, 'film-src', false]);
     // Each way an app names the first version comes to that one record and the same line on Activity, with where it came from: an
     // AIOStreams app by its aiostreams.id, and by the title's id it was shown on it; another app by the Id the exchange gave it (`test`),
@@ -4101,6 +4119,57 @@ test('audio, per person and inherited: each version starts on the title’s orig
 
   await person(() => back.person); await group(() => back.group); await everyone(() => back.hub);
   for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'audio-${n}'`);
+});
+test('forced lines only in your languages, and anime in its original language first: no other language’s forced lines on an English film; audio that names no language is the original’s when that isn’t yours; a version with a Japanese track first for an English speaker on Original language, never one to be fetched, no change on My language; each version’s audio languages kept', async () => {
+  const at = `/h/${hub.code}`;
+  let devices = 0;
+  const signIn = async () => {const device = `orig-${++devices}`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}"`}); assert.equal(got.status, 200); return {auth: `MediaBrowser Client="Test", Device="TV", DeviceId="${device}", Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
+  const info = async (app, item) => {const got = await fetch(`${BASE}${at}/Items/${item}/PlaybackInfo?UserId=${app.me}`, {method: 'POST', headers: {'content-type': 'application/json', authorization: app.auth}, body: JSON.stringify({DeviceProfile: {}})}); assert.equal(got.status, 200); return (await got.json()).MediaSources;};
+  const subs = async (app, item) => Object.fromEntries((await info(app, item)).map(source => [source.Name, source.DefaultSubtitleStreamIndex]));
+  const order = async (app, item) => (await info(app, item)).map(source => source.Name.split(' ').pop());
+  const state = async () => (await owner('GET', '/api/state')).body.hub;
+  const person = async change => {const p = (await state()).people.find(one => one.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, settings: change(p.settings), can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 200);};
+  const group = async change => {const p = (await state()).people.find(one => one.id === 'ada'), g = (await state()).groups.find(one => one.id === p.groupId); assert.equal((await owner('PUT', `/api/groups/${g.id}`, {name: g.name, rows: g.rows, settings: change(g.settings), paused: !!g.paused, v: g.v})).status, 200);};
+  const everyone = async change => {const h = await state(); assert.equal((await owner('PUT', '/api/hub', {...h, defaults: change(h.defaults), order: h.groups.map(one => one.id), v: h.v})).status, 200);};
+  const without = (...keys) => settings => {const rest = {...settings}; for (const key of keys) delete rest[key]; return rest;};
+  const had = await state(), hers = had.people.find(one => one.id === 'ada'), hersGroup = had.groups.find(one => one.id === hers.groupId);
+  const back = {person: hers.settings, group: hersGroup.settings, hub: had.defaults};
+  try {
+    await person(without('audioMode', 'subtitleMode', 'subtitles', 'languages')); await group(without('audioMode', 'subtitleMode', 'subtitles', 'languages'));
+    await everyone(defaults => ({...without('audioMode', 'subtitleMode')(defaults), subtitles: ['English'], languages: ['English']}));
+    const app = await signIn();
+
+    // When the audio isn't in your language (the default), on an English film: never the French forced lines (FR: none, -1); English
+    // forced lines over French ones (BOTH); forced lines that name no language over Italian ones (UND); audio that names no language is
+    // English, as the film is: the signs and songs, not the full lines (BARE).
+    assert.deepEqual(await subs(app, 'film-forced'), {FR: -1, BOTH: 2, UND: 2, BARE: 2});
+    // The same film made in Japanese: audio that names no language is taken as Japanese, so the full English lines (BARE).
+    assert.deepEqual(await subs(app, 'film-forced-ja'), {FR: -1, BOTH: 2, UND: 2, BARE: 1});
+    // Said as such on the sitting that plays it, with why.
+    assert.equal((await fetch(`${BASE}${at}/Sessions/Playing`, {method: 'POST', headers: {'content-type': 'application/json', authorization: app.auth}, body: JSON.stringify({ItemId: 'film-forced-ja', MediaSourceId: 'fj-bare', PositionTicks: 0})})).status, 204);
+    let said; for (let i = 0; i < 50 && !(said = sql("SELECT subtitles FROM sittings WHERE item = 'film-forced-ja'")[0]?.subtitles); i++) await new Promise(done => setTimeout(done, 100));
+    assert.equal(said, 'English · Full (the audio names no language, the title’s isn’t yours)');
+    // Only forced lines: the same rule, theirs or ones that name no language, never another language's.
+    await person(settings => ({...settings, subtitleMode: 'forced'})); assert.deepEqual(await subs(app, 'film-forced'), {FR: -1, BOTH: 2, UND: 2, BARE: 2});
+    await person(without('subtitleMode'));
+
+    // Anime, for an English speaker on Original language (the default): the Japanese release ready to play goes ahead of the one-track
+    // dub in the library (both play at once), the rest in AIOStreams' order; it starts on Japanese with the full English lines.
+    assert.deepEqual(await order(app, 'film-dub'), ['JP', 'DUB', 'DUB2', 'DUAL']);
+    {const first = (await info(app, 'film-dub'))[0]; assert.deepEqual([first.DefaultAudioStreamIndex, first.DefaultSubtitleStreamIndex], [1, 2]);}
+    // Never one still to be fetched ahead of one that plays now.
+    assert.deepEqual(await order(app, 'film-dub-wait'), ['DUB', 'DUB2', 'DUAL']);
+    // Each version's audio languages are kept in its record: the dub's one English track is there to be seen.
+    let record; for (let i = 0; i < 50 && !(record = sql("SELECT items FROM versions WHERE item = 'filmdub'")[0]?.items); i++) await new Promise(done => setTimeout(done, 100));
+    assert.deepEqual(Object.fromEntries(Object.entries(JSON.parse(record).v).map(([id, known]) => [id, known.l])), {dudub: ['eng'], dudub2: ['eng'], dujp: ['jpn'], dudual: ['eng', 'jpn']});
+    // My language: no change, the dub stays first. Nor for someone who speaks the original (Japanese among their languages).
+    await person(settings => ({...settings, audioMode: 'mine'})); assert.deepEqual(await order(app, 'film-dub'), ['DUB', 'DUB2', 'JP', 'DUAL']);
+    await person(settings => ({...settings, audioMode: 'original', languages: ['English', 'Japanese']})); assert.deepEqual(await order(app, 'film-dub'), ['DUB', 'DUB2', 'JP', 'DUAL']);
+  } finally {
+    await person(() => back.person); await group(() => back.group); await everyone(() => back.hub);
+    sql("DELETE FROM sittings WHERE item LIKE 'film-forced%'; DELETE FROM plays WHERE item LIKE 'film-forced%'");
+    for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'orig-${n}'`);
+  }
 });
 test('profile circles: a gate credential lists only its people, a person PIN is asked when picking or switching, tokens move the same device line, and members, invites, rotation and cleanup are user-owned', async () => {
   const at = `/h/${hub.code}`, restoreAttempts = givenBack(), kids = sql(`SELECT grp FROM people WHERE hub = (SELECT id FROM hubs) AND id = 'ada'`)[0].grp;

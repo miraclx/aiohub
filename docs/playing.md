@@ -52,6 +52,12 @@ never plays.
 If the top stream’s audio isn’t in any of your languages and it has no subtitles in them either, the next stream that starts as
 quickly, and that you can follow, takes its place.
 
+On **Original language**, the top stream also carries the language the title was made in. Anime is where this shows: English dubs
+say “English” in their names and Japanese releases often say nothing, so a dub with only English inside used to come first, and
+there was no Japanese track to switch to. Now a stream with Japanese in it that you can follow goes first, a dual-audio release or
+Japanese with your subtitles, as long as it plays as quickly and as sharply (720p or better).
+
+
 ## Audio and subtitles
 
 <img alt="The In the player part of the Playback tab on a phone: Audio and Subtitles, each with its choices" src="images/playback-player.png" width="300" align="right">
@@ -65,7 +71,9 @@ Under **Playback**:
 - **Audio**: **Original language**, the default (Japanese, for most anime); **My language when there is one**, which is Jonah’s;
   or **The file’s default**.
 - **Subtitles**: **When the audio isn’t in your language**, the default; **Always**; **Only forced lines**; **Never**; or **As the
-  file says**.
+  file says**. Forced lines, the few for signs and foreign speech, come on in your subtitle languages, or from a track that names
+  no language. A film’s French forced lines are for French viewers, so they stay off for you. Audio that names no language counts
+  as yours, unless the title was made in another language: then it’s most likely that one, and your subtitles come on.
 - **Subtitle languages**: subtitles in these come from OpenSubtitles, and from SubSource if your hub has it, beside the file’s
   own.
 

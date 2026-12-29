@@ -46,7 +46,8 @@
    one look-up kept per title), what TMDB says of the title kept by hub and title (front.ts, kinOf: one search of its own name;
    for a film out in the last half year, its release dates and its series too), and what each version already carries (its
    link's file name, its measured length, and the name AIOStreams read from it, in its label).
-   The first version is also one the person can follow (languageFirst, below). */
+   The first version is also one the person can follow (languageFirst, below), and for one whose Audio is the original language, one
+   that has it (originalFirst, below). */
 
 /* What is known of the title asked for. `runtime` in minutes (0: not known); `years` the first and last year it aired (a film: its
    year twice); `name` the show's or film's name, `own` this episode's title, `others` its season's other episode titles, all plain.
@@ -265,8 +266,10 @@ export function reasons(sources: Source[], facts: Facts, kin?: Kin | null): Reas
 }
 
 /* Who a list is arranged for: their audio languages and subtitle languages, as the codes a track names its language by (src/data.ts,
-   LANGUAGES), and the marks a label's first line starts with for ready to play, to be fetched and in the library (MARKS). */
-export interface Reader {audio: string[]; subtitles: string[]; marks: string[]}
+   LANGUAGES), and the marks a label's first line starts with for ready to play, to be fetched and in the library (MARKS). `waiting`:
+   the mark of one to be fetched. `original`: the codes of the title's original language, when their Audio is Original language and
+   that language is not one of theirs (front.ts, rightFirst); else none. */
+export interface Reader {audio: string[]; subtitles: string[]; marks: string[]; waiting?: string; original?: string[]}
 type Track = {Type?: unknown; Language?: unknown; IsExternal?: unknown; IsForced?: unknown; Title?: unknown; DisplayTitle?: unknown};
 const tracksOf = (source: Source, type: string) => (Array.isArray(source.MediaStreams) ? source.MediaStreams as Track[] : []).filter(track => track?.Type === type);
 const codeOf = (track: Track) => String(track.Language ?? '').toLowerCase().split(/[-_]/)[0];
@@ -288,18 +291,39 @@ function languageFirst(order: Source[], why: Map<Source, Reason>, reader: Reader
   return better ? [better, ...order.filter(source => source !== better)] : order;
 }
 
+/* The first version has the title's original language, for a person whose Audio is Original language (the default) and who does not
+   speak it (`original`, above): the hub starts each version on the original's track (front.ts, startingAudio), but a version without
+   one plays what it has. AIOStreams ranks by the languages a file's name says, and an English dub says "English" where a Japanese
+   release says nothing, so a one-track dub came first on anime (29 Dec: Attack on Titan, the owner's "the auto picked stream would be
+   english only.. no japanese"). When the first version names its audio and none of it is the original's, the first version after it
+   that has a track in the original language, is not suspect, can be followed (languageFirst) and is no less sharp than 720p where
+   the first is (an SD file is a worse evening than a dub) goes first in its place. Its mark may differ from the first's only between
+   ready to play and in the library, both of which play at once; never one to be fetched ahead of one that plays now. A version that
+   names no audio is never moved, nor ahead of. (Mine, 29 Dec: learned:D-AU-3.) */
+const sharpness = (source: Source) => {const video = (Array.isArray(source.MediaStreams) ? source.MediaStreams as {Type?: unknown; Width?: unknown; Height?: unknown}[] : []).find(track => track?.Type === 'Video'); return Math.max(Number(video?.Height) || 0, (Number(video?.Width) || 0) * 9 / 16);};
+function originalFirst(order: Source[], why: Map<Source, Reason>, reader: Reader): Source[] {
+  const codes = reader.original ?? [], first = order[0], has = (source: Source) => heardIn(source).some(code => codes.includes(code));
+  if (!codes.length || !first || !heardIn(first).length || has(first)) return order;
+  const mark = markOf(first, reader), now = (one: string) => !!one && one !== reader.waiting, sharp = sharpness(first);
+  const better = order.find(source => source !== first && !why.get(source) && has(source) && followed(source, reader)
+    && (markOf(source, reader) === mark || (now(mark) && now(markOf(source, reader))))
+    && !(sharp >= 700 && sharpness(source) > 0 && sharpness(source) < 700));
+  return better ? [better, ...order.filter(source => source !== better)] : order;
+}
+
 /* Two Ids exchanged in what apps see: `held` is the server's id of the version that carries the title's own id, `other` the
    server's id of the version moved first in its place. The same exchange turns an app's id back into the server's. */
 export interface Pair {held: string; other: string}
 export const exchanged = (pair: Pair | null, id: string) => !pair ? id : sameId(id, pair.held) ? pair.other : id === pair.other ? pair.held : id;
 /* The versions with the suspect ones moved below the rest, each group in the order it came, then one the person can follow first
-   (languageFirst). Some apps play the version whose Id is the title's own (jellyfin-web), and the server gives that Id to the
+   (languageFirst), then one in the title's original language first (originalFirst). Some apps play the version whose Id is the title's own (jellyfin-web), and the server gives that Id to the
    version it lists first: when another version now comes first, the two exchange Ids, so those apps play the one now first.
    `pair` says which two, null when none did; `moved` how many went down; `language` whether one came first for its language. */
 export function arranged(sources: Source[], facts: Facts, item: string, kin?: Kin | null, reader?: Reader, exchange = true): {sources: Source[]; pair: Pair | null; moved: number; language: boolean} {
   const why = reasons(sources, facts, kin), marked = why.filter(Boolean).length, moved = marked === sources.length ? 0 : marked;
   const down = moved ? [...sources.filter((_, at) => !why[at]), ...sources.filter((_, at) => why[at])] : sources;
-  const order = reader ? languageFirst(down, new Map(sources.map((source, at) => [source, moved ? why[at] : ''])), reader) : down, language = order[0] !== down[0];
+  const doubted = new Map(sources.map((source, at) => [source, moved ? why[at] : ''] as [Source, Reason]));
+  const order = reader ? originalFirst(languageFirst(down, doubted, reader), doubted, reader) : down, language = order[0] !== down[0];
   if (!moved && !language) return {sources, pair: null, moved: 0, language};
   if (!exchange) return {sources: order, pair: null, moved, language};
   const holder = sources.find(source => sameId(source.Id, item));

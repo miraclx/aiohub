@@ -44,7 +44,8 @@ and if a title starts in the wrong language, look for a language setting in the 
 Strand picks audio and subtitles itself, from the file, so set them in Strand:
 
 - Audio: set Audio Language to English, or your own language. Strand’s “Original” plays whichever track the file marks as its
-  default, which is often a dub. For anime, set Anime Audio to Sub.
+  default, which is often a dub. For anime, set Anime Audio to Sub. The App Store Strand on a Mac keeps an Anime Audio of its own,
+  so set it to Sub there too.
 - Subtitles: Strand’s own Auto-Select Subtitles chooses, preferring a track inside the file.
 - Signs: turn on Keep original ASS styling, so signs in anime are drawn as the release made them.
 - Saving: Strand’s Favorite saves to your watchlist here, and taking it off removes it. Strand’s own Watchlist goes to the
@@ -52,6 +53,8 @@ Strand picks audio and subtitles itself, from the file, so set them in Strand:
 
 ## Nuvio
 
+- Audio: Nuvio Web may play a file’s first audio track, whatever you chose. If an anime starts dubbed, pick Japanese in its player:
+  the stream the hub puts first has it, when any stream does.
 - New rows: Nuvio keeps its own copy of your rows, so a new row shows once you press Refresh libraries in Nuvio. **Connect**
   notes it beside your Nuvio, with **Set up automatic refresh** if your manager offers that.
 - Saving: Nuvio’s + adds to Nuvio’s own library, and reaches nothing else: not your watchlist, Trakt or MDBList.

@@ -4,6 +4,14 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-29
 
+- **Anime opens in Japanese.** On **Original language**, the default, the stream at the top now has the language the title was made
+  in when you don’t speak it. Before, an English dub with only English inside often came first on anime, because dubs say “English”
+  in their names and Japanese releases often say nothing, and there was no Japanese track to switch to. Now a dual-audio release, or
+  Japanese with your subtitles, goes first when one plays as quickly, at 720p or better. **My language** and **The file’s default**
+  are unchanged. learned:D-AU-3.
+- **Forced lines in your language only.** Forced lines, the few for signs and foreign speech, now come on only in your subtitle
+  languages, or from a track that names no language. Before, an English film could start with French or Italian forced lines on.
+  And audio that names no language, on a title made in another language, now gets your subtitles. learned:D-AU-3.
 - **Add 10% today for the hub, on Today too.** Once the hub passes 80% of its daily budget, or reaches it, **Hub → Status → Today**
   has **Add 10% today** right under the hub’s count, the same button **Needs a look** has. Press it as often as you need; it says
   in place how much was added.
