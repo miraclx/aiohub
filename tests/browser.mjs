@@ -4216,16 +4216,23 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const into = async (id, name) => {await at(`/person/${id}/settings`); await sample.getByRole('link', {name: 'Open link'}).click(); await throughGate(name);};
   // Two groups, four people, all joined. Under each name, when they last watched, from the same Activity the real
   // page asks for: Nora and Jonah (paused a few minutes ago, so still on, as Activity counts it) are watching now, and only they
-  // have the green dot; Theo and Priya watched earlier (today, or yesterday when the run is near midnight).
+  // have the green dot; Priya watched earlier (today, or yesterday when the run is near midnight). Theo is past today's limit
+  // (scripts/record-sample.mjs), which his line says instead.
   assert.deepEqual(await sample.locator('.group-head h2').allTextContents(), ['Family', 'Friends', 'Circles']); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Jonah', 'Nora', 'Theo', 'Priya']);
   const lineOf = name => sample.locator('.people li', {hasText: name}).locator('.person-text small');
   await lineOf('Nora').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor(); await lineOf('Jonah').filter({hasText: /^Watching now · \d+ (min|h) this week( · personalized)?$/}).waitFor();
-  for (const name of ['Theo', 'Priya']) assert.match(await lineOf(name).innerText(), /^Watched (today|yesterday) · \d+ (min|h) this week( · personalized)?$/, name);
+  assert.match(await lineOf('Priya').innerText(), /^Watched (today|yesterday) · \d+ (min|h) this week( · personalized)?$/); assert.equal(await lineOf('Theo').innerText(), 'Past today’s limit');
+  // Needs a look, the landing's picture of it (scripts/shots.mjs, needs-a-look): a line each for Jonah and Theo, the way to put each
+  // right, and nothing of the hub's own (a backup was downloaded two days before).
+  const needs = sample.locator('.card.needs'); await needs.waitFor();
+  assert.deepEqual(await needs.locator(':scope > ul > li').evaluateAll(items => items.map(item => [item.querySelector('strong')?.textContent, [...item.querySelectorAll('li a')].map(link => [link.textContent, link.getAttribute('href')])])),
+    [['Jonah', [['Trakt needs them to sign in again.', '#/person/jonah/accounts']]], ['Theo', [['Reached today’s limit.', '#/person/theo/settings']]]]);
+  await needs.getByRole('button', {name: 'Add 10% today for Theo'}).waitFor();
   // The dot says the same at a glance: green while watching, grey for anyone who watched today, none before that.
   const dotted = kind => sample.locator('.people li').evaluateAll((items, kind) => items.filter(item => item.querySelector(`.dot.${kind}`)).map(item => item.querySelector('strong').textContent), kind);
   assert.deepEqual(await dotted('ok'), ['Jonah', 'Nora']);
-  const today = []; for (const name of ['Theo', 'Priya']) if (/^Watched today/.test(await lineOf(name).innerText())) today.push(name);
-  assert.deepEqual(await dotted('today'), today); await snap('people');
+  const today = []; if (/^Watched today/.test(await lineOf('Priya').innerText())) today.push('Priya');
+  assert.deepEqual((await dotted('today')).filter(name => name !== 'Theo'), today); await snap('people');
   await sample.waitForFunction(() => [...document.querySelectorAll('.people li a .avatar')].every(el => el.tagName === 'IMG' && el.src.startsWith('data:image/png;base64,')));
   const colours = Object.fromEntries(await sample.locator('.people li a').evaluateAll(items => items.map(item => [item.querySelector('strong').textContent, item.querySelector('img.avatar').src])));
   // Every list that grows ends in the same add (learned:D-UI-6): the wide dashed "+ …" button (src/ui.tsx, AddRow), which opens its form
@@ -4387,7 +4394,9 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.locator('.own-devices li', {has: sample.getByLabel('Name of Jonah’s laptop')}).getByRole('button', {name: 'Sign out', exact: true}).click(); await sample.getByRole('dialog').getByRole('button', {name: 'Sign out', exact: true}).click(); await said('Jonah’s laptop signed out'); assert.equal(await sample.locator('.own-devices li').count(), 3);
   // The accounts each person has, as their manager sees them; someone who has not joined can have theirs connected with them.
   await at('/person/nora/accounts'); await sample.getByText('Nora manages their own accounts and sync.').waitFor(); await sample.locator('.who', {hasText: 'nora_watches'}).waitFor(); assert.equal(await sample.getByRole('switch', {name: 'Trakt sync'}).getAttribute('aria-checked'), 'true');
-  await at('/person/jonah/accounts'); await sample.locator('.who', {hasText: 'jonah_lists'}).waitFor(); assert.equal(await sample.getByRole('switch', {name: 'MDBList sync'}).getAttribute('aria-checked'), 'true'); assert.equal(await sample.getByRole('switch', {name: 'Trakt sync'}).count(), 0);
+  // Jonah's Trakt was taken back by Trakt (scripts/record-sample.mjs): said on their Accounts, its sync off until they sign in again.
+  await at('/person/jonah/accounts'); await sample.locator('.who', {hasText: 'jonah_lists'}).waitFor(); assert.equal(await sample.getByRole('switch', {name: 'MDBList sync'}).getAttribute('aria-checked'), 'true');
+  await sample.getByText('Trakt needs Jonah to sign in again.', {exact: true}).waitFor(); assert.deepEqual([await sample.getByRole('switch', {name: 'Trakt sync'}).getAttribute('aria-checked'), await sample.getByRole('switch', {name: 'Trakt sync'}).isDisabled()], ['false', true]);
   await at('/person/priya/accounts'); assert.equal(await sample.locator('.who', {hasText: 'Not connected'}).count(), 2); assert.equal(await sample.locator('.sync-card').count(), 0);
   // (d) A person's own view, opened through their link (into, above). A row Theo turns off there is off on their manager's
   // view of him, still off after the page is loaded again, and back on after Reset.

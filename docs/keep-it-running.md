@@ -75,7 +75,7 @@ it.
 
 ## Needs a look
 
-![Needs a look with one entry: no backup downloaded in 7 days](images/needs-a-look.png)
+![Needs a look with two people: Trakt needs Jonah to sign in again, and Theo reached today’s limit, with Add 10% today beside it](images/needs-a-look.png)
 
 **Needs a look**, at the top of **People** and of **Hub → Status**, shows up only when there is something for you to do, and each
 line comes with its action. It covers someone’s Trakt or MDBList needing them, an app that isn’t sending someone’s progress, a

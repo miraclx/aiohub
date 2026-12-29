@@ -77,6 +77,8 @@ const TRAKT = {
   '/users/likes/lists': [{type: 'list', list: {name: 'Sunday slow films', privacy: 'public', item_count: 18, ids: {trakt: 777}}}],
 };
 function traktAnswer(request, path, body, send, answer) {
+  // Jonah's connection is one Trakt no longer takes (build, below): renewing it is turned away, as Trakt does a connection taken back.
+  if (path === '/oauth/token' && body?.refresh_token === 'sample-refresh-jonah') return send(400, {error: 'invalid_grant'});
   if (path === '/oauth/token') {const n = ++fake.trakt; return send(200, {access_token: `sample-access-${n}`, refresh_token: `sample-refresh-${n}`, expires_in: 7 * 86400, created_at: Math.floor(Date.now() / 1000), token_type: 'bearer', scope: 'public'});}
   if (path === '/oauth/revoke') return send(200, {});
   if (path === '/users/settings') return send(200, {user: {username: 'nora_watches', ids: {slug: 'nora-watches'}}});
@@ -210,7 +212,7 @@ const sql = command => query(command);
 /* ---------- the made-up hub ---------- */
 const PEOPLE = [
   {id: 'nora', name: 'Nora', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {}},
-  {id: 'theo', name: 'Theo', groupId: 'family', can: {arrange: true, add: false, playback: false, limit: false}, settings: {limit: 'kids'}},
+  {id: 'theo', name: 'Theo', groupId: 'family', can: {arrange: true, add: false, playback: false, limit: false}, settings: {limit: 'kids', dailyShare: 5}},
   {id: 'jonah', name: 'Jonah', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {languages: ['English', 'Hindi']}},
   {id: 'priya', name: 'Priya', groupId: 'friends', can: {arrange: true, add: true, playback: false, limit: false}, settings: {}},
 ];
@@ -277,7 +279,7 @@ async function build() {
   for (const id of JOINED) {site[id] = client(); await ok(site[id], 'POST', '/api/join', {token: (await ok(owner, 'GET', `/api/people/${id}/signin`)).link.split('/join/')[1], password: `sample ${id} password`});}
   // Watch together is each person's to turn on: Nora, Theo and Priya did; Jonah hasn't.
   for (const id of ['nora', 'theo', 'priya']) await ok(site[id], 'PUT', '/api/together/open', {on: true});
-  // Nora connects Trakt and turns sync and Watchlist on; Jonah connects MDBList alone and turns its sync on; Theo and Priya connect nothing.
+  // Nora connects Trakt and turns sync and Watchlist on; Jonah connects MDBList and turns its sync on (and Trakt, below); Theo and Priya connect nothing.
   await ok(site.nora, 'POST', '/api/people/nora/scrobble/link', {access: 'sample-access-0', refresh: 'sample-refresh-0', lasts: 7 * 86400, created: Math.floor(Date.now() / 1000), username: 'nora_watches', slug: 'nora-watches', redirect: `${BASE}/api/trakt/callback`});
   await ok(site.nora, 'POST', '/api/people/nora/matching', {on: true, earlier: false});
   await ok(site.jonah, 'POST', '/api/people/jonah/mdblist', {key: 'jonah-mdblist-key', keep: true});
@@ -287,6 +289,11 @@ async function build() {
   const moved = {};
   for (let i = 0; i < 10; i++) {moved.answer = await ok(site.jonah, 'POST', '/api/people/jonah/compare/here-mdblist', {switch: true}); if (moved.answer.switched || !moved.answer.more) break;}
   await syncAll(); kept.jonah = {'POST /api/people/jonah/compare/here-mdblist': moved.answer};
+  // Jonah has kept Trakt for years and connected it too, a week ago; Trakt has since taken that connection back, so the first call
+  // that renews it (their lists, here) is turned away, and Trakt needs them to sign in again: a Needs a look line (src/data.ts, needsOf).
+  await ok(site.jonah, 'POST', '/api/people/jonah/scrobble/link', {access: 'sample-access-jonah', refresh: 'sample-refresh-jonah', lasts: 7 * 86400, created: Math.floor(Date.now() / 1000) - 7 * 86400 + 3600, username: 'jonah_tv', slug: 'jonah-tv', redirect: `${BASE}/api/trakt/callback`});
+  await ok(site.jonah, 'GET', '/api/people/jonah/lists');
+  if (!(await stateOf()).people.find(person => person.id === 'jonah').history?.again) throw new Error('Jonah’s Trakt does not need signing in again');
   // Nora has a Home of their own: the group's, with a row of their own Trakt lists.
   const nora = (await stateOf()).people.find(person => person.id === 'nora');
   await ok(owner, 'PUT', '/api/people/nora', {name: nora.name, groupId: nora.groupId, picks: nora.picks, settings: nora.settings, can: nora.can, paused: false, trakt: nora.trakt, lists: nora.lists, v: nora.v,
@@ -357,8 +364,10 @@ async function build() {
   await circle(site, hubId);
   // Jonah asks Priya to watch together (they share Den): the session is Jonah's, and Priya's invite waits for their Join or Not now.
   await ok(site.jonah, 'POST', '/api/together', {people: ['priya']});
-  // The hub was made nine days ago, and no backup has been downloaded since: Needs a look's one line (src/data.ts, hubNeedsOf).
+  // The hub was made nine days ago, and Sam downloaded a backup two days ago (Hub, General), so no backup is due.
   sql('UPDATE hubs SET created = created - 9 * 86400');
+  await ok(owner, 'POST', '/api/backup', {password: 'sample password'});
+  sql(`UPDATE rows_cache SET at = at - 2 * 86400 - 3 * 3600 WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'backup'`);
   // Which sources offered each title played and which found it, as the version record and the sittings keep them (worker/front.ts, offered
   // and note): made up here, as the recording's streams go through no AIOStreams. Sources counts them (worker/found.ts; learned:D-AD-4).
   const OFFERED = [['Torrentio', 'Comet', 'StremThru Store'], ['StremThru Store'], ['Comet', 'Torrentio', 'Meteor'], ['Torrentio'], ['Meteor', 'Comet'], ['Torrentio', 'Meteor']], SAID = {'StremThru Store': 'Library'};
@@ -374,6 +383,11 @@ async function build() {
     const share = asked / ASKED.reduce((a, b) => a + b), day = new Date(Date.now() - ago * DAY * 1000).toISOString().slice(0, 10);
     return `('${hubId}', '${day}', '${source}', ${asked}, ${Math.round(had * share)}, ${ago === 1 ? failed : 0}, 0)`;
   })).join(', ')}`);
+  // Theo's daily limit, 5% of the hub's budget, is reached: what an evening of a kid's watching asks of the hub, the tablet's requests
+  // counted one by one (worker/requests.ts: a limit this small is counted exactly), until the hub says Theo is past it. Needs a look
+  // then says so, with Add 10% today (src/data.ts, needsOf).
+  for (let n = 0; n < 40 && !(await stateOf()).people.find(person => person.id === 'theo').over; n++) await Promise.all(Array.from({length: 40}, () => player(tablet, 'GET', `/UserViews?userId=${tablet.user}`)));
+  if (!(await stateOf()).people.find(person => person.id === 'theo').over) throw new Error('Theo did not reach their daily limit');
   await carryOn(now); await pause(400);
   return site;
 }

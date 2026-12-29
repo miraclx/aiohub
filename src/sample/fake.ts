@@ -313,6 +313,19 @@ const sentSample = (manager: boolean) => (manager ? [
   {at: then() - 3 * 86400, title: 'A Test', body: 'This is how your hub’s notifications look.', kind: 'test', missed: true},
   {at: then() - 6 * 86400, title: 'Notifications Are On', body: 'Your hub can reach you on this device.', kind: 'on'},
 ]);
+/* Daily limits (worker/requests.ts): a person's share of the hub's budget, their own setting, else their group's, else the hub's (limitOf),
+   and who is past theirs with what was added for today (pastOf), worked out again after every change the preview takes: a limit raised
+   or Add 10% today, and Needs a look and People say so as the hub would. */
+const dailyLimit = (hub: Any, who: Any) => {
+  const share = who.settings?.dailyShare ?? hub.groups.find((group: Any) => group.id === who.groupId)?.settings?.dailyShare ?? hub.defaults?.dailyShare ?? 0;
+  return share > 0 && hub.budget > 0 ? Math.max(1, Math.round(share * hub.budget / 100)) : 0;
+};
+function reckon(hub: Any) {
+  for (const who of hub.people ?? []) {
+    const limit = dailyLimit(hub, who), row = (hub.today?.people ?? []).find((item: Any) => item.id === who.id);
+    if (limit > 0 && (row?.count ?? 0) >= limit + (row?.extra ?? 0)) who.over = true; else delete who.over;
+  }
+}
 /* `push`: the notifications of whoever is signed in, the phone counted among their devices once there is one more than this browser. */
 const signedIn = (here: boolean, push: Any) => [...(here ? [{id: 'sample0000000001', label: 'This browser', started: then() - 3 * 86400, used: then(), here: true, push: !!push?.here}] : []),
   {id: 'sample0000000002', label: 'Safari on iPhone', app: true, started: then() - 9 * 86400, used: then() - 2 * 86400, push: (push?.devices ?? 0) > (push?.here ? 1 : 0)}];
@@ -393,6 +406,15 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       case 'POST people/:id/scrobble/link': who.history = {username: String(body.username ?? ''), again: false}; who.trakt = true; who.matching = {on: false, earlier: false, passed: false, ask: as === who.id, good: 0, failing: null, why: null, waiting: null}; who.hearts ??= {on: false}; return {state: 'connected'};
       case 'DELETE people/:id/scrobble': who.history = null; who.matching = null; who.trakt = false; who.hearts = null; return {};
       case 'PUT people/:id/look': who.look = {theme: body.theme, accent: body.accent}; return {};
+      // Add 10% today (worker/api.ts): a tenth of their daily limit more, kept on their row of today's counts, and past it no longer once
+      // what they used is under the limit with it.
+      case 'POST people/:id/extra': {
+        if (as) bad(403, 'Only the manager can add to a daily limit.');
+        const limit = dailyLimit(hub, who); if (!limit) bad(400, `No daily limit applies to ${who.name}.`);
+        const people = (hub.today ??= {}).people ??= [], row = people.find((item: Any) => item.id === who.id) ?? (people.push({id: who.id, count: 0}), people[people.length - 1]);
+        const added = Math.max(1, Math.round(limit / 10)); row.extra = (row.extra ?? 0) + added;
+        return {added, extra: row.extra, limit, used: row.count};
+      }
       case 'POST people/:id/matching': who.matching = {...who.matching, on: !!body.on, earlier: !!body.on && !!body.earlier, ask: false, good: body.on ? then() : who.matching?.good ?? 0}; if (body.earlier) s.answers[second] = {...s.answers[second], [`GET /api/people/${second}/matching`]: {earlier: 0, plays: []}}; return {};
       case 'POST people/:id/matching/later': who.matching = {...who.matching, passed: true}; return {};
       case 'POST people/:id/matching/pass': who.matching = {...who.matching, good: then()}; return {trakt: 0, home: 0, left: 0, more: false};
@@ -591,7 +613,7 @@ export async function answer(path: string, init: {method?: string; headers?: Rec
   }
   try {
     const method = init.method ?? 'GET', got = reply(method, path, init.body ? JSON.parse(init.body) : {}, init.headers?.['x-as'] ?? '');
-    if (method !== 'GET') save();
+    if (method !== 'GET') {reckon(now().hub); save();}
     return json(200, moved(got));
   } catch (error) {
     if (error instanceof Bad) return json(error.status, {message: error.message});
