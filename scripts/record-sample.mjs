@@ -441,10 +441,10 @@ async function notifications() {
 /* A second server on each list, kept ready. Then, an hour and ten minutes ago, the Home server stopped answering: everyone's apps failed
    on it and its own check failed twice, a minute apart, so the hub moved everyone to the second by itself (worker/failover.ts). An hour
    on, the first answered its hourly check again, and it is the backup now, kept ready. The manager's own servers have a name they gave
-   them, Ours (worker/api.ts, setHostName), and the public ones the tracker's, so the card shows both kinds. */
+   them, Harbor (worker/api.ts, setHostName), and the public ones the tracker's, so the card shows both kinds. */
 async function servers() {
   await ok(owner, 'PUT', '/api/host/homes', {list: [HOME2]}); await ok(owner, 'PUT', '/api/host/streams', {list: [STREAMS2]});
-  await ok(owner, 'PUT', '/api/host/name', {url: UP, name: 'Ours'});
+  await ok(owner, 'PUT', '/api/host/name', {url: UP, name: 'Harbor'});
   for (let n = 0; n < 12 && !(await stateOf()).homesAlso?.[0]?.ready; n++) await step('homes');
   for (let n = 0; n < 12 && !(await stateOf()).streamsAlso?.[0]?.ready; n++) await step('streams');
   const hubId = sql('SELECT id FROM hubs')[0].results[0].id, at = Math.floor(Date.now() / 60_000) * 60_000 - 70 * 60_000 + 17_000;

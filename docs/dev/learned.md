@@ -1044,7 +1044,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Reason: a server named only by the tracker ("Lighthouse", in real hubs a volunteer's handle) does not say which server it is, and a
   manager's own server, not on the tracker, could only show its address.
 - Rule (the owner's): any server on the lists can have a name. A server the tracker lists has the tracker's name by itself; the manager
-  can type their own ("Ours", "Home box") when adding a server or in its details, and a typed name wins. Cleared, the tracker's name
+  can type their own ("Harbor", "Home box") when adding a server or in its details, and a typed name wins. Cleared, the tracker's name
   comes back, else the address. The address always shows under the name on its row ("Lighthouse" over "aiometadata.lighthouse.example.net
   · In use · Working"); with no name the address is the title, said once. Everything that names a server uses the same name: the
   card's lines, the keys line, Needs a look and the notifications to the manager.

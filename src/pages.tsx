@@ -2525,7 +2525,7 @@ function ServerList({side, hub, live, toast, now, uptimes}: {side: Side; hub: Hu
     {!!urls.length && <AddRow label="Add a server" hint={what.made} submit="Check and add" busyLabel="Checking…" ready={!!draft.trim()} empty={!draft.trim() && !draftName.trim()} onAdd={() => add(draft.trim())} onClose={() => {setDraft(''); setDraftName('');}}>{run => <>
       <PublicServers live={live} got={uptimes} side={side} taken={urls} onPick={url => run(() => add(url))}/>
       <input type="text" aria-label={`Address of a ${side === 'home' ? 'Home' : 'Stream'} server to add`} placeholder="Or paste another address" value={draft} onChange={event => setDraft(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/>
-      {/* Its own name, if the manager likes ("Ours"): shown above its address. A public one picked takes it too. */}
+      {/* Its own name, if the manager likes ("Harbor"): shown above its address. A public one picked takes it too. */}
       <input type="text" aria-label="Name for this server" placeholder="Name it, if you like" maxLength={40} value={draftName} onChange={event => setDraftName(event.target.value)} autoComplete="off"/>
     </>}</AddRow>}
     {opened && urls.includes(opened) && (at => <ServerSheet side={side} hub={hub} url={opened} name={named(opened)} own={hub.hostNames?.[hostIn(opened)] ?? ''} tracker={trackerName(uptimes, side, opened)} onRename={name => rename(opened, name)} at={at} state={stateOf(hub, side, opened, at ? others[at - 1] : null, now, named)} up={uptimesOf(uptimes, side).find(item => item.host === hostIn(opened))}

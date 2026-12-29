@@ -133,7 +133,7 @@ Every feature in one line, grouped as the pages are, each linked to where it’s
 - [Home moves by itself](keep-it-running.md#servers-and-the-backup): within about three minutes, and nobody signs in again.
 - [Streams switch per request](keep-it-running.md#servers-and-the-backup): a Stream server that fails is passed over on the same request.
 - [A backup kept ready](keep-it-running.md#servers-and-the-backup): everyone is set up on the backup before it’s needed.
-- [Name your servers](keep-it-running.md#servers-and-the-backup): Ours, Home box, or the tracker’s name, always with the address under it.
+- [Name your servers](keep-it-running.md#servers-and-the-backup): Harbor, Home box, or the tracker’s name, always with the address under it.
 - [Needs a look, only when you can act](keep-it-running.md#needs-a-look): each entry comes with what to do.
 - [Notifications on your phone](keep-it-running.md#your-notifications): and to ntfy, Discord or Slack, never saying what anyone watches.
 - [Background work and Today](keep-it-running.md#background-work-and-today): one quiet line when all is well.

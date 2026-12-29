@@ -615,7 +615,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   everything further down is "Standing by", with nothing made there. A server whose checks failed twice in a row, or that failed as the
   hub tried to move there, is greyed wherever it sits ("Not answering since 19:42", "Not working since 14:05") and sinks below
   the first one that passes; nothing climbs back by itself. Each listed server is checked once an hour, once for the whole site. Rows
-  are named as the manager named the server (Ours, Home box: its details' Name, or the add form's), else as the uptime tracker names it
+  are named as the manager named the server (Harbor, Home box: its details' Name, or the add form's), else as the uptime tracker names it
   (Lighthouse, Lantern, Northgate), with its address first on the row's second line so a name never stands alone, then its uptime over
   30 days; with no name, the address is the title, said once. Every line that names a server goes by the same name (learned:D-FO-4).
   For a day after the hub moved Home by itself, the top row says why ("In use since 19:42: Lighthouse stopped answering"). As Home's rows:

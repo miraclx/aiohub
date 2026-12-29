@@ -2809,11 +2809,11 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   // line named by it (the one stand-in is both lists' server in use, so both say it); cleared, the address again, said once.
   const nameField = sheet.getByLabel('Name of this server'); assert.equal(await nameField.inputValue(), ''); assert.equal(await nameField.getAttribute('placeholder'), '127.0.0.1');
   await sheet.getByText('Leave empty to show the address.', {exact: true}).waitFor();
-  await nameField.fill('Ours'); await nameField.press('Enter'); await toast(owner).filter({hasText: 'Renamed'}).waitFor(); await sheet.getByRole('heading', {name: 'Ours', exact: true}).waitFor();
+  await nameField.fill('Harbor'); await nameField.press('Enter'); await toast(owner).filter({hasText: 'Renamed'}).waitFor(); await sheet.getByRole('heading', {name: 'Harbor', exact: true}).waitFor();
   await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'});
-  await rows('home').first().locator('strong').getByText('Ours', {exact: true}).waitFor(); assert.deepEqual([await state('home'), await state('streams')], ['127.0.0.1 · In use · Working', '127.0.0.1 · In use · Working']);
-  assert.equal(await card.locator('.keys-line').textContent(), 'Your keys are kept on Ours.'); assert.deepEqual((await shownHub()).hostNames, {[new URL(UP).host]: 'Ours'});
-  sheet = await opened(owner, 'home', 0); assert.equal(await sheet.getByLabel('Name of this server').inputValue(), 'Ours');
+  await rows('home').first().locator('strong').getByText('Harbor', {exact: true}).waitFor(); assert.deepEqual([await state('home'), await state('streams')], ['127.0.0.1 · In use · Working', '127.0.0.1 · In use · Working']);
+  assert.equal(await card.locator('.keys-line').textContent(), 'Your keys are kept on Harbor.'); assert.deepEqual((await shownHub()).hostNames, {[new URL(UP).host]: 'Harbor'});
+  sheet = await opened(owner, 'home', 0); assert.equal(await sheet.getByLabel('Name of this server').inputValue(), 'Harbor');
   await sheet.getByLabel('Name of this server').fill(''); await sheet.getByLabel('Name of this server').press('Enter'); await toast(owner).filter({hasText: 'Back to the address'}).waitFor();
   await sheet.getByRole('heading', {name: '127.0.0.1', exact: true}).waitFor(); await sheet.getByRole('button', {name: 'Close'}).click(); await sheet.waitFor({state: 'detached'});
   assert.equal(await state('home'), 'In use · Working'); assert.equal((await shownHub()).hostNames, undefined);

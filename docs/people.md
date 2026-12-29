@@ -3,7 +3,7 @@
 Saturday afternoon, Sam makes two groups, Family for Nora, Theo and Jonah, and Friends for Priya across town, then texts each of
 them their own invite link. By the evening each of them has a Home of their own, and Theo, who is ten, may only arrange theirs.
 
-<img src="images/people-family.png" width="320" alt="Family on People, on a phone: Jonah and Nora watching now, Theo watched today, each with their hours this week, and + Add someone to Family">
+<img src="images/people-family.png" width="320" alt="Family on People, on a phone: Jonah and Nora watching now, each with their hours this week, Theo past today’s limit, and + Add someone to Family">
 
 ## Adding people
 

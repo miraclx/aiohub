@@ -5,7 +5,7 @@ Newest first. Dates are the commit dates on `main`.
 ## 2026-12-29
 
 - **Name your servers.** Under **Hub → Status → Servers**, any server can have a name. A public one comes named by the uptime
-  tracker; your own you can name yourself, Ours or Home box, as you add it or under **Name** in its details, and your name wins.
+  tracker; your own you can name yourself, Harbor or Home box, as you add it or under **Name** in its details, and your name wins.
   Each row now shows the server’s address under its name, so you always know which server it is. The lines under each list, the
   keys line, **Needs a look** and your notifications all use the same name. Clear it to go back to the tracker’s name, or the address.
   learned:D-FO-4.

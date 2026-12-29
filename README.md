@@ -68,7 +68,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/failover.png">
   <source media="(prefers-color-scheme: light)" srcset="docs/images/failover-light.png">
-  <img src="docs/images/failover.png" alt="Home server after the hub switched servers: the backup in use since 8:48 PM, and history brought over for 4 people">
+  <img src="docs/images/failover.png" alt="Home server after the hub switched servers: Lighthouse in use since 8:48 PM, when Harbor stopped answering, and history brought over for 4 people">
 </picture>
 
 [Servers and the backup](https://aiohub.pages.dev/docs/keep-it-running/#servers-and-the-backup) · [How Home is made](docs/dev/how-home-is-made.md)

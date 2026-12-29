@@ -3559,20 +3559,20 @@ test('a server’s own name: the manager names any server on the lists (the one 
     tracked([{host: 'gone.example', name: 'Gone', d30: 99}, {host, name: 'Tracked', d30: 99.5}]);
     hub_ = await state(); assert.deepEqual([hub_.failover.moved.from, hub_.failover.moved.to], ['Gone', 'Tracked']);
     // Only the manager, only a server on the lists.
-    assert.equal((await guest('PUT', '/api/host/name', {url: UP, name: 'Ours'})).status, 403);
-    let got = await owner('PUT', '/api/host/name', {url: 'https://elsewhere.example', name: 'Ours'}); assert.equal(got.status, 400); assert.equal(got.body.message, 'That server isn’t on your lists.');
-    assert.equal((await owner('PUT', '/api/host/name', {url: 'not an address', name: 'Ours'})).status, 400);
+    assert.equal((await guest('PUT', '/api/host/name', {url: UP, name: 'Harbor'})).status, 403);
+    let got = await owner('PUT', '/api/host/name', {url: 'https://elsewhere.example', name: 'Harbor'}); assert.equal(got.status, 400); assert.equal(got.body.message, 'That server isn’t on your lists.');
+    assert.equal((await owner('PUT', '/api/host/name', {url: 'not an address', name: 'Harbor'})).status, 400);
     // Named: the one name, by host, tidied (spaces, nothing that could be markup, 40 characters at most), over the tracker's.
     got = await owner('PUT', '/api/host/name', {url: UP, name: '  Home   <box>\n '}); assert.equal(got.status, 200); assert.equal(got.body.name, 'Home box');
     hub_ = await state(); assert.deepEqual(hub_.hostNames, {[host]: 'Home box'}); assert.deepEqual([hub_.failover.moved.from, hub_.failover.moved.to], ['Gone', 'Home box']);
     assert.equal((await owner('PUT', '/api/host/name', {url: UP, name: 'x'.repeat(60)})).body.name, 'x'.repeat(40));
-    assert.equal((await owner('PUT', '/api/host/name', {url: UP, name: 'Ours'})).status, 200);
+    assert.equal((await owner('PUT', '/api/host/name', {url: UP, name: 'Harbor'})).status, 200);
     // Never a member's to see.
     assert.equal('hostNames' in (await guest('GET', '/api/state')).body.hub, false);
     // A page save keeps it (the servers are never a page save's), and a name of a server on neither list goes when one is saved.
-    hub_ = await state(); assert.equal((await owner('PUT', '/api/hub', {...hub_, hostNames: {}})).status, 200); assert.deepEqual((await state()).hostNames, {[host]: 'Ours'});
-    sql(`UPDATE hubs SET data = json_set(data, '$.hostNames."old.example"', 'Old') WHERE id = '${hubId}'`); assert.deepEqual((await state()).hostNames, {[host]: 'Ours', 'old.example': 'Old'});
-    assert.equal((await owner('PUT', '/api/host/name', {url: UP, name: 'Ours'})).status, 200); assert.deepEqual((await state()).hostNames, {[host]: 'Ours'});
+    hub_ = await state(); assert.equal((await owner('PUT', '/api/hub', {...hub_, hostNames: {}})).status, 200); assert.deepEqual((await state()).hostNames, {[host]: 'Harbor'});
+    sql(`UPDATE hubs SET data = json_set(data, '$.hostNames."old.example"', 'Old') WHERE id = '${hubId}'`); assert.deepEqual((await state()).hostNames, {[host]: 'Harbor', 'old.example': 'Old'});
+    assert.equal((await owner('PUT', '/api/host/name', {url: UP, name: 'Harbor'})).status, 200); assert.deepEqual((await state()).hostNames, {[host]: 'Harbor'});
     // Cleared: the tracker's name again; with the tracker silent, the address.
     got = await owner('PUT', '/api/host/name', {url: UP, name: ''}); assert.equal(got.status, 200); assert.equal(got.body.name, '');
     hub_ = await state(); assert.equal('hostNames' in hub_, false); assert.equal(hub_.failover.moved.to, 'Tracked');
@@ -3583,8 +3583,8 @@ test('a server’s own name: the manager names any server on the lists (the one 
 test('a server is named as the manager named it, else as the tracker does, else by its host; a name of only spaces is none', {skip: !process.features.typescript}, async () => {
   const {namer} = await bundled("export {namer} from './worker/failover';");
   const items = JSON.stringify([{host: 'a.example', name: 'Lighthouse', d30: 99}, {host: 'b.example', name: 'Harbour', d30: 98}]);
-  const name = namer(items, {'b.example': 'Ours', 'c.example': 'Home box', 'a.example': '  '});
-  assert.deepEqual(['https://a.example', 'https://b.example', 'https://c.example', 'https://d.example'].map(name), ['Lighthouse', 'Ours', 'Home box', 'd.example']);
+  const name = namer(items, {'b.example': 'Harbor', 'c.example': 'Home box', 'a.example': '  '});
+  assert.deepEqual(['https://a.example', 'https://b.example', 'https://c.example', 'https://d.example'].map(name), ['Lighthouse', 'Harbor', 'Home box', 'd.example']);
   assert.deepEqual(['https://a.example', 'https://d.example'].map(namer(items)), ['Lighthouse', 'd.example'], 'a hub with no names of its own');
 });
 

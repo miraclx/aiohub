@@ -24,7 +24,7 @@ Someone in your hub has a problem of their own? [Good to know](good-to-know.md#s
 
 ## Servers and the backup
 
-<img src="images/servers.png" width="640" alt="Servers: the Home server list with the server in use and its backup Ready, and the Stream server list below">
+<img src="images/servers.png" width="640" alt="Servers: on the Home server list, Lighthouse in use since Harbor stopped answering and Harbor the backup, Ready; on the Stream server list, Harbor in use with Lighthouse Stable as the backup">
 
 Your hub stands on two outside services. The **Home server** (AIOMetadata) gives everyone their Home, posters, title pages and
 search. The **Stream server** (AIOStreams) finds what plays. Volunteers run many public ones, and each of them goes down sometimes.
@@ -41,7 +41,7 @@ under it that passes. A server moves back up only when you drag it.
 **+ Add a server**, under each list, offers the public servers with their uptime over the last 30 days, and takes any address. The
 hub checks a server before it adds it. **Remove**, in a server’s details, asks first.
 
-Every server can have a name. A public one comes named by the uptime tracker, Lighthouse, say. Your own you can name yourself, Ours or
+Every server can have a name. A public one comes named by the uptime tracker, Lighthouse, say. Your own you can name yourself, Harbor or
 Home box, as you add it or later under **Name** in its details, and your name wins over the tracker’s. Its address always shows under
 the name, so you can tell which server it is. Everything that mentions the server uses that name: the lines under each list, **Needs a
 look** and your notifications. Clear the name and the tracker’s comes back, or the address when the tracker doesn’t list it.
@@ -106,7 +106,7 @@ below, keeps what the hub sent you in the last 30 days, and says when one reache
 jobs on time”, and **Show jobs** lists each job with when it ran and runs next. If it says it’s falling behind, turn on
 `RUN_EVERY_MINUTE` ([Site settings](configuration.md)).
 
-<img src="images/today.png" width="640" alt="Today: how much of the hub’s daily budget is used so far, and by each person">
+<img src="images/today.png" width="640" alt="Today: about 1,300 of the hub’s 20,000 used so far, and by each person: Theo at their limit with Add 10% today, then Nora, Jonah and Priya">
 
 **Today** shows what the hub has used so far today, by app and by person. When the day looks set to run past the budget, it says
 so early: “At today’s pace, it runs out in about 5 hours.” Its **Daily budget** is the most the hub may use in a day, 20,000

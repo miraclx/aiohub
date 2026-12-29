@@ -243,20 +243,20 @@ Home server       AIOMetadata                                  Drag to reorder. 
   7 old setups on Lantern still to be removed.
   [+ Add a server]
 Stream server  AIOStreams                                      Drag to reorder. The top one is live.
-  ⋮⋮ Ours                                                                                        ›
+  ⋮⋮ Harbor                                                                                      ›
      streams.example · In use · Working
   ⋮⋮ backup.example                                                                              ›
      Backup · Ready (2 sources not offered there)
   ⋮⋮ spare.example                                                                               ›
      Standing by
-Your keys are kept on Lighthouse, Ours, Northgate and backup.example; on Cobalt until 15 Dec; and on Lantern until the old setups
+Your keys are kept on Lighthouse, Harbor, Northgate and backup.example; on Cobalt until 15 Dec; and on Lantern until the old setups
 there are removed.
 ```
 
 (Built 7 December, the Servers block redesigned; rows by tier the same day: tiered readiness, above. Servers are named as the uptime
 tracker names them, the address only in a server's detail. 29 December (learned:D-FO-4): every server can have a name of the manager's
 own (api.ts, setHostName; kept in the hub's data by host, `hostNames`), which wins over the tracker's; cleared, the tracker's again, else
-the address. A named row says its address first on its second line ("Ours" over "aiometadata.example.com · Backup · Ready"), so a name
+the address. A named row says its address first on its second line ("Harbor" over "aiometadata.example.com · Backup · Ready"), so a name
 never stands alone; with no name the address is the title, said once. Every line that names a server, on the card and in Needs a look
 and the notifications, goes by the same name (failover.ts, namer). 8 December: one that stopped being the next in line says until when its setups
 stay (api.ts, keptUntil: only while the hub still holds some there); the keys line names where keys are, each server once (pages.tsx,

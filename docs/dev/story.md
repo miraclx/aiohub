@@ -9,7 +9,7 @@ The people are made up. Sam manages the hub. Nora, Theo and Jonah share a house;
 
 Sam has had enough of one shared login and everyone’s shows tangled in one Continue Watching. After lunch Sam presses the deploy
 button and makes two groups: Family for the house, Friends for Priya. Each person gets an invite link by
-text. Theo gets a Kids limit and a daily limit of about two hours, and a Home that follows the rest of Family’s.
+text. Theo gets a Kids limit and the smallest daily limit, 5%, about four hours of watching, and a Home that follows the rest of Family’s.
 
 That evening Nora opens the link, chooses a password and lands on their own page. **Connect** shows three things to type into the
 app on Nora’s phone, each with a Copy. The app opens on a Home that is Nora’s alone.
