@@ -47,7 +47,7 @@ const open = hash => page => at(page, hash);
 // A person's own page, reached as on the site: their link, which asks for their password (the preview takes any), then a tab of theirs.
 // The offers a first visit makes (a passkey, notifications here) are put away, as anyone does once.
 const as = (id, tab = 'home') => async page => {
-  await at(page, `/join/sample-${id}`); await page.getByRole('button', {name: 'Continue'}).click(); await page.getByText('Shared with you by Sam').waitFor();
+  await at(page, `/join/sample-${id}`); await page.getByRole('button', {name: 'Continue'}).click(); await page.locator('.person-head h1').waitFor();
   if (tab !== 'home') {await page.goto(`${HUB}/?sample#/me/${tab}`); await page.locator('.tabs').waitFor();}
   for (let left = await page.locator('.notice.offer').count(); left; left--) {await page.locator('.notice.offer').first().getByRole('button', {name: 'Not now'}).click(); await page.waitForFunction(n => document.querySelectorAll('.notice.offer').length < n, left);}
 };
