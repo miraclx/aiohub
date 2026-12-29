@@ -2941,7 +2941,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
   return <>
     {/* Watching together (src/together.tsx): while they are in one, and each invite they haven't answered, on every page of theirs. */}
     <TogetherBar hub={hub} live={live} toast={toast} me={id}/>
-    <div className="person-head"><Avatar name={person.alias || person.name} avatar={person.avatar} size={64}/><div><h1>{personName(person, true)}</h1><p className="muted">{hub.me.name ? `Shared with you by ${hub.me.name}` : 'Shared with you'}</p></div></div>
+    <div className="person-head"><Avatar name={person.alias || person.name} avatar={person.avatar} size={64}/><div><h1>{personName(person, true)}</h1></div></div>
     <OwnNeeds page={page} person={person}/>
     <PasskeyOffer page={page} person={id}/>
     <PushOffer hub={hub} live={live} toast={toast} who={id}/>

@@ -1975,9 +1975,9 @@ sqlLocal('DELETE FROM drift');
 // The manager who is Ada too opens her link once she has joined: asked for her page's password like anyone, and told the manager
 // stays signed in. A wrong one is refused. With hers, that tab is her own view, as if she had signed in anywhere, with her own
 // things there and the passkey offer anyone gets after a password. "Back to manager" returns to the manager's view.
-const asAda = async page => {await page.goto(link); await page.getByLabel('Password').fill('my own password'); await page.getByRole('button', {name: 'Continue'}).click(); await page.waitForURL(/#\/me/); await page.getByText('Shared with you').waitFor();};
+const asAda = async page => {await page.goto(link); await page.getByLabel('Password').fill('my own password'); await page.getByRole('button', {name: 'Continue'}).click(); await page.waitForURL(/#\/me/); await page.locator('.person-head h1').waitFor();};
 await owner.goto(link); await owner.getByText('Type your password to open your page', {exact: false}).waitFor(); await owner.getByText('You stay signed in as the manager in your other tabs. This tab opens Ada’s page.', {exact: true}).waitFor();
-assert.equal(await owner.getByText('Shared with you').count(), 0, 'nothing of hers is shown before the password'); await credit(owner); await wide(owner, 'batch8-join-joined-link-as-manager');
+assert.equal(await owner.locator('.person-head h1').count(), 0, 'nothing of hers is shown before the password'); await credit(owner); await wide(owner, 'batch8-join-joined-link-as-manager');
 await owner.getByLabel('Password').fill('not her password'); await owner.getByRole('button', {name: 'Continue'}).click(); await toast(owner).filter({hasText: 'That password is not right'}).waitFor(); await owner.getByRole('heading', {name: 'Hi Ada'}).waitFor();
 await asAda(owner); await owner.getByRole('button', {name: 'Back to manager'}).waitFor(); await credit(owner);
 await passkeyLine(owner).getByText('Skip the password next time.', {exact: false}).waitFor(); await passkeyLine(owner).getByRole('button', {name: 'Not now'}).click();
@@ -1995,7 +1995,7 @@ await owner.getByRole('button', {name: 'Back to manager'}).click(); await owner.
 // tab hers with the way back, the manager's tab still the manager's. (Without it, above, after Sign out: the gate.)
 {
   const fresh = await owner.context().newPage(); fresh.on('pageerror', error => errors.push(error.message)); await fresh.goto(link);
-  await fresh.waitForURL(/#\/me/); await fresh.getByText('Shared with you').waitFor(); await fresh.getByRole('button', {name: 'Back to manager'}).waitFor();
+  await fresh.waitForURL(/#\/me/); await fresh.locator('.person-head h1').waitFor(); await fresh.getByRole('button', {name: 'Back to manager'}).waitFor();
   assert.equal(await fresh.getByLabel('Password').count(), 0); await owner.reload(); await owner.getByText('Add someone to Family').waitFor(); await fresh.close();
 }
 // A page the manager sets up themselves (their own, a child's, a shared TV's): "Open link" on the Invite card of someone whose link
@@ -2005,7 +2005,7 @@ assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('
 await owner.goto(BASE + '/#/person/kit/settings'); await owner.reload(); await owner.getByText('Setting it up for them? Open the link here and choose the password yourself.', {exact: false}).waitFor(); await owner.getByText('Family · hasn’t joined yet').waitFor();
 await owner.getByRole('link', {name: 'Open link'}).click(); await owner.getByRole('heading', {name: 'Hi Kit'}).waitFor(); await owner.getByText('Nobody has used this link yet. Choose a password for Kit’s page.', {exact: false}).waitFor();
 await owner.getByLabel('Password').fill('short'); assert.ok(await owner.getByRole('button', {name: 'Continue'}).isDisabled()); await owner.getByLabel('Password').fill('kits own password'); await owner.getByRole('button', {name: 'Continue'}).click();
-await owner.waitForURL(/#\/me/); await owner.getByRole('heading', {name: 'Kit', exact: true}).waitFor(); await owner.getByText('Shared with you').waitFor(); await owner.getByRole('button', {name: 'Back to manager'}).waitFor(); await credit(owner);
+await owner.waitForURL(/#\/me/); await owner.getByRole('heading', {name: 'Kit', exact: true}).waitFor(); await owner.locator('.person-head h1').waitFor(); await owner.getByRole('button', {name: 'Back to manager'}).waitFor(); await credit(owner);
 await passkeyLine(owner).getByText('Skip the password next time.', {exact: false}).waitFor();
 await owner.getByRole('button', {name: 'Back to manager'}).click(); await owner.getByText('Add someone to Family').waitFor(); await credit(owner, true);
 await owner.goto(BASE + '/#/person/kit/settings'); await owner.getByText('Family · joined').waitFor(); await owner.getByText('Kit has joined. The link still opens their page on a new device.', {exact: false}).waitFor();
@@ -3675,7 +3675,7 @@ await owner.waitForURL(/#\/person\/[a-z2-9]{6}\/settings/); const adaTwo = /#\/p
   await peek.getByRole('button', {name: 'Sign out', exact: true}).click(); await peek.getByText('Add someone to Family').waitFor(); await owner.reload(); await owner.locator('.setting', {hasText: 'Forgotten password'}).waitFor(); await peek.close();
   // Signed out, the front page's one passkey button opens her own page, with nothing typed.
   await two.getByRole('button', {name: 'Sign out', exact: true}).click(); await two.getByRole('heading', {name: 'Sign in'}).waitFor(); await two.getByText('or use your passkey below', {exact: false}).waitFor(); await snap('4-sign-in');
-  await usePasskey.click(); await mine.waitFor(); await two.getByText('Shared with you').waitFor(); assert.equal(await passkeyLine(two).count(), 0, 'the offer does not come back');
+  await usePasskey.click(); await mine.waitFor(); await two.locator('.person-head h1').waitFor(); assert.equal(await passkeyLine(two).count(), 0, 'the offer does not come back');
   assert.equal(await two.getByRole('link', {name: 'People'}).count(), 0);
   // And so does her link, which now offers it beside the password.
   await two.goto(BASE + '/#/me/you'); await two.getByRole('button', {name: 'Sign out', exact: true}).click(); await two.getByRole('heading', {name: 'Sign in'}).waitFor();
@@ -3860,7 +3860,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   assert.equal(await owner.evaluate(async () => {const hub = (await (await fetch('/api/state')).json()).hub;
     return (await fetch('/api/people/bo', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({name: 'Bo', groupId: hub.groups[0].id, rows: null, settings: {}, can: {arrange: true, add: true, playback: true}, trakt: false, lists: false})})).status;}), 200);
   const boLink = await owner.evaluate(async () => (await (await fetch('/api/people/bo/signin')).json()).link), bo = await open();
-  await bo.goto(boLink); await bo.getByLabel('Password').fill('bo circle pass'); await bo.getByRole('button', {name: 'Continue'}).click(); await bo.waitForURL(/#\/me/); await bo.getByText('Shared with you').waitFor();
+  await bo.goto(boLink); await bo.getByLabel('Password').fill('bo circle pass'); await bo.getByRole('button', {name: 'Continue'}).click(); await bo.waitForURL(/#\/me/); await bo.locator('.person-head h1').waitFor();
   await guest.goto(BASE + '/#/me/connect'); await guest.reload(); await guest.getByRole('heading', {name: 'Getting into the apps', exact: true}).waitFor();
   {const layout = await guest.evaluate(() => {const el = document.querySelector('.connect-page'), box = el?.getBoundingClientRect(); return {display: el && getComputedStyle(el).display, width: box?.width ?? 0, page: document.documentElement.scrollWidth, view: innerWidth};});
     assert.equal(layout.display, 'block', 'Connect is a vertical page, not a horizontal form row'); assert.ok(layout.width <= 720 && layout.page <= layout.view, JSON.stringify(layout));}
@@ -4198,7 +4198,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await credit(sample, true);
   // A person's own page, reached the way a visitor finds it: the person, their Settings, "Open link" on the Invite card. The link
   // asks for the page's password as on a real hub; the preview takes any, and none, so Continue alone opens it.
-  const ANY = 'Preview: any password works. You can leave it empty.', throughGate = async name => {await sample.getByRole('heading', {name: `Hi ${name}`}).waitFor(); await sample.getByText(ANY, {exact: true}).waitFor(); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByText('Shared with you by Sam').waitFor();};
+  const ANY = 'Preview: any password works. You can leave it empty.', throughGate = async name => {await sample.getByRole('heading', {name: `Hi ${name}`}).waitFor(); await sample.getByText(ANY, {exact: true}).waitFor(); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.locator('.person-head h1').waitFor();};
   const into = async (id, name) => {await at(`/person/${id}/settings`); await sample.getByRole('link', {name: 'Open link'}).click(); await throughGate(name);};
   // Two groups, four people, all joined. Under each name, when they last watched, from the same Activity the real
   // page asks for: Nora and Jonah (paused a few minutes ago, so still on, as Activity counts it) are watching now, and only they
