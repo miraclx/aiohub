@@ -38,6 +38,10 @@ The detail, step by step: [The source graph, What there is today](dev/graph.md#w
    notifications are on.
 10. **Say what is happening.** Work in the background says how far it is (“4 of 11 Homes”), how old a thing is, and what stood in.
 11. **Simple to look at.** All of the above is inside. On the outside there are rows, people and a few plain choices.
+12. **Every choice can be defended.** Nothing here is a guess. Each idea is researched, including what Netflix, YouTube, Plex
+    and others learned before us, measured on real titles, real apps and the hub’s own numbers, and written down with its evidence
+    and the decision behind it ([what we learned](dev/learned.md)). Every failure someone sees is counted, because each one shows
+    what to make better.
 
 ## How it works inside
 
@@ -65,7 +69,7 @@ row    := sources → blend → leave out → order
 
 ## How a decision is made
 
-Is it defensible: what evidence, on real titles, real apps, real numbers? Does it hold with no Trakt, no MDBList, a content limit, a
+Is it defensible: what evidence, on real titles, real apps, real numbers, and what did others learn before us? Does it hold with no Trakt, no MDBList, a content limit, a
 hundred people? What happens when each thing it uses is down? Does it say the same as the rest? Is there a simpler way?
 
 [What every row is made of](dev/rows.md) · [What happens, step by step](dev/flows.md) · [Cost and capacity](dev/limits.md)
