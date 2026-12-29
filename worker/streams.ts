@@ -23,7 +23,7 @@
 import type {Env} from './util';
 import {downAnswer, isDown} from './down';
 import {TESTING, logged, newToken, now, putSecret, sha, unseal} from './util';
-import {firstAsk, tally} from './servers';
+import {askOf, tally, type Window} from './servers';
 import {sourceNames, sourcesOn} from './native';
 
 export const STREAMS = 'streams';
@@ -188,8 +188,9 @@ const word = (value: unknown, most: number, shape = /^[\w.+-]+$/) => typeof valu
    A lookup whose every source failed counts like any. Not counted: the hub's own lookups (available.ts), an answer no server gave
    well (stream_counts counts those: servers.ts), an answer over HEARD_MOST, someone whose sources are not known yet (a variant of
    their own and no `on` yet: their setup's next save writes it), and the same person's lookup of the same title again within
-   servers.ts's ASKED_AGAIN (firstAsk: held in this copy's memory, by hub, person and title; another copy may count one once more).
-   One upsert a lookup, in HEARD's batch, with the days past SOURCE_COUNTS_KEEP let go in it. */
+   servers.ts's ASKED_AGAIN (askOf: held in this copy's memory, by hub, person and title; another copy may count one once more), but
+   that a source counted then without streams that has them now is moved to had (off failed or late), once.
+   One upsert a lookup, in HEARD's batch, with the days past SOURCE_COUNTS_KEEP let go in it; a repeat writes only such a move. */
 export const SOURCE_COUNTS_KEEP = 35;
 interface Counting {on: string[]; day: string; gone: string}
 type Names = [string, string][];
@@ -219,7 +220,8 @@ function countingOf(hubRow: {addons: string | null; sources: string | null; miss
   return {on: on.filter(id => !without.includes(id)), day: new Date(when).toISOString().slice(0, 10), gone: new Date(when - SOURCE_COUNTS_KEEP * 86_400_000).toISOString().slice(0, 10)};
 }
 type Said = {url?: unknown; infoHash?: unknown; nzbUrl?: unknown; name?: unknown; title?: unknown; description?: unknown; streamData?: {type?: unknown; service?: {id?: unknown}; addon?: unknown; parsedFile?: {resolution?: unknown}; error?: {title?: unknown; description?: unknown}}};
-async function heardOf(env: Env, hub: string, person: string, body: ArrayBuffer, names: Names, counting: Counting | null) {
+async function heardOf(env: Env, hub: string, person: string, body: ArrayBuffer, names: Names, counting: Counting | null, ask: {first: boolean; window: Window} | null = null) {
+  const again = ask && !ask.first ? ask.window : null;
   if (body.byteLength > HEARD_MOST) return;
   let streams: unknown; try {streams = (JSON.parse(new TextDecoder().decode(body)) as {streams?: unknown}).streams;} catch {return;}
   if (!Array.isArray(streams)) return;
@@ -242,14 +244,18 @@ async function heardOf(env: Env, hub: string, person: string, body: ArrayBuffer,
     const s = word(data.service?.id, 40), a = typeof data.addon === 'string' && data.addon.trim() ? data.addon.trim().slice(0, 60) : undefined, k = word(data.type, 20), q = word(data.parsedFile?.resolution, 6, /^\d{3,4}p$/);
     if (!address || !(s || a || k)) continue;
     found[await addressKey(hub, address)] = {...(s ? {s} : {}), ...(a ? {a} : {}), ...(k ? {k} : {}), ...(q ? {q} : {}), t: at};
-    const by = counting && a ? sourceIn(names, a) : undefined;
+    const by = (counting || again?.sources) && a ? sourceIn(names, a) : undefined;
     if (by) had.add(by);
   }
   // (A source that failed and found something too, from a second instance, is counted as having had streams.)
   for (const id of had) {failed.delete(id); late.delete(id);}
   for (const id of late) failed.delete(id);
   const asked = counting ? [...new Set([...counting.on, ...had, ...failed, ...late])].slice(0, 98) : [];
+  // Asked again within the window: a source its count said had nothing that has streams now is moved to had, off failed or late.
+  const was = again?.sources, up = was ? was.asked.filter(id => had.has(id) && !was.had.includes(id)) : [];
+  const moved = (ids: string[], set: string) => ids.length ? [env.DB.prepare(`UPDATE source_counts SET ${set} WHERE hub = ? AND day = ? AND source IN (${ids.map(() => '?').join(', ')})`).bind(hub, again!.day!, ...ids)] : [];
   const writes = [
+    ...(up.length ? [...moved(up, 'had = had + 1'), ...moved(up.filter(id => was!.failed.includes(id)), 'failed = max(0, failed - 1)'), ...moved(up.filter(id => was!.late.includes(id)), 'late = max(0, late - 1)')] : []),
     // (What was there and is still fresh, with what was just heard over it.)
     ...(Object.keys(found).length ? [env.DB.prepare(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, '${HEARD}', ?3, ?4) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at,
     items = json_patch(coalesce((SELECT json_group_object(key, json(value)) FROM json_each(rows_cache.items) WHERE json_extract(value, '$.t') > ?5), '{}'), excluded.items)`).bind(hub, person, at, JSON.stringify(found), at - HEARD_KEEP)] : []),
@@ -259,6 +265,9 @@ async function heardOf(env: Env, hub: string, person: string, body: ArrayBuffer,
       env.DB.prepare('DELETE FROM source_counts WHERE hub = ? AND day < ?').bind(hub, counting.gone)] : []),
   ];
   if (writes.length) await env.DB.batch(writes);
+  // (Noted once written: what this window's count said, or what it says after the move.)
+  if (counting && asked.length && ask?.first) {ask.window.day = counting.day; ask.window.sources = {asked, had: [...had], failed: [...failed], late: [...late]};}
+  if (was && up.length) {was.had.push(...up); was.failed = was.failed.filter(id => !up.includes(id)); was.late = was.late.filter(id => !up.includes(id));}
 }
 /* What was heard of the addresses asked (by their keys), for this hub and person: one row read, every key looked up in it at once
    (json_extract with several paths gives them as one list). Keys are only ever addressKey's hex. */
@@ -338,9 +347,10 @@ export async function streams(request: Request, env: Env, ctx: ExecutionContext,
   // what AIOMetadata gives the lookup; the rest of the write goes on behind.
   if (!own && got.status === 200 && rest.startsWith('/stream/')) {
     // (What each source did is counted only from a good answer: from none, the server failed, and none of them was asked; and once for
-    // the same person's lookup of the same title within ASKED_AGAIN.)
-    const when = whenOf(request, env), counting = from >= 0 && firstAsk(`${owner.hub}/${owner.person}/sources${rest}`, when) ? countingOf(owner, mine, servers[from].at, owner.up || env.UP_ORIGIN, also, when) : null;
-    const keeping = logged('heard', heardOf(env, owner.hub, owner.person, got.body, namesOf(listedOf(owner)), counting));
+    // the same person's lookup of the same title within ASKED_AGAIN, moved to had for a source that has streams on a later one.)
+    const when = whenOf(request, env), ask = from >= 0 ? askOf(`${owner.hub}/${owner.person}/sources${rest}`, when) : null;
+    const counting = ask?.first ? countingOf(owner, mine, servers[from].at, owner.up || env.UP_ORIGIN, also, when) : null;
+    const keeping = logged('heard', heardOf(env, owner.hub, owner.person, got.body, namesOf(listedOf(owner)), counting, ask));
     ctx.waitUntil(keeping); await Promise.race([keeping, pause(Math.max(0, Math.min(HEARD_WAIT, WITHIN - (Date.now() - asked))))]);
   }
   const subtitles = got.status === 200 && rest.startsWith('/subtitles/') && got.body.byteLength <= SUBTITLES_MOST ? arranged(new TextDecoder().decode(got.body)) : null;

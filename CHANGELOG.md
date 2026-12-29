@@ -19,7 +19,7 @@ Newest first. Dates are the commit dates on `main`.
 - **Fairer failure counts.** When a stream source sends its own trouble message instead of a stream (Pithos saying it can’t
   reach Proteus), **Hub → Sources** now counts that as the source failing, and the line under the Streams list (**Hub → Status → Servers**) no
   longer counts it as AIOStreams giving none: AIOStreams answered. An app asking again and again for the same title counts once
-  every 10 minutes, for both. And
+  every 10 minutes, for both, and if any of those tries got a stream, it counts as found. And
   the hub no longer logs “no answer” for a backup request it called off itself because the other Stream server answered first.
   learned:D-AD-5.
 - **Which apps follow your Audio and Subtitles.** Under **Hub → Playback**, a new card, **Audio and subtitles in each app**, says

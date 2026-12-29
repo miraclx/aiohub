@@ -146,7 +146,8 @@ export type Trouble = Omit<Span, 'minutes'> & {server: Server};
    found", a notice nobody can be named for) say nothing of AIOStreams being down, and count as before. Two weeks of counts decide
    whether a second AIOStreams is worth it.
    A person asking again for the same title within ASKED_AGAIN (an app retrying every few seconds, a person pressing play again) is
-   counted once (firstAsk), by the first. */
+   counted once (askOf), by the best that came of it: a later ask that found versions moves the window's one count from failed or none
+   to found, once. */
 export const STREAMS_KEEP = 14;
 const PLACEHOLDER = /\/jellyfin\/placeholder\.mp4$/, DOWN = /^stream addon (not reachable|did not answer|answered (5\d\d|429)\b)/i;
 /* What one PlaybackInfo answer held: 'found', 'failed', or 'empty' (none, and nothing said of why: whether the title is known decides),
@@ -163,15 +164,20 @@ export function answerOf(text: string): {got: 'found' | 'failed' | 'empty'; noti
 }
 export const streamed = (text: string) => answerOf(text)?.got ?? null;
 /* Whether this ask is the first of its kind (`key`: always the hub's id, the person's and the title's) in ASKED_AGAIN, as this running
-   copy of the Worker saw it: held in memory, never read or written anywhere, so another copy may count a repeat once more. */
+   copy of the Worker saw it, and that window's own record (Window: what its one count said, filled by whoever counted it), so a later
+   ask that did better can move the count, once. Held in memory, never read or written anywhere, so another copy may count a repeat
+   once more. */
 export const ASKED_AGAIN = 600_000;
-const asks = new Map<string, number>();
-export function firstAsk(key: string, at = Date.now()): boolean {
+/* `at` when the window began; `day` the day its count went to; `got` what the Stream server's count said (countStreams; 'asked' for
+   a source's own trouble alone); `sources` what each source's said (streams.ts, heardOf): asked, had, failed and late, by id. */
+export interface Window {at: number; day?: string; got?: 'found' | 'failed' | 'none' | 'asked'; sources?: {asked: string[]; had: string[]; failed: string[]; late: string[]}}
+const asks = new Map<string, Window>();
+export function askOf(key: string, at = Date.now()): {first: boolean; window: Window} {
   const was = asks.get(key);
-  if (was !== undefined && at >= was && at - was < ASKED_AGAIN) return false;
-  if (asks.size >= 5000) {for (const [one, when] of asks) if (at - when >= ASKED_AGAIN) asks.delete(one); if (asks.size >= 5000) asks.clear();}
-  asks.set(key, at);
-  return true;
+  if (was && at >= was.at && at - was.at < ASKED_AGAIN) return {first: false, window: was};
+  if (asks.size >= 5000) {for (const [one, window] of asks) if (at - window.at >= ASKED_AGAIN) asks.delete(one); if (asks.size >= 5000) asks.clear();}
+  const window: Window = {at}; asks.set(key, window);
+  return {first: true, window};
 }
 /* One answer counted, after it was given: an empty one is AIOStreams' failure when someone in the hub played or downloaded the title.
    Asked of each person with the people, by their own plays' and fetches' keys (hub, person, item): two looks a person, a few rows
@@ -179,10 +185,19 @@ export function firstAsk(key: string, at = Date.now()): boolean {
    here has read every play and fetch of the hub (learned:L-CO-03); an index on it would cost a row written with every new play and
    every title opened, for an answer that only comes when a title has no versions.
    `named`: whether a stream source can be named for any of the placeholders an answer held alone (streams.ts, noticesNamed: one row
-   read, only for such an answer, and in place of the look above when one can). A repeat within ASKED_AGAIN reads and writes nothing. */
+   read, only for such an answer, and in place of the look above when one can). A repeat within ASKED_AGAIN reads and writes nothing,
+   but the one that first finds versions after a count of failed or none: one write, moving that count to found. */
 export async function countStreams(env: Env, hub: string, person: string, item: string, text: string, at = Date.now(), named?: (notices: string[]) => Promise<boolean>) {
   const read = answerOf(text); if (!read) return;
-  if (!firstAsk(`${hub}/${person}/${item}`, at)) return;
+  const {first, window} = askOf(`${hub}/${person}/${item}`, at);
+  if (!first) {
+    // (Asked again: only versions found where the window's count said failed or none change anything.)
+    const was = window.got;
+    if (read.got !== 'found' || (was !== 'failed' && was !== 'none') || !window.day) return;
+    window.got = 'found';
+    await env.DB.prepare(`UPDATE stream_counts SET ${was} = max(0, ${was} - 1) WHERE hub = ? AND day = ?`).bind(hub, window.day).run();
+    return;
+  }
   // (A source's own trouble, and the server answered: asked, and nothing more.)
   const theirs = read.got === 'empty' && read.notices.length > 0 && !!named && await named(read.notices).catch(() => false);
   // (`item` in its one form, as plays keep it; fetches keep the same without dashes: versions.ts, canonical.)
@@ -194,6 +209,8 @@ export async function countStreams(env: Env, hub: string, person: string, item: 
     env.DB.prepare('INSERT INTO stream_counts (hub, day, asked, failed, none) VALUES (?, ?, 1, ?, ?) ON CONFLICT (hub, day) DO UPDATE SET asked = asked + 1, failed = failed + excluded.failed, none = none + excluded.none').bind(hub, day, failed, none),
     env.DB.prepare('DELETE FROM stream_counts WHERE hub = ? AND day < ?').bind(hub, new Date(at - STREAMS_KEEP * 86_400_000).toISOString().slice(0, 10)),
   ]);
+  // (Noted once written, so a later ask that did better moves what is there.)
+  window.day = day; window.got = failed ? 'failed' : none ? 'none' : read.got === 'found' ? 'found' : 'asked';
 }
 /* For the manager's page (api.ts, state): the last two weeks' counts, together. */
 export const streamsQuery = (env: Env, hub: string) => env.DB.prepare('SELECT coalesce(sum(asked), 0) AS asked, coalesce(sum(failed), 0) AS failed, coalesce(sum(none), 0) AS none, min(day) AS since FROM stream_counts WHERE hub = ?').bind(hub);

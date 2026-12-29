@@ -4072,7 +4072,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   - A source's own trouble message counts as that source failing (source_counts `failed`): a stream with no address that AIOStreams
     gives as type 'external' with the source's name as streamData.addon (AIOStreams 2.38.1, parser/streams.ts getStreamType: a page to
     open and no url; transformers/stremio.ts: streamData.addon is the source's name), matched to the hub's list as a version's source
-    is. Alone or beside real versions; a source with a version in the same answer still counts as having had streams.
+    is. Alone or beside real versions; a source with a version of its own in the same answer counts as having had streams and never
+    as failed. Mine, kept on the coordinator's review: any address-less 'external' stream counts, so a source that only ever offers
+    "open this page" links, never a file, would read as failing on every lookup.
   - A placeholder an app's PlaybackInfo holds alone counts for the source that sent it, never as the Stream server giving none: the
     server answered, so it counts as asked and nothing more. As AIOStreams' answer passes through the hub, each such stream naming a
     listed source (its own message, or an error stream "[❌] Torrentio TB") is noted under a hash of the placeholder's name as
@@ -4081,15 +4083,19 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     by that hash, not by reading a source's name in the placeholder's text: the placeholder's first line is the stream label the hub
     gives AIOStreams (its formatter: "💩 Unknown" for a stream with no file), not the source's name, and the first placeholder's Id
     is replaced by the title's (index.ts withDefaultSourceId), so only its name is the same at both ends.
-  - The same person asking again for the same title within 10 minutes counts once, by the first ask, for stream_counts (asked,
-    failed, none) and for source_counts. Mine: held in each running copy's memory (servers.ts firstAsk, keyed by hub, person and
-    title; at most 5,000 keys), no read or write; another copy of the Worker may count a repeat once more. A window from the first
-    ask, not from the last, so a title retried for an hour counts six times, not once. The per-minute marks for failing over
-    (servers.ts tally) are left as they were.
+  - The same person asking again for the same title within 10 minutes counts once, for stream_counts (asked, failed, none) and for
+    source_counts, by the best that came of it: a later ask in the window that finds versions moves the one count from failed or none
+    to found (stream_counts), and a source that has streams now after failing or having none is moved to had (source_counts), once
+    each; the person got a stream. Mine: held in each running copy's memory (servers.ts askOf, a Window keyed by hub, person and
+    title, with what its count said; at most 5,000 keys); another copy of the Worker may count a repeat once more. A window from the
+    first ask, not from the last, so a title retried for an hour counts six times, not once. A retry within moments of the first,
+    before the first's count is written, can't move it. The per-minute marks for failing over (servers.ts tally) are left as they
+    were.
   - A lookup the hub called off itself, because the other Stream server answered first (streams.ts race, OUTRUN), is no longer logged
     as "no answer"; a server that answered badly, or not at all in time, still is (streams.ts failure).
   Cost: no new read or write on the stream path; a placeholder-only PlaybackInfo reads the HEARD row once (in place of the look for
-  whether the title was played, when a source is named), and a repeat within 10 minutes reads and writes nothing.
+  whether the title was played, when a source is named); a repeat within 10 minutes reads and writes nothing, but the one that first
+  does better than the window's count: one write (one statement for stream_counts; for source_counts up to three in one batch).
 - Reason: D-AD-4's line said what a source found, but nothing of whether it answered at all, or failed. Whether a source pulls its
   weight is first a ranking (who carries the hub), then a funnel (asked, had something, was played, was the only one). The data for
   failures already passed through the hub in every lookup and was thrown away: AIOStreams adds an error stream for each source that
@@ -4144,7 +4150,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   in the batch that writes HEARD. GET /api/sources: the counts kept by (hub, day), a row a source a day, 35 days at most, in its one
   batch; the versions read for Offered on is gone. No cron: nothing new under Background work.
 - Code: `worker/streams.ts` (heardOf, countingOf, sourceIn, noticeKey, noticesNamed, failure, SOURCE_COUNTS_KEEP), `worker/servers.ts`
-  (answerOf, firstAsk, countStreams), `worker/native.ts` (sourcesOn, SETUPS_VERSION),
+  (answerOf, askOf, countStreams), `worker/native.ts` (sourcesOn, SETUPS_VERSION),
   `worker/found.ts` (sourcesFound), `worker/api.ts` (hub deletion), `worker/backup.ts` (PLACES), `migrations/0122_source_counts.sql`,
   `src/settings.tsx` (SourcesEditor, PlaysBar), `src/data.ts` (SourcesFound, foundWhen, shareOf, SOURCE_HUES, playsBar, sourceSaid, failedSaid), `src/styles.css`,
   `scripts/record-sample.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`

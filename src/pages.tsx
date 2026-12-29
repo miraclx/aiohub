@@ -2444,7 +2444,7 @@ function stateOf(hub: Hub, side: Side, url: string, one: Listed | null, now: num
   return {dot: state.dot, text: `In use · ${state.text}`};
 }
 /* The two weeks of what AIOStreams gave, said as it is: each count is a time someone's app asked for a title's versions, not a title (the
-   same person's asks for the same title within 10 minutes once: worker/servers.ts, firstAsk). A title someone here has played that came
+   same person's asks for the same title within 10 minutes once, by the best of them: worker/servers.ts, askOf). A title someone here has played that came
    back with none is AIOStreams failing; one nobody here has played may have none anywhere; one with only a stream source's own trouble
    message is that source's, counted on Sources, not here. */
 function streamsLine({since, asked, failed, none}: NonNullable<Hub['streams']>): string {
