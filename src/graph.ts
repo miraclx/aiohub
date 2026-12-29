@@ -9,9 +9,9 @@
    sent to Trakt for them; `watchlist` a save or a heart kept in step; `rows` a Home or someone's settings saved, or the hub moved to
    another Home server; `accounts` an account connected or let go, or a sync switched; `mylists` their own lists may have moved: a list
    added, removed or renamed as their page saw it, an MDBList key saved or removed, or Check now; `shared` a list shared with the hub,
-   and `unshared` one no longer shared; `left` they left the hub, and `back` whoever runs it brought them back: worker/api.ts, leave),
-   or a node made anew (its id). */
-export type Change = 'finished' | 'played' | 'watchlist' | 'rows' | 'accounts' | 'mylists' | 'shared' | 'unshared' | 'left' | 'back' | NodeId;
+   and `unshared` one no longer shared; `left` they left the hub, and `back` whoever runs it brought them back: worker/api.ts, leave;
+   `country` where they watch changed, as worked out each night: worker/where.ts), or a node made anew (its id). */
+export type Change = 'finished' | 'played' | 'watchlist' | 'rows' | 'accounts' | 'mylists' | 'shared' | 'unshared' | 'left' | 'back' | 'country' | NodeId;
 /* How much of a node a change makes again: `all` of it; `one` part of it; `most`: that many times a day at most, then nothing; `reading` only the parts that
    read what changed; `clock` nothing until its clock (it is read as it is when the node is next made); `stops` none of theirs at all,
    with what is kept of theirs left as it is, until another change lets it go on (someone who left: each step passes them by as it
@@ -87,7 +87,7 @@ export const NODES: Record<NodeId, Node> = {
   setups: {scope: 'hub', inputs: ['what the picks fill', 'their rows and settings', 'their accounts', 'shared lists', 'the hub’s version'],
     edges: [{on: 'rows', remakes: 'all', mark: true}, {on: 'accounts', remakes: 'all', mark: true}, {on: 'shared', remakes: 'all', mark: true}, {on: 'unshared', remakes: 'all', mark: true},
       {on: 'picks', remakes: 'all', unless: 'nothing the apps see changed', mark: true}, {on: 'shelf', remakes: 'all', unless: 'their lists are as they were', mark: true}, {on: 'services', remakes: 'all', unless: 'the folders are as they were', mark: true},
-      {on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'all', mark: true}],
+      {on: 'country', remakes: 'all', mark: true}, {on: 'left', remakes: 'stops'}, {on: 'back', remakes: 'all', mark: true}],
     outputs: ['kept', 'refresher', 'ready'], calls: 16,
     waits: 'Waits for a change to a Home, a pick or an account, and once after the hub is updated.'},
   // Kept copies (worker/kept.ts): asked again behind an open past five minutes; made again in the cron after something moved, in a run

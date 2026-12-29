@@ -32,7 +32,8 @@ person’s saved copies only ever answer that person’s own apps.
 
 Most rows the hub makes have a second way to be made, called a stand-in, for when the usual source fails:
 
-- **Trending** comes from Trakt’s chart and TMDB’s trending, and each stands in for the other.
+- **Trending** comes from the streaming Top 10s where each person watches (learned:D-RC-2), with the world’s Top 10s, Trakt’s chart
+  and TMDB’s trending standing in, in that order. Under a content limit it comes from TMDB, with Trakt’s chart standing in.
 - **Top Rated** and **Popular** come from TMDB, with Trakt’s charts standing in.
 - **Services and Genres** folders blend several lists and TMDB, and each has a stand-in.
 - **Any TMDB answer** the hub has saved stands in for up to 30 days while TMDB is down.

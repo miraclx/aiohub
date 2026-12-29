@@ -15,6 +15,10 @@ first: your apps add those themselves.
 - Recently Watched, New for you, Recommended Movies and Recommended Shows come from what you watch, and need no account.
   Recommended Movies has films even if you watch only shows: a run of Korean dramas brings Korean films.
 - Watchlist, My lists and Lists I liked fill once you connect [Trakt or MDBList](trakt-and-mdblist.md).
+- Trending Movies and Trending Shows show what people around you watch most: “Most watched movies in Nigeria” puts together the
+  Top 10s of the streaming services there, with a title on several of them first. The country is where most of your plays came
+  from over the last 30 days, so a weekend away changes nothing. With no country known yet, or one with no Top 10s, the rows show
+  the world’s, and say so. A row you renamed keeps your name.
 
 A row with nothing in it for you yet stays off your apps. Your page keeps it in its place, dimmed, and says what fills it:
 “Fills once you finish something in your apps”, “Needs Trakt or MDBList”, “Nothing in it now”. It comes onto your apps by itself

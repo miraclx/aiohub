@@ -82,6 +82,16 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   a fresh one is fetched behind; while its source is down that list stays, and with none kept another source stands in: TMDB's
   trending for Trakt's, Trakt's charts for TMDB's.
   Learning Corner, in Mixed Genre Collections, is kept by the hub too, with each person's own read of its list after it.
+- **Trending fills by where each person watches** (learned:D-RC-2). With no content limit, Trending Movies and Trending Shows on
+  someone's apps are the streaming Top 10s of their country put together, a title on several first, named for it: "Most watched
+  movies in Nigeria". Their country is where most of their plays came from over the last 30 days, else where their devices are;
+  it changes only when that majority does, so a weekend away moves nothing and every screen of theirs gets the same Home. With no
+  country known, or one with no Top 10s, the world's, named so; the world's Top 10s, then Trakt's chart, then TMDB's week stand in.
+  Each country's row is made once a hub, from files the hub already reads for the Top 10 picks. A renamed row keeps its name.
+- **Each day's Home is noted, and Home's share of what gets watched is the headline** (learned:D-RC-2). The hub notes which rows
+  each person's Home was given each day, in order (places and kinds only, never a title), and each night counts how the new titles
+  started were found: from Home, Continue Watching, a search, elsewhere. Background work shows the last 7 days: how many came from
+  Home against search. It should rise as Home gets better.
 - **A row with nothing for them waits in its place.** One rule and one story (learned:D-RW-4): a row on someone's Home with nothing
   for them right now is on none of their apps, rather than an empty tile or row; on their Home on the site it stays where it is,
   dimmed, its line saying why and what fills it, and its sheet the same as a sentence ("Nothing in it now, so it's on none of your

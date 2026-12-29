@@ -2220,7 +2220,7 @@ const cron = (time = Date.UTC(2026, 0, 1, 3)) => {
 };
 // A person's own rows (Trakt's public Trending charts are shared rows, not anyone's own).
 // (Their own rows: not the public charts, nor everybody's rows the hub serves (everyone.ts), nor what their For you places hold until the first pick.)
-const EVERYBODYS = /^custom\.aiohub_rows\.\w+\.(trending|top_rated|popular|mixed_[a-z_]+)$/;
+const EVERYBODYS = /^custom\.aiohub_rows\.\w+\.(trending(?:_in_[a-z]+)?|top_rated|popular|mixed_[a-z_]+)$/;
 // The rows of theirs noted empty (worker/rows.ts, EMPTY), as `type/id`, sorted.
 const waitingNotes = who => Object.keys(JSON.parse(sql(`SELECT items FROM rows_cache WHERE person = '${who}' AND kind = 'empty'`)[0]?.items ?? '{}')).sort();
 const rowsOf = config => config.catalogs.filter(item => /^(trakt|custom)\./.test(item.id) && !/^trakt\.(trending|popular)\.|foryou_(popular|acclaimed)_/.test(item.id) && !EVERYBODYS.test(item.id)).map(item => [item.id, item.type, item.name, item.enabled]);
@@ -2317,7 +2317,7 @@ test('with Trakt connected to the hub, her setup reads her Trakt rows from the h
   assert.equal((await owner('PUT', '/api/hub', {hostUrl: hubNow.hostUrl, serverName: hubNow.serverName, addons: hubNow.addons, defaults: hubNow.defaults, rows: placedRows, order: hubNow.groups.map(group => group.id), v: hubNow.v})).status, 200);
   assert.deepEqual(await syncAll(), {state: 'ok'});
   const catalogs = playerOf('Ada')[1].config.catalogs.map(item => item.id), at = id => catalogs.indexOf(id);
-  assert.ok(at('custom.aiohub_rows.movie.trending') >= 0 && at('custom.aiohub_rows.movie.trending') < at('custom.aiohub_rows.all.watchlist') && at('custom.aiohub_rows.all.watchlist') < at('custom.aiohub_rows.all.upnext_new'), catalogs.join(' '));
+  assert.ok(at('custom.aiohub_rows.movie.trending_in_world') >= 0 && at('custom.aiohub_rows.movie.trending_in_world') < at('custom.aiohub_rows.all.watchlist') && at('custom.aiohub_rows.all.watchlist') < at('custom.aiohub_rows.all.upnext_new'), catalogs.join(' '));
   assert.deepEqual(rowNow('custom.aiohub_rows.all.upnext_new'), ['New for you', true]); assert.deepEqual(rowNow('custom.aiohub_rows.all.watchlist'), ['watchlist', true]);
   assert.equal(at('custom.aiohub_rows.movie.recommended'), at('custom.aiohub_rows.all.watchlist') + 1, 'a row the hub did not place follows the one before it');
   // Saved, the hub's Home holds them as placed.
@@ -4238,7 +4238,7 @@ test('shuffle on any row: one the hub serves comes from its shuffled address, wh
     await syncAll();
     // Her setup: the hub's rows she shuffled at their shuffled address, and only those (folders' catalogs, not on Home themselves, below).
     const hub = catalogsOf('Ada').filter(item => /\/api\/rows\//.test(item.sourceUrl ?? '') && item.showInHome !== false);
-    assert.deepEqual(hub.filter(item => item.sourceUrl.includes('/shuffled/catalog/')).map(item => item.sourceUrl.split('/catalog/')[1]).sort(), ['all/list_mine_501.json', 'all/watchlist.json', 'movie/trending.json'].sort());
+    assert.deepEqual(hub.filter(item => item.sourceUrl.includes('/shuffled/catalog/')).map(item => item.sourceUrl.split('/catalog/')[1]).sort(), ['all/list_mine_501.json', 'all/watchlist.json', 'movie/trending_in_world.json'].sort());
     assert.ok(urlOf('Ada', 'movie', 'recommended') && !urlOf('Ada', 'movie', 'recommended').includes('/shuffled/'), 'Recommended is not shuffled');
     // A row AIOMetadata makes itself (a list by its link) carries AIOMetadata's own choice; no other catalog of hers does, but in a folder.
     const at = id => catalogsOf('Ada').find(item => item.id === id);
@@ -5333,10 +5333,10 @@ test('a setup another request is still making is waited for quietly; one that ne
 });
 test('under the Kids limit Trending asks TMDB for rated titles, and only the folders made for children come', async () => {
   // Ben is under the Kids limit and Ada under none: the Trending rows of both are the hub's, at each one's own rows address (everyone.ts:
-  // for Ben a TMDB search for rated, recent, popular titles, for Ada Trakt's public chart; the next test).
+  // for Ben a TMDB search for rated, recent, popular titles; for Ada, with no country known, the world's Top 10s, named so: the next tests).
   const trending = name => catalogsOf(name).filter(item => /trending/.test(item.id)).map(item => [item.id, item.type, item.name, item.source]).sort((a, b) => a[1].localeCompare(b[1]));
   assert.deepEqual(trending('Ben'), [['custom.aiohub_rows.movie.trending', 'movie', 'Trending Movies', 'custom'], ['custom.aiohub_rows.series.trending', 'series', 'Trending Shows', 'custom']]);
-  assert.deepEqual(trending('Ada'), trending('Ben'));
+  assert.deepEqual(trending('Ada'), [['custom.aiohub_rows.movie.trending_in_world', 'movie', 'Most watched movies in the world', 'custom'], ['custom.aiohub_rows.series.trending_in_world', 'series', 'Most watched shows in the world', 'custom']]);
   // Ben gets the rows for children too, on, right after his own rows, without anyone adding them; switching one off is his choice (kept on top
   // of his group's Home here, as it was until 2026-12-03; on a Home of his own, below).
   assert.deepEqual(collectionsOf('Ben').filter(item => /sg-(kids-channels|animation-studios)$/.test(item.id)).map(item => [item.title, item.folders.length]), [['Kids’ Channels', 9], ['Animation Studios', 8]]);
@@ -5397,15 +5397,17 @@ test('under the Kids limit Trending asks TMDB for rated titles, and only the fol
 });
 test('Trending, Top Rated, Popular and Learning Corner come from the hub (docs/dev/graph.md, step 3): made once for a hub and content limit and shared, answered from what is kept and made again behind, each with a stand-in; each setup points there, a setup from before after the resend too, and still gives the apps their posters and details', async () => {
   const hubId = sql('SELECT id FROM hubs')[0].id, token = 'rcydeverybodysrowsforthistest', metas = async url => (await (await fetch(url, {signal: AbortSignal.timeout(8000)})).json()).metas, ids = list => list.map(item => item.id);
-  const urlOf = (name, type, id) => catalogsOf(name).find(item => item.id === `custom.aiohub_rows.${type}.${id}`)?.sourceUrl, cydOf = (type, id) => `${BASE}/api/rows/${token}/catalog/${type}/${id}.json`;
+  // Trending as everyone under no limit had it before 29 Dec, asked for at Ada's own rows address (her setup now lists the world's).
+  const urlOf = (name, type, id) => name === 'Ada' && id === 'trending' ? urlOf(name, type, 'trending_in_world').replace('/trending_in_world.json', '/trending.json') : catalogsOf(name).find(item => item.id === `custom.aiohub_rows.${type}.${id}`)?.sourceUrl, cydOf = (type, id) => `${BASE}/api/rows/${token}/catalog/${type}/${id}.json`;
   const charts = () => trakt.reads.filter(read => /^\/(movies|shows)\/(trending|popular)$/.test(read.where)).map(read => read.where), week = TMDB['trending/movie/week'];
   const OLD = /^(trakt\.(trending|popular)\.|tmdb\.(trending|top_rated|top)$|tmdb\.discover\.\w+\.(trending|popular)(-\w+)?\.aiohub$)/;
   // Each setup: Trending and Top Rated (Popular is off, so not sent) are the hub's rows at that person's own rows address, under any
   // limit, kept by their setup as long as each says; nothing of AIOMetadata's own for them is left. Rating posters stay on.
   const whose = (url, name) => sql(`SELECT person FROM rows_keys WHERE id = '${createHash('sha256').update(url.split('/api/rows/')[1].split('/')[0]).digest('hex')}'`)[0]?.person === name.toLowerCase();
-  for (const name of ['Ada', 'Ben']) {
+  // (Ada, under no limit, has Trending by where she watches: the world's, with no country known; the test after next.)
+  for (const [name, trending, ttl] of [['Ada', 'trending_in_world', 21600], ['Ben', 'trending', 10800]]) {
     const mine = catalogsOf(name).filter(item => EVERYBODYS.test(item.id) && item.showInHome).map(item => [item.id, item.source, item.cacheTTL, item.enableRatingPosters, whose(item.sourceUrl, name)]).sort();
-    assert.deepEqual(mine, [['custom.aiohub_rows.movie.top_rated', 'custom', 86400, true, true], ['custom.aiohub_rows.movie.trending', 'custom', 10800, true, true], ['custom.aiohub_rows.series.top_rated', 'custom', 86400, true, true], ['custom.aiohub_rows.series.trending', 'custom', 10800, true, true]], name);
+    assert.deepEqual(mine, [['custom.aiohub_rows.movie.top_rated', 'custom', 86400, true, true], [`custom.aiohub_rows.movie.${trending}`, 'custom', ttl, true, true], ['custom.aiohub_rows.series.top_rated', 'custom', 86400, true, true], [`custom.aiohub_rows.series.${trending}`, 'custom', ttl, true, true]], name);
     assert.ok(!catalogsOf(name).some(item => OLD.test(item.id)), name);
   }
   // Her Learning Corner folder: the hub's copy of its list first, then her setup's own read of it (the stand-in), one after the other.
@@ -5471,7 +5473,7 @@ test('Trending, Top Rated, Popular and Learning Corner come from the hub (docs/d
   // it by itself, and it points at the hub.
   const was = vaultNow().find(row => row.owner === 'ada' && row.kind === 'aiom').value, [, home] = playerOf('Ada');
   keepSecret('ada', 'aiom', {...was, sent: 'before'});
-  home.config.catalogs = home.config.catalogs.map(item => item.id === 'custom.aiohub_rows.movie.trending' ? {id: 'trakt.trending.movies', type: 'movie', name: 'Trending Movies', source: 'trakt', enabled: true, showInHome: true, cacheTTL: 10800, metadata: {traktEndpoint: 'trending/movies'}}
+  home.config.catalogs = home.config.catalogs.map(item => item.id === 'custom.aiohub_rows.movie.trending_in_world' ? {id: 'trakt.trending.movies', type: 'movie', name: 'Trending Movies', source: 'trakt', enabled: true, showInHome: true, cacheTTL: 10800, metadata: {traktEndpoint: 'trending/movies'}}
     : item.id === 'custom.aiohub_rows.series.top_rated' ? {id: 'tmdb.top_rated', type: 'series', name: 'Top Rated Shows', source: 'tmdb', enabled: true, showInHome: true} : item);
   const version = sql("SELECT at FROM rows_cache WHERE person = '#sync' AND kind = 'setups'")[0].at; assert.ok(version >= 15, `a number past the one before this change: ${version}`); sql("UPDATE rows_cache SET at = at - 1 WHERE person = '#sync' AND kind = 'setups'");
   for (let n = 0; n < 6 && sql("SELECT at FROM rows_cache WHERE person = '#sync' AND kind = 'setups'")[0].at !== version; n++) {sql("DELETE FROM foryou_sync; UPDATE runs SET at = 0 WHERE job = 'setups'"); await cron(); await idle();}
@@ -5770,9 +5772,9 @@ const withUpNext = async look => {
 };
 test('a setup keeps no row the hub serves that something its person does in an app changes at once: the Watchlist, Recently Watched, Up Next and each For you or Right now place carry cacheTTL 0; Recommended, New for you, Trakt lists, everybody’s rows, the Services and Genres folders and a shared list keep their own time', () => withUpNext(async () => {
   // A row by what it is: its catalog id less the hub's prefix, a For you place, a list or a folder by its kind alone.
-  const kindOf = id => id.replace(/^custom\.aiohub_rows\.\w+\./, '').replace(/^foryou_.*$/, 'foryou').replace(/^(list_(?:mine|liked|shared)|service|genre|mixed)_.*$/, '$1');
+  const kindOf = id => id.replace(/^custom\.aiohub_rows\.\w+\./, '').replace(/^foryou_.*$/, 'foryou').replace(/^(list_(?:mine|liked|shared)|service|genre|mixed|trending_in)_.*$/, '$1');
   const AT_ONCE = new Set(['watchlist', 'mdblist_watchlist', 'history', 'up_next', 'foryou']), seen = {now: new Set(), kept: new Set()};
-  const KEPT = {recommended: 900, upnext_new: 900, recently_aired: 900, list_mine: 900, list_liked: 900, list_shared: 900, trending: 10800, top_rated: 86400, popular: 21600, mixed: 86400, service: 3600, genre: 3600};
+  const KEPT = {recommended: 900, upnext_new: 900, recently_aired: 900, list_mine: 900, list_liked: 900, list_shared: 900, trending: 10800, trending_in: 21600, top_rated: 86400, popular: 21600, mixed: 86400, service: 3600, genre: 3600};
   for (const name of ['Ada', 'Ben']) for (const item of catalogsOf(name).filter(item => item.id.startsWith('custom.aiohub_rows.'))) {
     const kind = kindOf(item.id);
     if (AT_ONCE.has(kind)) {seen.now.add(kind); assert.equal(item.cacheTTL, 0, `${name}: ${kind}`);}
@@ -9350,10 +9352,11 @@ test('Before a big release goes by its day in cinemas in each person’s country
     fake.coming = []; sql("DELETE FROM answers WHERE id LIKE 'coming:%'; UPDATE rows_cache SET items = json_set(items, '$.half', 'films', '$.next', 0) WHERE kind = 'moments'");
     const films = JSON.stringify(kept().films); for (let n = 0; n < 20 && kept().half !== 'people'; n++) await cron();
     assert.equal(JSON.stringify(kept().films), films); assert.equal(asked(), 4);
-    // Where she watches: the place of her latest play (foryou.ts, gathered), as an app's reports from Lagos leave it.
+    // Where she watches: the place of her latest play (foryou.ts, gathered), as an app's reports from Lagos leave it, while the night
+    // has not worked hers out (where.ts; none kept here, so each place below is hers at once).
     sql(`INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, ids, place) SELECT id, 'ada', '${pack('movie', 'tt8805699')}', 'Here 5699', 'Movie', 6000, 6000, 'Strand · Mac', 0, unixepoch(), '', '{"movie":{"ids":{"tmdb":5699,"imdb":"tt8805699"}}}', 'Lagos, NG' FROM hubs`);
     const pickedOn = async (place, days) => {
-      sql(`UPDATE plays SET place = ${place ? `'${place}'` : 'NULL'} WHERE person = 'ada' AND title = 'Here 5699'; UPDATE foryou SET day = '' WHERE person = 'ada'`);
+      sql(`UPDATE plays SET place = ${place ? `'${place}'` : 'NULL'} WHERE person = 'ada' AND title = 'Here 5699'; UPDATE foryou SET day = '' WHERE person = 'ada'; DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'country'`);
       const on = new Date(pickAt(days)).toISOString().slice(0, 10);
       for (let n = 0; n < 30 && sql("SELECT day FROM foryou WHERE person = 'ada'")[0]?.day !== on; n++) {await cron(pickAt(days)); await idle();}
       assert.equal(sql("SELECT day FROM foryou WHERE person = 'ada'")[0]?.day, on, `picked for ${on}`);
@@ -9611,11 +9614,20 @@ test('what her Home showed: a row listed, a title opened and a search, noted beh
   for (const secret of [me, adaKept.AccessToken, list]) assert.ok(!kept.includes(secret), secret);
   // She starts the show she opened, the film from the row, and the film she searched for; Ben had started the first film three days before.
   const now = Math.floor(Date.now() / 1000), day = Date.parse(`${today}T00:00:00Z`);
-  sql(`INSERT INTO sittings (hub, person, item, started, updated) VALUES ('${hubId}', 'ada', '${packedOf('s910002')}', ${now}, ${now + 60}), ('${hubId}', 'ada', '${packedOf('m910001')}', ${now + 1}, ${now + 60}),
-    ('${hubId}', 'ada', '${packedOf('m910003')}', ${now + 2}, ${now + 60}),
-    ('${hubId}', 'ben', '${packedOf('m910001')}', ${now - 3 * 86400}, ${now - 3 * 86400 + 60})`);
+  // Two of hers from Lagos and one from London: where she watches is Nigeria (learned:D-RC-2).
+  sql(`INSERT INTO sittings (hub, person, item, started, updated, place) VALUES ('${hubId}', 'ada', '${packedOf('s910002')}', ${now}, ${now + 60}, 'Lagos, NG'), ('${hubId}', 'ada', '${packedOf('m910001')}', ${now + 1}, ${now + 60}, 'London, GB'),
+    ('${hubId}', 'ada', '${packedOf('m910003')}', ${now + 2}, ${now + 60}, 'Lagos, NG'),
+    ('${hubId}', 'ben', '${packedOf('m910001')}', ${now - 3 * 86400}, ${now - 3 * 86400 + 60}, NULL)`);
+  // The order her Home was given two days before, and none since: the night carries it to the day measured.
+  const twoBefore = new Date(day - 2 * 86_400_000).toISOString().slice(0, 10);
+  sql(`DELETE FROM home_days; DELETE FROM start_days; DELETE FROM rows_cache WHERE kind = 'country'; INSERT INTO home_days (hub, person, day, rows, count, at) VALUES ('${hubId}', 'ada', '${twoBefore}', '["for-you-1:because","trending-movies","list"]', 3, 1)`);
   const credit = async at => {let worked = false; for (let n = 0; n < 5; n++) worked = (await (await fetch(`${BASE}/api/__test/step?name=credits&time=${at}`, {method: 'POST'})).json()).worked || worked; return worked;};
   assert.equal(await credit(day + 86_400_000 + 10 * 60_000), true);
+  assert.deepEqual(sql(`SELECT person, day, rows, count FROM home_days WHERE hub = '${hubId}' AND person = 'ada' ORDER BY day`), [{person: 'ada', day: twoBefore, rows: '["for-you-1:because","trending-movies","list"]', count: 3}, {person: 'ada', day: today, rows: '["for-you-1:because","trending-movies","list"]', count: 3}]);
+  assert.deepEqual(sql(`SELECT person, items FROM rows_cache WHERE hub = '${hubId}' AND kind = 'country' AND person IN ('ada', 'ben') ORDER BY person`), [{person: 'ada', items: 'NG'}], 'hers by most of her plays; none kept for him, placed nowhere');
+  // The hub's day by how each new title was found: counts only.
+  const [started] = sql(`SELECT starts, home, continued, searched, elsewhere, unknown FROM start_days WHERE hub = '${hubId}' AND day = '${today}'`);
+  assert.ok(started.starts >= 3 && started.home === 2 && started.searched === 1 && started.continued === 0 && started.starts === started.home + started.continued + started.searched + started.elsewhere + started.unknown, JSON.stringify(started));
   // The search came last for the film it found: found on purpose, so not one a row is scored on.
   assert.deepEqual(sql(`SELECT person, title, day, how, scored, row, family, position, candidates, rule, others FROM credits WHERE hub = '${hubId}' AND title IN ('m910003', 'm910001', 's910002') ORDER BY title`), [
     {person: 'ada', title: 'm910001', day: today, how: 'row', scored: 1, row: history, family: 'recently-watched', position: 0, candidates: JSON.stringify([history]), rule: 'listed', others: 1},
@@ -9626,9 +9638,21 @@ test('what her Home showed: a row listed, a title opened and a search, noted beh
   const jobs = (await owner('GET', '/api/state')).body.hub.jobs;
   // (Any other start that day, by the tests before, was listed by no row.)
   assert.ok(jobs.creditsStarts >= 3 && jobs.creditsOwed === 2 && jobs.creditsSearched === 1 && jobs.creditsContinued === 0 && jobs.creditsSpread >= 1, JSON.stringify(jobs));
+  // The last 7 days' share from Home against search, and nobody's country moved (hers was a first).
+  assert.deepEqual([JSON.parse(jobs.creditsWeek), jobs.creditsMoved], [{starts: started.starts, home: 2, searched: 1}, 0]);
+  // Her setup now has Trending by where she watches, named for it, filled from Nigeria's Top 10s (Netflix's films, as the fake file has them).
+  assert.deepEqual(await syncAll(), {state: 'ok'});
+  const placed = catalogsOf('Ada').filter(item => /trending/.test(item.id)).map(item => [item.id, item.name]).sort();
+  assert.deepEqual(placed, [['custom.aiohub_rows.movie.trending_in_ng', 'Most watched movies in Nigeria'], ['custom.aiohub_rows.series.trending_in_ng', 'Most watched shows in Nigeria']]);
+  const nigeria = (await (await fetch(catalogsOf('Ada').find(item => item.id === 'custom.aiohub_rows.movie.trending_in_ng').sourceUrl)).json()).metas;
+  assert.deepEqual(nigeria.slice(0, 2).map(item => item.id), ['tmdb:7700', 'tmdb:7701']); assert.ok(fake.flix.includes('nigeria'));
+  // The site names it the same, and the order noted today is the one her Home was given (a sync noted it).
+  const person = (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ada');
+  assert.equal(person.where, 'Nigeria'); assert.ok(JSON.parse(sql(`SELECT rows FROM home_days WHERE hub = '${hubId}' AND person = 'ada' AND day = '${new Date().toISOString().slice(0, 10)}'`)[0].rows).includes('trending-movies'));
   // Left as it was for the tests after.
   fake.body = null;
-  sql(`DELETE FROM sittings WHERE hub = '${hubId}' AND item IN ('${packedOf('s910002')}', '${packedOf('m910001')}', '${packedOf('m910003')}'); DELETE FROM shown_lists; DELETE FROM shown; DELETE FROM opens; DELETE FROM credits; DELETE FROM row_days; DELETE FROM rows_cache WHERE kind = 'credits'`);
+  sql(`DELETE FROM sittings WHERE hub = '${hubId}' AND item IN ('${packedOf('s910002')}', '${packedOf('m910001')}', '${packedOf('m910003')}'); DELETE FROM shown_lists; DELETE FROM shown; DELETE FROM opens; DELETE FROM credits; DELETE FROM row_days; DELETE FROM rows_cache WHERE kind IN ('credits', 'country'); DELETE FROM home_days; DELETE FROM start_days`);
+  assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 test('a kept copy is one person’s, one request’s and one app’s, in one hub', async () => {
   await afresh(); const ada = homeApp(adaKept.AccessToken), ben = homeApp(benKept.AccessToken), list = (more = '', as = ada) => as(`/Items?ParentId=${LIB}&Limit=20${more}`);
@@ -10013,7 +10037,7 @@ test('after something they did, a row that is the same whatever they watch (Tren
   const [ada] = await keptAnew(), me = adaKept.User.Id, due = async () => (await owner('GET', '/api/state')).body.hub.jobs.keptDue, runs = async () => {for (let n = 0; n < 8; n++) {await cron(); await idle();}};
   const hashed = said => {const hash = createHash('md5').update(said).digest(); hash[0] = 0xb2; return hash.toString('hex');}, dashedId = id => id.replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-');
   // As their apps know them (AIOMetadata 4.2.3, idsCodec.ts): a library by its catalog, a folder by its collection's id and its own.
-  const rows = {trending: viewOf('movie', 'custom.aiohub_rows.movie.trending'), top: dashedId(viewOf('series', 'custom.aiohub_rows.series.top_rated')), folder: hashed('boxset|57582437-4bcf-4241-a02e-b7d667fb7323|7283ac71-fdb0-4644-9198-091e48bf58e7'),
+  const rows = {trending: viewOf('movie', 'custom.aiohub_rows.movie.trending_in_world'), top: dashedId(viewOf('series', 'custom.aiohub_rows.series.top_rated')), folder: hashed('boxset|57582437-4bcf-4241-a02e-b7d667fb7323|7283ac71-fdb0-4644-9198-091e48bf58e7'),
     recommended: viewOf('movie', 'custom.aiohub_rows.movie.recommended'), forYou: dashedId(viewOf('movie', 'custom.aiohub_rows.movie.foryou_because_m27205'))};
   const asks = {...Object.fromEntries(Object.entries(rows).map(([row, id]) => [row, `/Items?ParentId=${id}&Limit=20`])), views: '/UserViews'}, all = Object.keys(asks).sort(), following = ['forYou', 'recommended'];
   const which = path => Object.keys(rows).find(row => path.toLowerCase().replaceAll('-', '').includes(rows[row].replaceAll('-', ''))) ?? (/^\/userviews/i.test(path) ? 'views' : path);

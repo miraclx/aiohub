@@ -10,6 +10,12 @@
                             chart, which Trakt works out from ratings and how many rated.
        Learning Corner:     its MDBList list, from MDBList's site (as services.ts reads a Genres folder's); stand-in AIOMetadata's own
                             read of the list, after the hub's in the folder (native.ts, homeOf: as a Services folder has it).
+     Trending, no limit, on a person's own setup, goes by where they watch (placeOf, below; learned:D-RC-2), since 29 Dec 2026.
+       Most watched in a country: the Top 10s of the streaming services there (FlixPatrol's file for it, as the Top 10 picks read it:
+                            foryou.ts, chartsOf), put together (mostWatched); stand-ins the world's Top 10s, then Trakt's trending chart,
+                            then TMDB's trending of the week. With no country known, or none the charts have a file for, the world's
+                            Top 10s, then the same two. One catalog a country (`trending_in_<cc>`, `trending_in_world`), so the name
+                            their setup gives it and what it lists always go together.
      Under a content limit a search for films asks TMDB for rated ones (as their setup did), so each film it finds counts as fitting
      that limit until its own rating is known (`fits`; limit.ts); shows are rated as every other row of the hub's is (limit.ts, rate).
    - Shared: every answer is kept per hub (source.ts, `answers`, keyed by hub and what was asked), so two people with the same limit
@@ -23,14 +29,14 @@
      chart two days, Trakt's popular a month, the list two weeks): the last good copy answers first. Watched titles stay, as on every
      everybody's row (kept.ts, everybodys in native.ts). */
 import type {Limit} from '../src/data';
-import {CERTS, POPULAR} from '../src/data';
+import {CERTS, PLACED, POPULAR, placedName} from '../src/data';
 import type {Env} from './util';
 import {getSecret, now} from './util';
 import {NODES} from '../src/graph';
 import {fresh, get, keyOf, read, source} from './source';
 import type {Source} from './source';
-import {SEARCH_OF, answered, askFor, discover, wantKey} from './foryou';
-import type {Ask} from './foryou';
+import {SEARCH_OF, TOP10_OF, answered, askFor, chartsOf, countryOf, discover, typeOf, wantKey} from './foryou';
+import type {Ask, Chart} from './foryou';
 import {trendingOf, trendingPage} from './services';
 import {lookup} from './trakt';
 import {publicList} from './mdblist';
@@ -132,6 +138,32 @@ function list(slug: string): Leg {
   };
 }
 const once = (items: Item[]) => [...new Map(items.map(item => [item.id, item])).values()];
+/* The Top 10s of a country's streaming services, of one kind, as one list: each title by the sum of 1 ÷ (20 + its place) over the charts
+   it is on, so a title on several comes first, and among the same, the first charted first (the file's own order: Netflix's first).
+   Never a kids' chart (a row under a limit is not filled this way) nor a chart of both kinds (an `overall`: chartsOf leaves it). */
+export function mostWatched(charts: Chart[], type: Kind): Item[] {
+  const by = new Map<number, {item: Item; score: number; first: number}>();
+  let n = 0;
+  for (const chart of charts) {
+    const [, category] = chart.id.split('.');
+    if (category.startsWith('kids-') || typeOf(category) !== type) continue;
+    chart.e.forEach((title, place) => {
+      const had = by.get(title.id) ?? {item: {id: `tmdb:${title.id}`, type, name: title.t, tmdb: title.id}, score: 0, first: n++};
+      by.set(title.id, {...had, score: had.score + 1 / (20 + place + 1)});
+    });
+  }
+  return [...by.values()].sort((a, b) => b.score - a.score || a.first - b.first).map(one => one.item);
+}
+/* A country's Top 10s, as kept for the Top 10 picks (foryou.ts, chartsOf: one file a day, kept per hub four days). */
+function top10s(slug: string, type: Kind): Leg {
+  return {
+    wants: ask => [wantKey(ask, TOP10_OF(slug))],
+    titles: async ask => {
+      const stale = !answered(ask, ...TOP10_OF(slug)), got = await chartsOf(ask, slug);
+      return {items: got ? mostWatched(got, type) : null, stale};
+    },
+  };
+}
 
 /* ---------- the rows ---------- */
 /* Each row the hub makes, by the site's row id: what the apps' setups ask for (its catalog, `id` and `type`), how long their setup
@@ -155,14 +187,32 @@ const MIXED_ROW = 'mixed-genre';
 const MIXED: Record<string, Everyone> = {
   '/art/fusion-starter-kit/learning-corner-93685d68.jpg': row('mixed_learning_corner', 'all', 'Learning Corner', DAY, () => [list('jeor/history-politics')]),
 };
+/* Trending by where someone watches (above): the row for a country's two-letter code ('' or one with no file: the world's), named
+   for it (src/data.ts, placedName). Made when asked for, never kept: a catalog id says which (PLACE_ID). */
+const PLACE_ID = /^trending_in_([a-z]{2}|world)$/, PLACE_TTL = 6 * HOUR;
+function placeRow(type: Kind, code: string): Everyone {
+  const {slug, cc, place} = countryOf(code.toUpperCase()), rowId = type === 'movie' ? 'trending-movies' : 'trending-series';
+  const world = (): Leg[] => [chart(type, 'trending'), week(type)];
+  return row(`trending_in_${cc}`, type, placedName(rowId, place), PLACE_TTL, () => cc === 'world' ? [top10s('world', type), ...world()] : [top10s(slug, type), top10s('world', type), ...world()]);
+}
+/* The row a Home's Trending row is for a person whose country is `code` (limit.ts, countryOf; '' for none), and the place it is
+   named for; none under a content limit, or for any other row. */
+export function placeOf(rowId: string, code: string, limit: Limit): {served: Served; place: string} | undefined {
+  const of = PLACED[rowId];
+  return of && limit === 'all' ? {served: placeRow(of.type, code), place: countryOf(code.toUpperCase()).place} : undefined;
+}
+/* Every such row there can be: each country the charts have a file for, and the world's, of both kinds (native.ts: what each
+   catalog id is, for the measuring and the kept copies). */
+export const placeServed = (codes: string[]): {row: string; served: Served}[] => [...codes, ''].flatMap(code => Object.entries(PLACED).map(([rowId, of]) => ({row: rowId, served: placeRow(of.type, code)})));
 /* What a setup is sent for a Home row the hub makes (native.ts, plainOf), and for a folder of one of its collections (homeOf). */
 export const everyoneOf = (rowId: string): Served | undefined => EVERYONE[rowId];
 export const folderOf = (rowId: string, image: string): Served | undefined => rowId === MIXED_ROW ? MIXED[image] : undefined;
 /* Every catalog of these, as their setup names them (kept.ts: everybody's rows, the same whatever someone watches). */
 export const everyoneServed = (): Served[] => [...Object.values(EVERYONE), ...Object.values(MIXED)];
 const all = new Map(everyoneServed().map(item => [`${item.type}/${item.id}`, item as Everyone]));
-/* The row asked for at the rows address, by its catalog. */
-export const everyoneRow = (id: string, type: string): Served | undefined => all.get(`${type}/${id}`);
+/* The row asked for at the rows address, by its catalog (a Trending row by where someone watches is made from its id). */
+const rowFor = (id: string, type: string): Everyone | undefined => all.get(`${type}/${id}`) ?? (PLACE_ID.test(id) && (type === 'movie' || type === 'series') ? placeRow(type, PLACE_ID.exec(id)![1]) : undefined);
+export const everyoneRow = (id: string, type: string): Served | undefined => rowFor(id, type);
 
 /* ---------- answering ---------- */
 /* Rows whose making behind kept nothing new lately, in this running copy, by hub, row and limit: not asked again behind before then
@@ -173,7 +223,7 @@ const tried = new Set<string>();
 /* A row's titles for a hub and limit, whole (rows.ts hands them on through fitting, by the person's own limit). From what is kept;
    asked again behind when something is past its age; made while asked only when nothing is kept. */
 export async function everyoneTitles(env: Env, hub: string, limit: Limit, served: Served, opened?: Opened, time = now()): Promise<Item[]> {
-  const made = all.get(`${served.type}/${served.id}`);
+  const made = rowFor(served.id, served.type);
   if (!made) return [];
   const legs = made.legs(limit), day = new Date(time * 1000).toISOString().slice(0, 10), at = `${hub}/everyone/${served.type}/${served.id}/${limit}`;
   // Kept, read in one wave, with no calls.

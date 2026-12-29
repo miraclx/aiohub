@@ -9,7 +9,7 @@
    (front.ts, offered), where versions come from after HEARD_KEEP (streams.ts: each write lets its person's older ones go; here, the
    rows of people heard from no more), the sizes kept before the version record (rows_cache 'size:', written until 25 Dec 2026, all of them),
    and what was kept of each Home past its keep (shown.ts, credits.ts; migration 0121: what each row listed and each page opened after
-   30 days, credits after 180, each row's days after 400).
+   30 days, credits after 180, each row's days after 400; migration 0127: each Home's order and each hub's day of starts after 400).
    And what the apps' own requests once let go now and then, all of it here and nowhere else: watching together's sessions, their people
    and their plays past half a year, the subtitle counts past KEEP_SUBTITLES, the titles' kin past KEEP_KIN and the versions exchanged
    past PAIR_KEEP (front.ts), the clips past CLIP_HOLD, circle sign-ins and Quick Connect codes that ended, and the request counts past
@@ -62,6 +62,7 @@ export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
     env.DB.prepare('DELETE FROM pick_days WHERE hub IN (SELECT id FROM hubs) AND day < ?').bind(new Date((at - PICKS_KEEP) * 1000).toISOString().slice(0, 10)),
     ...['shown_lists', 'shown'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub IN (SELECT id FROM hubs) AND day < ?`).bind(dayAgo(at, SHOWN_KEEP))), env.DB.prepare('DELETE FROM opens WHERE hub IN (SELECT id FROM hubs) AND at < ?').bind(at - SHOWN_KEEP),
     env.DB.prepare('DELETE FROM credits WHERE hub IN (SELECT id FROM hubs) AND day < ?').bind(dayAgo(at, CREDITS_KEEP)), env.DB.prepare('DELETE FROM row_days WHERE hub IN (SELECT id FROM hubs) AND day < ?').bind(dayAgo(at, ROW_DAYS_KEEP)),
+    ...['home_days', 'start_days'].map(table => env.DB.prepare(`DELETE FROM ${table} WHERE hub IN (SELECT id FROM hubs) AND day < ?`).bind(dayAgo(at, ROW_DAYS_KEEP))),
     env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(FORGET, at)]);
 }
 /* The Track counts deleted, once (owner, 28 Dec: learned:L-PL-10). From 9 to 17 Dec 2026 the hub counted, by hub, day and app, whether

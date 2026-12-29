@@ -28,6 +28,8 @@ To drop every change at one level at once, use the link at the top of its Home: 
   such as “Needs Trakt or MDBList”, and it comes onto their apps by itself once it has something.
 - Tap a row to rename it, hide, rename or reorder its folders, or turn on **Shuffle**: a new order each day, or each time it opens.
 - A row added by a list’s link keeps that link. Tap the row: **Open** goes to the list, and **Copy link** copies it.
+- Trending Movies and Trending Shows fill by where each person watches: someone who plays mostly in Nigeria sees “Most watched
+  movies in Nigeria”, from the Top 10s of the streaming services there. Under a content limit they stay Trending, picked for it.
 
 **+ Add a row**, above the rows, adds to the top:
 

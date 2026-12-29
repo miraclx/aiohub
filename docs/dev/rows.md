@@ -135,8 +135,15 @@ Upcoming            := the player's own. The hub adds nothing
 ## 4. Everybody's rows
 
 ```
-Trending            := no limit:  Trakt's trending chart                      stand-in: TMDB's trending of the week
+Trending            := no limit:  most watched where they watch (learned:D-RC-2): their country's streaming Top 10s, put together
+                                  (each title by Σ 1 ÷ (20 + its place), a title on several first; never a kids' chart), named
+                                  "Most watched movies in <country>"; one catalog a country (`trending_in_<cc>`), made once a hub
+                                  stand-ins: the world's Top 10s, Trakt's trending chart, TMDB's trending of the week
+                                  no country known, or none with a file: the world's Top 10s, named "… in the world", same stand-ins
                        limit:     TMDB, by popularity; films: rated for it    stand-in: Trakt's trending chart
+                       country := where most of their plays came from over the last 30 days, else most of their devices, else none;
+                                  changes only when that majority does; worked out nightly (worker/where.ts)
+                       (the plain `trending` catalog, Trakt's chart then TMDB's week, still answers a setup from before)
 Top Rated           := TMDB's best rated, 500 votes or more, no documentaries or news; films: rated for a limit
                                                                              stand-in: Trakt's popular chart
 Popular (off)       := TMDB by popularity; films of the last 180 days, shows aired in the last month; films: rated for a limit

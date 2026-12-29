@@ -45,7 +45,7 @@ import {SEED_EPISODES, downloadsOf, hiddenIn, hiddenKept, hiddenShows, interestO
 import {SEEN as SEEN_KIND, isSeen, lookMore, seenAsk, seenDue, seenFrom, seenLast, seenOf, seenTurn, watchedAsk, watchedIn} from './seen';
 import {LINK} from './trakt';
 import type {Download, Interest, Item, Opened} from './rows';
-import {RATINGS, RECS, passes, ratedBy, ratingsOf, wanting} from './limit';
+import {RATINGS, RECS, countryIn, countryOf as whereOf, passes, ratedBy, ratingsOf, wanting} from './limit';
 import {SETUPS_OWNER, SETUPS, SETUPS_VERSION, inStep, placeCatalog, syncInTurn} from './native';
 import {picked} from './kept';
 import {changed as homeChanged} from './notice';
@@ -592,8 +592,8 @@ export async function served(env: Env, hub: string, person: string, id: string, 
 }
 
 /* ---------- the Top 10 charts ---------- */
-/* The country a person's Top 10 and New to stream are for: where they last played something here, else where they last downloaded
-   something, else the world. By the two-letter code the place ends with, every country the charts have a file for (FlixPatrol
+/* The countries the charts have a file for, by the two-letter code a person's place ends with (where they watch: limit.ts, countryOf;
+   learned:D-RC-2), else the world: what their Top 10 and New to stream picks and the world's Trending rows go by (FlixPatrol
    names its files by country: 0xConstant1/fp-crawler; the codes as AIOMetadata 4.2.1 pairs them, configure/src/data/flixpatrol.ts).
    A name the file's own does not spell is after a bar. */
 const COUNTRIES: Record<string, string> = {AL: 'albania', DZ: 'algeria', AG: 'antigua-and-barbuda|Antigua and Barbuda', AR: 'argentina', AM: 'armenia', AU: 'australia', AT: 'austria', AZ: 'azerbaijan',
@@ -613,20 +613,23 @@ export function countryOf(code: string): {slug: string; cc: string; place: strin
   if (!slug) return {slug: 'world', cc: 'world', place: 'the world'};
   return {slug, cc: code.toLowerCase(), place: name ?? slug.split('-').map(word => word[0].toUpperCase() + word.slice(1)).join(' ')};
 }
+/* Every country the charts have a file for, by its two-letter code. */
+export const chartCountries = () => Object.keys(COUNTRIES);
 /* A chart as kept: its id in the file ('netflix.movies', 'netflix.kids-tv-shows'), the service's name, and its titles. Only the
    charts of films or of shows, a service's own or its kids' (an `overall` chart mixes both, and AIOMetadata would read it in
    place of a missing one). */
-interface Chart {id: string; n: string; e: Title[]}
+export interface Chart {id: string; n: string; e: Title[]}
 const CHART = /^([a-z0-9-]{1,40})\.(movies|series|kids-movies|kids-tv-shows)$/;
 export const typeOf = (category: string): 'movie' | 'series' => category === 'movies' || category === 'kids-movies' ? 'movie' : 'series';
-const chartsKind = (slug: string) => `top10:${slug}`, TOP10_OF = (slug: string): Want => ['top10', chartsKind(slug)];
+const chartsKind = (slug: string) => `top10:${slug}`;
+export const TOP10_OF = (slug: string): Want => ['top10', chartsKind(slug)];
 export const CHARTS_OF = (slug: string): Want => ['charts', `charts:${slug}`];
 /* A service's name where a file does not give one (as AIOMetadata 4.2.1 names them, configure/src/data/flixpatrol.ts), else its id
    in words. */
 const SERVICES: Record<string, string> = {netflix: 'Netflix', disney: 'Disney+', 'hbo-max': 'HBO Max', 'amazon-prime': 'Prime Video', 'apple-tv': 'Apple TV+', paramount: 'Paramount+', hulu: 'Hulu', peacock: 'Peacock'};
 const serviceName = (id: string) => SERVICES[id] ?? id.split('-').map(word => word[0].toUpperCase() + word.slice(1)).join(' ');
 /* A country's charts, kept per hub with TMDB's answers (one file a day: the world's is global.json). */
-const chartsOf = (ask: Ask, slug: string) => flix(ask, slug === 'world' ? 'global' : slug, chartsKind(slug), body => ((body as {charts?: {catalog_id?: string; platform?: string; entries?: {tmdb?: {id?: number} | null; title?: string}[]}[]}).charts ?? [])
+export const chartsOf = (ask: Ask, slug: string) => flix(ask, slug === 'world' ? 'global' : slug, chartsKind(slug), body => ((body as {charts?: {catalog_id?: string; platform?: string; entries?: {tmdb?: {id?: number} | null; title?: string}[]}[]}).charts ?? [])
   .filter(chart => CHART.test(chart.catalog_id ?? '')).map((chart): Chart => ({id: chart.catalog_id!, n: String(chart.platform ?? '').slice(0, 40) || serviceName(chart.catalog_id!.split('.')[0]),
     e: (chart.entries ?? []).filter(entry => Number(entry.tmdb?.id) > 0).slice(0, 10).map(entry => ({id: Number(entry.tmdb!.id), t: String(entry.title ?? '').slice(0, 120), v: 0, d: ''}))})));
 
@@ -1341,8 +1344,9 @@ async function gathered(env: Env, item: Due, time: number, only?: string[]) {
   // (TMDB's answers are read by key as the pick comes to them, a few waves of them: candidates.)
   // (With them, the last days' log of their picks, for fresh first: choose.)
   // (Their latest plays come with what they watched, below: one read of them a pick, learned:L-CO-03.)
-  const [downs, ratings, going, days] = await env.DB.batch([downloadsOf(env, item.hub, item.person), ratingsOf(env, item.hub, item.person), env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(item.hub, HUB, MOMENTS),
-    env.DB.prepare('SELECT day, picks FROM pick_days WHERE hub = ? AND person = ? AND day < ? ORDER BY day DESC LIMIT ?').bind(item.hub, item.person, item.day, FRESH_DAYS)]);
+  // (And where they watch: limit.ts, countryOf, here whereOf.)
+  const [downs, ratings, going, days, where] = await env.DB.batch([downloadsOf(env, item.hub, item.person), ratingsOf(env, item.hub, item.person), env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(item.hub, HUB, MOMENTS),
+    env.DB.prepare('SELECT day, picks FROM pick_days WHERE hub = ? AND person = ? AND day < ? ORDER BY day DESC LIMIT ?').bind(item.hub, item.person, item.day, FRESH_DAYS), whereOf(env, item.hub, item.person)]);
   const ask = askFor(env, item.hub, key, CALLS), downloads = downs.results as Download[];
   // `only`: just these kinds are worked out (the rest as if switched off: after a finished watch, FINISHED).
   const {limit} = item.settings, off = [...offOf(item.settings), ...only ? FOR_YOU_KINDS.map(kind => kind.id).filter(kind => !only.includes(kind)) : []], never = read<{seed: string}[]>(item.before?.never, []).map(left => left.seed);
@@ -1360,9 +1364,9 @@ async function gathered(env: Env, item: Due, time: number, only?: string[]) {
     let ids: {show?: {ids?: {tmdb?: number}}} | null = null; try {ids = play.ids ? JSON.parse(play.ids) : null;} catch {ids = null;}
     return {item: ids?.show?.ids?.tmdb ? `tmdb:${ids.show.ids.tmdb}` : play.item, detail: play.detail, at: play.updated, place: play.place ?? ''};
   });
-  // Their country: where they last played something, else where they last downloaded something (countryOf).
-  const codeOf = (place?: string) => /, ([A-Z]{2})$/.exec(place ?? '')?.[1];
-  const country = codeOf(played.find(play => play.place)?.place) ?? codeOf(downloads.find(down => down.place)?.place) ?? '';
+  // Their country: where they watch (limit.ts, countryOf; worked out each night by where.ts; learned:D-RC-2). Until 29 Dec 2026, where
+  // they last played something, else where they last downloaded something.
+  const country = countryIn(where.results[0]);
   // The shows they dropped or hid from their progress on Trakt, with Trakt connected (kept a day: rows.ts, hiddenShows).
   const hidden = watching.trakt ? await hiddenShows(env, item.hub, item.person, ask.calls).catch(() => null) ?? undefined : undefined;
   // Their watchlist (candidates): a page of each of Trakt's and MDBList's at most, kept ten minutes (rows.ts), counted against the

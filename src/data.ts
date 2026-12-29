@@ -29,7 +29,10 @@ export interface Tile {id: string; title?: string; hidden?: boolean; after?: str
    the row's sheet to open and copy, so the list can be found again and passed on (learned:D-RW-5). */
 export interface Row {id: string; title: string; kind: string; source: string; origin: Level; on: boolean; core?: boolean; covers?: Cover[]; tiles?: Tile[]; shuffle?: true; auto?: true; young?: true; link?: string;
   /* Site only, never saved: on a person's Home, the kind of today's For you pick in this place (FOR_YOU_KINDS id, or 'popular'). */
-  pick?: string}
+  pick?: string;
+  /* Site only, never saved: on a person's Home, the place a row that goes by where they watch is filled for ('Nigeria', 'the world':
+     placedTitle, below). */
+  where?: string}
 export interface Template {name: string; description: string}
 /* How each stream is named in a player app's list of versions: one of the three ready-made labels, or text the manager wrote
    (`custom`, in AIOStreams' formatter syntax: the first line, and the rest).
@@ -215,7 +218,7 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
 // holds as far as the hub read it. null for none.
 export interface SeeNow {list: string; name: string; count: number}
 /* `findable`: on the manager's view only, whether they let anyone in the hub find them (worker/together.ts, setFindable): shown, never changed there. */
-export interface Person {left?: number; alias?: string; avatar?: string; findable?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; over?: boolean; made?: number; passkeys?: number; pin?: boolean; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; empty?: string[]; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
+export interface Person {left?: number; alias?: string; avatar?: string; findable?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; over?: boolean; made?: number; passkeys?: number; pin?: boolean; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; where?: string; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; empty?: string[]; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -473,6 +476,9 @@ export interface Hub {
     /* The last night's credits (worker/credits.ts): when, how many starts of something new, how many owed to a row, how many found by a
        search and carried on from Continue Watching or Next Up, and how many others in the hub had started in the fortnight before. */
     creditsAt?: number | null; creditsStarts?: number | null; creditsOwed?: number | null; creditsSearched?: number | null; creditsContinued?: number | null; creditsSpread?: number | null;
+    /* With it, the last 7 days' new titles started, from a Home row and searched for (the headline: worker/credits.ts, start_days; as
+       JSON), and how many people's country changed that night (worker/where.ts). */
+    creditsWeek?: string | null; creditsMoved?: number | null;
     /* Up Next and New for you looked up by the hub for people without Trakt (worker/ahead.ts): the same three. */
     aheadAt?: number | null; aheads?: number; aheadDue?: number | null;
     /* Ratings looked up for content limits (worker/limit.ts): the last look for anyone here, and how many titles wait for one. */
@@ -659,6 +665,12 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
     // Without a limit most folders are the hub's (worker/services.ts): the list and TMDB's most popular of the theme, rated, together.
     case 'movies-by-genre': return limit === 'all' ? 'A tile for each genre or theme, movies and shows in turn. Most start with a public list mixed with TMDB’s most popular and well rated in that genre, the list counting twice, worked out once a day. The rest, and what comes after, is the list in its own order, or TMDB’s most popular first. Some have only movies, or only shows.'
       : 'A tile for each genre or theme. Each opens the movies and shows in it, in turn, in the order their source has them: a public list’s, or TMDB’s most popular first. Some have only movies, or only shows.';
+    // The world's Trending rows, by where each person watches (PLACED, below; worker/where.ts; learned:D-RC-2). Under a limit, nothing
+    // more than its line.
+    case 'trending-movies': case 'trending-series': {
+      if (limit !== 'all') return undefined;
+      return `The ${row.id === 'trending-movies' ? 'movies' : 'shows'} most watched on streaming services where ${you} watch: each service’s latest Top 10 there, put together, a title on several first. Where that is: the country most of ${your} plays came from in the last 30 days. It changes only when most come from somewhere else. With no country known, or none with Top 10s, the world’s.`;
+    }
     // Themes rather than genres, movies and shows together: public lists too (Letterboxd's, and one of MDBList's), each as it comes.
     case 'mixed-genre': return 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.';
   }
@@ -1542,7 +1554,8 @@ export function reasonOf(pick: {kind: string; why?: Why}, mine = true, now = Dat
    any more. */
 export const PICKABLE = new Set([...TRAKT_IDS, ...KIDS_IDS]);
 export const pickable = (id: string) => PICKABLE.has(id) || isPlace(id) || isShared(id);
-/* Where a row's titles come from, as shown: Trending is Trakt's chart, or under a content limit a TMDB search (native.ts). */
+/* Where a row's titles come from, as shown: Trending is the Top 10s where each person watches, or under a content limit a TMDB search
+   (native.ts). */
 /* The pill of a row that comes from the person's OWN account or watching, in their words ("Your Trakt") or their manager's
    ("Their Trakt"); nothing for a row from a public source, which names its source in plain text after its kind instead
    (home.tsx, lineOf). One rule for every place a row is listed. Which account, for the rows that follow a person's accounts, is
@@ -1572,7 +1585,16 @@ export function pillOf(row: {id: string; source: string}, mine = true): string |
   const fed = fedBy(from), accounts = [...(fed.trakt ? ['Trakt'] : []), ...(fed.lists ? ['MDBList'] : [])];
   return accounts.length ? `${Your} ${said([...accounts, ...(fed.here ? [`${your} apps`] : [])])}` : fed.here ? `What ${you}’ve watched in ${your} apps` : undefined;
 }
-export const sourceShown = (row: Row, limit: Limit = 'all') => (row.id === 'trending-movies' || row.id === 'trending-series') && limit === 'all' ? 'Trakt' : row.source;
+/* The world's Trending rows, filled by where each person watches (worker/everyone.ts, placeOf; learned:D-RC-2): without a content
+   limit each person's are the Top 10s of the streaming services where they watch, put together, named for that place ("Most watched
+   movies in Nigeria"), and the world's where no country with Top 10s is known for them ("Most watched movies in the world"). A name
+   someone gave the row is kept as it is. Under a limit the row is as it was: TMDB's search, named as the Home names it. */
+export const PLACED: Record<string, {title: string; type: 'movie' | 'series'; word: string}> = {
+  'trending-movies': {title: 'Trending Movies', type: 'movie', word: 'movies'}, 'trending-series': {title: 'Trending Shows', type: 'series', word: 'shows'}};
+export const placedName = (id: string, place: string) => `Most watched ${PLACED[id]?.word ?? 'titles'} in ${place}`;
+/* The name a row is shown by for someone whose rows go by `place` (none: the row's own). */
+export const placedTitle = (row: {id: string; title: string}, place: string | undefined, limit: Limit = 'all') => place && limit === 'all' && PLACED[row.id]?.title === row.title ? placedName(row.id, place) : row.title;
+export const sourceShown = (row: Row, limit: Limit = 'all') => PLACED[row.id] && limit === 'all' ? row.where ? 'Streaming Top 10s' : 'Streaming Top 10s where each person watches' : row.source;
 export const isTrakt = (item: Row) => item.source === 'Trakt' || item.source.startsWith('Trakt ·');
 /* ---------- suggested rows ("Ready-made rows" in Add row) ----------
    Each is a real row: its id is the Home row it makes, so one already on a Home shows as on it. A part is one source:
@@ -2305,8 +2327,11 @@ const fromOf = (id: string, person: Person): string | undefined => id === 'recen
   : id === 'up-next' || id === 'new-for-you' ? (hasTrakt(person) && !hubTrakt(person) ? 'Trakt' : feedOf(person))
   : SHELF_TITLES[id] ? (hubTrakt(person) ? hasLists(person) ? 'Trakt and MDBList' : 'Trakt' : hasLists(person) ? 'MDBList' : hasTrakt(person) ? 'Trakt' : WAITS_FOR) : undefined;
 /* As their page shows them: Up Next switched off is listed (in Add row) only where it is offered (nextFor). */
-export const personRows = (hub: Hub, person: Person) => {const has = linkedOf(hub, person); return rowsOf(person, groupRows(hub, hub.groups.find(item => item.id === person.groupId)), has, sharesFor(hub.shared))
-  .filter(row => row.id !== 'up-next' || row.on || nextFor(has)).map(row => fromOf(row.id, person) ? {...row, source: fromOf(row.id, person)!} : isPlace(row.id) && person.forYou?.[row.id] ? {...row, title: person.forYou[row.id], pick: person.forYouKinds?.[row.id] ?? 'popular'} : row);};
+/* (The Trending rows by the name their apps show, for where they watch: placedTitle.) */
+export const personRows = (hub: Hub, person: Person) => {const has = linkedOf(hub, person), limit = resolve(hub, hub.groups.find(item => item.id === person.groupId), person).values.limit;
+  return rowsOf(person, groupRows(hub, hub.groups.find(item => item.id === person.groupId)), has, sharesFor(hub.shared))
+  .filter(row => row.id !== 'up-next' || row.on || nextFor(has)).map(row => fromOf(row.id, person) ? {...row, source: fromOf(row.id, person)!} : isPlace(row.id) && person.forYou?.[row.id] ? {...row, title: person.forYou[row.id], pick: person.forYouKinds?.[row.id] ?? 'popular'}
+    : PLACED[row.id] && person.where && limit === 'all' ? {...row, title: placedTitle(row, person.where), where: person.where} : row);};
 /* A quiet line for a row on someone's Home that is there and adds nothing now: Up Next while their Trakt sync is on (nextFor), and a
    row of their own shared lists whose every list their own lists rows there show already (`once`: the lists as onceOn left them).
    `mine`: said to the person themselves. */

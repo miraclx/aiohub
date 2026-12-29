@@ -3774,6 +3774,48 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `tests/api.test.mjs`, `tests/aiom.test.mjs`
 - Home: [PRIVACY.md](../../PRIVACY.md), What a hub keeps.
 
+### D-RC-2 Trending fills by where each person watches; each day's Home order and Home's share of starts are noted
+- Decided: 29 Dec, by the owner, on the eval of making every row dynamic (29 Dec): "Should I
+  start that first step on the test hub" → "Yes". Their notes on the eval: "the defaults have to be right without anyone's help":
+  "Guiding light"; on 8 of 16 starts coming from search, "Imo only because we're not good enough yet"; the argument from one app's
+  refresh was to be discarded ("If nuvio is the core of this argument, discard it"); and the measure that matters is the share of
+  starts from Home against search. To the test hub first; no switch, as the test hub is its own deployment.
+- Reason: a row that is the same for everyone in the world is the least right default for anyone in particular, and the hub
+  already knew where each person plays and already read each country's streaming Top 10s for the daily picks. Search finding half
+  of what gets watched says Home is not yet good enough; nothing counted that share day by day, nor kept which rows a Home was
+  given, so no later change to the order could be judged.
+- Rule (the owner's): Trending fills by each person's country, else the world's, named honestly; their country is where most of
+  their plays came from over the last 30 days, else their devices', else none, and it changes only when that majority changes;
+  nothing is reordered on Home; each country's row is made once a hub, from what is already fetched, with no new outside call, and
+  keeps every stand-in. Each day's row order for each Home is noted, counts and places only. The headline is the share of new
+  titles started from Home against search, by day and hub.
+- Mine (the builder's choices, not the owner's rule):
+  - Which rows: Trending Movies and Trending Shows, with no content limit, alone. Top Rated has no per-country ratings and best rated
+    does not change by place; Popular is off by default, and the same charts would make it a copy of Trending. Under a limit, the
+    charts carry no ratings, so the row would come up thin; there it stays TMDB's rated search.
+  - The name: "Most watched movies in Nigeria", "Most watched shows in the world", without "this week": each file is each service's
+    latest daily Top 10. A row someone renamed keeps their name (src/data.ts, placedTitle). Watched titles stay, as on a chart.
+  - The blend: each title by Σ 1 ÷ (20 + its place) over the charts it is on, a title on several first; never a kids' chart.
+  - One catalog a country (`trending_in_ng`, `trending_in_world`), so the name and what is listed always go together and serving
+    needs no lookup; stand-ins in order: that country's Top 10s, the world's, Trakt's trending chart, TMDB's trending of the week.
+  - The country is worked out each night beside the measuring (worker/where.ts), kept by hub and person, a tie keeping the one
+    held. Downloads count as plays (someone who only downloads has a country too), and a month with nothing to go on keeps the one
+    held. Sending the setups reads the kept country alone (no plays read then), so someone not yet placed has the world's Trending
+    until the night works theirs out; their picks and ratings go by their last play's or download's country until then, as before. The picks and ratings that went by the last play's
+    country go by the same now (limit.ts, countryOf), so a place has one meaning.
+  - The order note: written by the setups sync where it differs from the day's (native.ts, homeOrder), a daily row as its place and
+    its pick's kind, a row with no pick or one that waits left out, a list of their own as `list`; the night carries the last to a
+    day with none. Kept 400 days, beside each row's daily totals (the eval said 60; longer, so a year can be compared).
+  - The headline counts: a hub's day of starts by how each was found (start_days); Background work shows the last 7 days' share
+    from a Home row and from search. Continue Watching and Next Up are counted apart from Home.
+- Known limits: a person's catalog id changes when their country does, so their apps see a new row then (once, after a change that
+  takes a majority of 30 days). If a country's file is gone for over 4 days, its row is filled by the world's while keeping the
+  country's name. The order note keeps the day's last order, not each one.
+- Code: `worker/where.ts`, `worker/everyone.ts`, `worker/limit.ts`, `worker/foryou.ts`, `worker/native.ts`, `worker/credits.ts`,
+  `worker/forget.ts`, `worker/backup.ts`, `worker/api.ts`, `src/data.ts`, `src/pages.tsx`, `migrations/0127_home_days.sql`,
+  `tests/aiom.test.mjs`
+- Home: [your-home.md](../your-home.md), Rows; [PRIVACY.md](../../PRIVACY.md), What a hub keeps.
+
 ## The refresher
 
 ### L-RF-01 What the refresher answers a call

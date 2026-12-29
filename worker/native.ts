@@ -1,7 +1,7 @@
 // The hub's own setup on the streaming server (AIOStreams): created once per hub, then kept in step with what the site holds.
 // The hub only ever talks to a setup it created itself, whose id and password it keeps in the vault. Nothing here names an id in an
 // error or a log line. Each request shape was proven by script against a live server first.
-import {CERTS, LANGUAGES, NOTHING_PLAYS, NOTHING_PLAYS_OTHERS, POPULAR, REVIEW_KIND, TRAKT_IDS, current, defaultAddons, keyedFor, playsAnywhere, reaches, hubHome, folderFits, isPlace, isShared, isSharedList, labelText, offOf, onceOn, partId, rowsOf, serviceOf, settingsOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids} from '../src/data';
+import {CERTS, KIDS_IDS, LANGUAGES, NOTHING_PLAYS, NOTHING_PLAYS_OTHERS, POPULAR, REVIEW_KIND, TRAKT_IDS, current, defaultRows, defaultAddons, keyedFor, playsAnywhere, reaches, hubHome, folderFits, isPlace, isShared, isSharedList, labelText, offOf, onceOn, partId, rowsOf, serviceOf, settingsOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids, placedTitle} from '../src/data';
 import {start as startLevel, startAll} from './level';
 import type {Addon, HomeChange, Kept, Kind, Limit, Part, Row, Settings, Shared} from '../src/data';
 import {homeAbove} from './homes';
@@ -11,9 +11,10 @@ import {MOUNT, gate, getSecret, hosted, inTurn, newToken, now, plain, putSecret,
 import {keyOf, type HubKey} from './mdblist';
 import {CUSTOM, ROWS, SEE_NOW, addressOf, waitingNoted, catalogFor, catalogOf, customId, fills, forYouRow, hubMade, seeNowIn, servedOf, serviceRow, sharedServed, yearRow} from './rows';
 import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
-import {TRENDING_RATED as TRENDING_SEARCH, everyoneOf, everyoneServed, folderOf} from './everyone';
+import {TRENDING_RATED as TRENDING_SEARCH, everyoneOf, everyoneServed, folderOf, placeOf, placeServed} from './everyone';
 import {READY, STREAMS, SUBSOURCE_AT, manifestsStale, streamsOf, variantOf, type Streamed} from './streams';
-import {goingHere, placePick} from './foryou';
+import {chartCountries, goingHere, placePick} from './foryou';
+import {codeIn, countriesOf, countryIn, keptCountryOf} from './limit';
 import {SETTLE, saved} from './kept';
 import {exported, keeping, keptFile, sent as sendHistory, sentState, switchedAll, switchedTo} from './history';
 import type {Going, Pick} from './foryou';
@@ -421,7 +422,7 @@ const TRENDING_RATED: Record<string, Extract<Part, {discover: string}>> = {
    A new everybody's row is named here. */
 export function everybodys(): {catalogs: {id: string; type: string}[]; collections: {id: string; folders: string[]}[]} {
   const searches = [...Object.values(POPULAR_NOW), ...Object.values(TRENDING_RATED)].flatMap(search => ['', ...Object.keys(CERTS).map(limit => `-${limit}`)].map(end => ({id: DISCOVER({...search, discover: search.discover + end}), type: search.type})));
-  return {catalogs: [...Object.values(TMDB_ROW), ...Object.values(TRAKT_CHART), ...searches, ...everyoneServed().map(row => ({id: customId(row), type: row.type}))].map(({id, type}) => ({id, type})),
+  return {catalogs: [...Object.values(TMDB_ROW), ...Object.values(TRAKT_CHART), ...searches, ...[...everyoneServed(), ...placeServed(chartCountries()).map(one => one.served)].map(row => ({id: customId(row), type: row.type}))].map(({id, type}) => ({id, type})),
     collections: [...COLLECTIONS.values()].map(item => ({id: item.id, folders: item.folders.map(folder => folder.id)}))};
 }
 /* Each catalog a Home row the hub knows by name can be sent as, under any limit, with the row it is (its id in data.ts): what
@@ -430,13 +431,16 @@ export function everybodys(): {catalogs: {id: string; type: string}[]; collectio
 export function rowCatalogs(): {row: string; id: string; type: string}[] {
   const searches = Object.entries({...POPULAR_NOW, ...TRENDING_RATED}).flatMap(([row, search]) => ['', ...Object.keys(CERTS).map(limit => `-${limit}`)].map(end => ({row, id: DISCOVER({...search, discover: search.discover + end}), type: search.type})));
   return [...[TMDB_ROW, TRAKT_CHART, TRAKT_ROW].flatMap(rows => Object.entries(rows).map(([row, {id, type}]) => ({row, id, type}))), ...searches,
-    ...Object.keys({...TMDB_ROW, ...TRAKT_CHART}).flatMap(row => {const of = everyoneOf(row); return of ? [{row, id: customId(of), type: of.type}] : [];})];
+    ...Object.keys({...TMDB_ROW, ...TRAKT_CHART}).flatMap(row => {const of = everyoneOf(row); return of ? [{row, id: customId(of), type: of.type}] : [];}),
+    // Trending by where each person watches (everyone.ts, placeOf): every country's catalog is that row.
+    ...placeServed(chartCountries()).map(({row, served}) => ({row, id: customId(served), type: served.type}))];
 }
 /* A person's rows address on the hub, and whether the hub reads their Trakt and has their MDBList key (else it serves only the
    rows that need neither: fills in rows.ts). `own`: their setup carries their own MDBList key (never while only the hub's
    shared key reads lists for it), so it can open their own MDBList lists. `services`: the Services folders the hub has made
    (services.ts). */
-interface Served {at: string; trakt: boolean; lists?: boolean; own?: boolean; services?: Set<string>}
+/* `country`: where they watch (limit.ts, countriesOf: the kept two-letter code, '' for none yet), for the world's Trending rows (everyone.ts, placeOf). */
+interface Served {at: string; trakt: boolean; lists?: boolean; own?: boolean; services?: Set<string>; country?: string}
 /* A row shown shuffled on its Home (Row.shuffle; learned:D-RW-2). One the hub serves is asked for at its shuffled address (rows.ts,
    SHUFFLED: the whole row in the day's order). One AIOMetadata makes itself carries its own per-catalog choice, `randomizePerPage`
    (learned:L-AM-06): each page's titles in a new order every time the page is asked for, titles never moving to another page; in a
@@ -456,9 +460,10 @@ function plainOf(row: Row, lists: boolean, trakt: boolean, served: Served | null
   if (isPlace(row.id)) return served && row.on ? forYouOf(row.id, placePick(row.id, picks, limit, off), served, limit, shuffle) : null;
   const at = {name: row.title, enabled: row.on, showInHome: true, ...mixedBy(shuffle)};
   // Trending, Top Rated and Popular, from the hub (everyone.ts) for a person's own setup, under every limit; off, not sent, as their
-  // searches were not. The hub's own setup, which no app reads, keeps AIOMetadata's.
-  const everyone = served ? everyoneOf(row.id) : undefined;
-  if (everyone) return row.on ? catalogFor(served!.at, everyone, row.title, true, shuffle) : null;
+  // searches were not. The hub's own setup, which no app reads, keeps AIOMetadata's. Trending with no limit goes by where they watch
+  // (placeOf; learned:D-RC-2): the catalog for their country, named for it unless the row was named otherwise (placedTitle).
+  const placed = served ? placeOf(row.id, served.country ?? '', limit) : undefined, everyone = placed?.served ?? (served ? everyoneOf(row.id) : undefined);
+  if (everyone) return row.on ? catalogFor(served!.at, everyone, placedTitle(row, placed?.place, limit), true, shuffle) : null;
   // Under a limit Trending and Popular are TMDB searches (films: rated ones); for Kids only what is made for children, as a mild
   // rating alone lets in talent shows and soaps.
   const search = (CERTS[limit] && TRENDING_RATED[row.id]) || POPULAR_NOW[row.id];
@@ -1042,7 +1047,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
   if (!env.AIOM_ORIGIN) return {rows: {}};
   const who = person ?? (group ? groupOwner(group) : HUB_OWNER);
   // One trip to the database: whose rows, the setups they could be on, and what was kept from before.
-  const [found, secrets, kept, plays, grouped, picked, shares, going] = await env.DB.batch([
+  const [found, secrets, kept, plays, grouped, picked, shares, going, place] = await env.DB.batch([
     env.DB.prepare('SELECT p.data AS mine, g.id AS grp, g.data AS theirs FROM people p JOIN groups g ON g.hub = p.hub AND g.id = p.grp WHERE p.hub = ? AND p.id = ?').bind(hub.id, person ?? ''),
     env.DB.prepare("SELECT owner, kind, value FROM secrets WHERE hub = ? AND (owner IN (?, ?) OR owner LIKE '#g:%') AND kind IN ('catalogs', 'mdblist', ?, ?, ?)").bind(hub.id, who, HUB_OWNER, PLAYER, LINK, ROWS),
     env.DB.prepare('SELECT kind, at, items FROM rows_cache WHERE hub = ? AND person = ? AND kind >= ? AND kind < ?').bind(hub.id, who, PREVIEW, PREVIEW_TO),
@@ -1056,6 +1061,8 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
     sharesQuery(env, hub.id),
     // What is going on, for the hub's own Home or a group's (moments.ts).
     env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub.id, HUB_OWNER, person ? '' : MOMENTS),
+    // Where they watch (limit.ts, keptCountryOf), for the world's Trending rows as their setup has them (plainOf).
+    keptCountryOf(env, hub.id, person ?? ''),
   ]);
   const picks = picked.results[0] ? JSON.parse((picked.results[0] as {picks: string}).picks) as Record<string, Pick> : undefined;
   let off: string[] = [];
@@ -1074,7 +1081,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
     // Only where the row is (its catalog id) matters here, never the address itself. Their Trakt is the hub's connection alone, as the
     // sync has it (syncPlayers, hubTrakt): a `trakt` flag kept from when AIOMetadata's own Trakt was read had the preview ask for
     // AIOMetadata's Trakt rows, which their setup does not hold.
-    served = vault.has(`${person}/${ROWS}`) ? {at: 'https://hub.invalid', trakt: viaHub, lists: vault.has(`${person}/mdblist`)} : null;
+    served = vault.has(`${person}/${ROWS}`) ? {at: 'https://hub.invalid', trakt: viaHub, lists: vault.has(`${person}/mdblist`), country: countryIn(place.results[0])} : null;
     const has = {trakt: viaHub && !!served, lists: vault.has(`${person}/mdblist`), watched: viaHub || vault.has(`${person}/mdblist`) || !!(plays.results[0] as {played?: number} | undefined)?.played, interest: !!(plays.results[0] as {fetched?: number} | undefined)?.fetched, synced: !!(plays.results[0] as {synced?: number} | undefined)?.synced, kids: {...data.defaults, ...theirs.settings, ...mine.settings}.limit === 'kids'};
     rows = rowsOf(mine, shared, has, sharesFor(sharesFrom(shares.results))); owners = [person, groupOwner(row.grp), HUB_OWNER];
     // A row of theirs that can't be filled yet has nothing to picture: its line says why (learned:D-RW-4). Not asked for.
@@ -1203,8 +1210,11 @@ export const SETUPS_OWNER = NOBODY;
    28: for a person whose Audio is Original language, AIOStreams ranks a file whose name says the title's original language first, then
    one that says two or more, then theirs (playback, preferredLanguages; learned:D-AU-3; 2026-12-29): every such setup is written once.
    30: Balanced lets 4K in at its own bitrate, after 1080p and 1440p, and waits for five of those two before it stops looking; Data
-   saver and Balanced leave out Dolby Vision files with no HDR (QUALITY; learned:D-QL-1; 2026-12-30): every setup is written once. */
-export const SETUPS_VERSION = 30, SETUPS = 'setups';
+   saver and Balanced leave out Dolby Vision files with no HDR (QUALITY; learned:D-QL-1; 2026-12-30): every setup is written once.
+   31: Trending Movies and Shows with no content limit go by where each person watches (everyone.ts, placeOf; learned:D-RC-2;
+   2026-12-29): the catalog for their country, named for it ("Most watched movies in Nigeria"), or the world's. Each setup with
+   either row on and no limit is written once; one under a limit, or with both off, writes nothing. */
+export const SETUPS_VERSION = 31, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {
@@ -1233,11 +1243,28 @@ export async function syncPlayers(site: Env, hub: {id: string; data: string}, or
 const WHO_PLAYED = `CASE WHEN EXISTS (SELECT 1 FROM plays p WHERE p.hub = people.hub AND p.person = people.id) THEN 1
   WHEN EXISTS (SELECT 1 FROM fetches f WHERE f.hub = people.hub AND f.person = people.id AND f.title IS NOT NULL) THEN 0 END`;
 interface Budget {left: number; wrote: number}
+/* The order a person's Home is given (learned:D-RC-2): the rows on it that reach their setup, top to bottom, by the site's row id; a
+   daily row's place with the kind of its pick (`for-you-1:because`), and one with no pick today left out, as it is sent nowhere (forYouOf);
+   their own rows that can't be filled yet left out, as their apps list none (`waits`: rows.ts, EMPTY); a list of their own or one added
+   by its link as `list`, and one someone shared as `shared`. Never a title or a name: places only, so a later step can judge each row
+   by what it did from where it was. */
+let known: Set<string> | undefined;
+export function homeOrder(rows: Row[], picks: Record<string, Pick> | undefined, limit: Limit, off: string[], waits: Set<string>): string[] {
+  known ??= new Set([...defaultRows().map(row => row.id), ...KIDS_IDS]);
+  return current(rows).filter(row => row.on && !waits.has(row.id)).flatMap(row => {
+    if (isPlace(row.id)) {const pick = placePick(row.id, picks, limit, off); return pick ? [`${row.id}:${pick.kind}`] : [];}
+    return [known!.has(row.id) || suggestionOf(row.id) ? row.id : isShared(row.id) || isSharedList(row.id) ? 'shared' : 'list'];
+  });
+}
+/* Today's note of a Home's order (home_days, by hub, person and day: kept 400 days, beside each row's daily totals; forget.ts). The day
+   before's is carried to a day with no sync (credits.ts), so every day has one. */
+const orderNoted = (env: Env, hub: string, person: string, order: string[], time = now()) => env.DB.prepare(`INSERT INTO home_days (hub, person, day, rows, count, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+  ON CONFLICT (hub, person, day) DO UPDATE SET rows = excluded.rows, count = excluded.count, at = excluded.at WHERE home_days.rows <> excluded.rows`).bind(hub, person, new Date(time * 1000).toISOString().slice(0, 10), JSON.stringify(order), order.length, time);
 async function setups(site: Env, hub: {id: string; data: string}, origin: string, budget: Budget): Promise<Synced> {
   const data = JSON.parse(hub.data) as HubData, service = data.defaults.debrid, env = hosted(site, data);
   // The vault, the groups and the people in one trip to the database: each trip costs as much as a call to AIOStreams.
   const listedHomes = homesOf(data, env.AIOM_ORIGIN);
-  const [secretRows, groupRows, personRows, pickRows, shelfRows, shareRows, serviceRows, behindRows, healthRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare(`SELECT id, grp, name, data, jf, left_at, EXISTS (SELECT 1 FROM sync y WHERE y.hub = people.hub AND y.person = people.id AND y.matching = 1) AS synced,
+  const [secretRows, groupRows, personRows, pickRows, shelfRows, shareRows, serviceRows, behindRows, healthRows, whereRows] = await env.DB.batch([env.DB.prepare('SELECT owner, kind, value FROM secrets WHERE hub = ?').bind(hub.id), env.DB.prepare('SELECT id, name, data FROM groups WHERE hub = ?').bind(hub.id), env.DB.prepare(`SELECT id, grp, name, data, jf, left_at, EXISTS (SELECT 1 FROM sync y WHERE y.hub = people.hub AND y.person = people.id AND y.matching = 1) AS synced,
       ${WHO_PLAYED} AS played FROM people WHERE hub = ? ORDER BY created, id`).bind(hub.id),
     env.DB.prepare('SELECT person, picks FROM foryou WHERE hub = ?').bind(hub.id),
     // With each person's see-now list (rows.ts, SEE_NOW), which leads their Watchlist row and so is not in their My lists row.
@@ -1248,8 +1275,10 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     // Whose setups kept on the other listed Home servers are behind (HOME_BEHIND), only while some are listed or were.
     env.DB.prepare('SELECT person, items FROM rows_cache WHERE hub = ? AND kind = ?').bind(hub.id, HOME_BEHIND),
     // Which listed servers are failing (tiers.ts): each side's next in line is the only one kept ready.
-    healthQuery(env)]);
-  const shares = sharesFrom(shareRows.results), services = madeIn((serviceRows.results[0] as {items: string} | undefined)?.items);
+    healthQuery(env),
+    // Where each person watches (limit.ts, countriesOf), for the world's Trending rows (plainOf).
+    countriesOf(env, hub.id)]);
+  const shares = sharesFrom(shareRows.results), services = madeIn((serviceRows.results[0] as {items: string} | undefined)?.items), whereOf = new Map((whereRows.results as {person: string; place: string | null}[]).map(row => [row.person, codeIn(row.place)]));
   const healths = healthsOf((healthRows.results[0] as {items?: string} | undefined)?.items), nextHome = nextOf(healths, 'home', listedHomes);
   // Each person's Trakt lists as the cron last worked them out (shelf.ts), for their My lists row.
   // Their see-now list is left out of the tiles, and of the row of their own shared lists on their Home (onceOn): it leads their Watchlist row.
@@ -1304,13 +1333,17 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     const has = {trakt: hubTrakt, lists: keyed.has(row.id), watched: hubTrakt || keyed.has(row.id) || played.has(row.id), interest: fetched.has(row.id), synced: !!row.synced, kids: {...above.settings, ...own.settings}.limit === 'kids'}, rows = rowsOf(own, above.rows, has, sharesFor(shares));
     // Their own rows on Home that can't be filled for them yet (data.ts, reaches): in their setup like any other, and noted empty here
     // (below), before their setup is saved with them, so no app lists one before its first page is asked for (learned:D-RW-4).
-    const waits = rows.filter(item => item.on && TRAKT_IDS.has(item.id) && !reaches(item.id, has)).flatMap(item => {const one = servedOf(item.id); return one ? [`${one.type}/${one.id}`] : [];});
+    const waitsFor = rows.filter(item => item.on && TRAKT_IDS.has(item.id) && !reaches(item.id, has)), waits = waitsFor.flatMap(item => {const one = servedOf(item.id); return one ? [`${one.type}/${one.id}`] : [];});
+    // The order their Home is given (homeOrder), noted below.
+    const settings = settingsOf(above.settings, own.settings), order = homeOrder(rows, forYou.get(row.id), settings.limit ?? 'all', offOf(settings), new Set(waitsFor.map(item => item.id)));
     // A row of their own shared lists, from the Home above, holds only what their own lists rows there do not (data.ts, onceOn).
-    return {id: row.id, name: row.name, want: {art: rowsAt, rows, settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services} : null, picks: forYou.get(row.id), shelf: tiled(row.id), shares: onceOn(shares, row.id, rows, hubTrakt ? tiled(row.id) : [], hubTrakt ? seeNow.get(row.id) : undefined)} as Want, tracks: !!lists, jf: row.jf, streams: streamed.get(row.id)!.address, left: !!row.left_at, waits};
+    return {id: row.id, name: row.name, want: {art: rowsAt, rows, settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services, country: whereOf.get(row.id) ?? ''} : null, picks: forYou.get(row.id), shelf: tiled(row.id), shares: onceOn(shares, row.id, rows, hubTrakt ? tiled(row.id) : [], hubTrakt ? seeNow.get(row.id) : undefined)} as Want, tracks: !!lists, jf: row.jf, streams: streamed.get(row.id)!.address, left: !!row.left_at, waits, order};
   });
   // Each waiting row of theirs not noted yet is noted empty (rows.ts, waitingNoted): a row that just came to wait (they disconnected
   // Trakt, say) or just came into their setup. One batch; a row noted already writes nothing.
-  const waiting = people.flatMap(person => waitingNoted(env, hub.id, person.id, person.waits));
+  // And the order each Home is given today (homeOrder, below): written only where it differs from today's note, so a sync that changes
+  // nothing of it writes nothing. (A failed write is only a note not made.)
+  const waiting = [...people.flatMap(person => waitingNoted(env, hub.id, person.id, person.waits)), ...people.filter(person => !person.left).map(person => orderNoted(env, hub.id, person.id, person.order))];
   if (waiting.length) await env.DB.batch(waiting).catch(() => null);
 
   // Home. The hub has one setup on AIOMetadata, the Home everyone starts from; each person's own is made further down (syncFronts).

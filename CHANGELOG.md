@@ -130,6 +130,13 @@ Newest first. Dates are the commit dates on `main`.
   list of your own. You see what will come over before anything changes, and choose which profiles are you. It only adds, and
   nothing goes to Trakt or MDBList. Your manager can bring it in with you before you join; after that it’s yours alone. It needs
   your hub’s AIOMetadata on 4.3 or later. learned:D-HI-1.
+- **Trending is what people around you watch.** With no content limit, Trending Movies and Trending Shows now put together the
+  streaming Top 10s of the country you watch from, a title on several of them first, and say where: “Most watched movies in
+  Nigeria”. Your country is where most of your plays came from over the last 30 days, so a weekend away changes nothing. With no
+  country known, or one with no Top 10s, you get the world’s, named so. A row you renamed keeps your name. learned:D-RC-2.
+- **How much of what you watch Home found.** Each night the hub counts how the new titles started were found, and **Background
+  work**, under **Measuring what Homes show**, now shows the last 7 days: how many came from Home, and how many from search. The
+  hub also notes which rows each Home was given each day, in order, never a title. learned:D-RC-2.
 - **How each play went for the person.** Every time someone opens a title to play it, the hub now notes how it went for them:
   something to play on the first try, only after trying again, or nothing; whether it started playing within 10 minutes; and how
   long they waited. Counted by day and app, never the title or who. No page shows it yet: it's for the new Status and Sources rows.

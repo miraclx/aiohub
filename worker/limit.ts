@@ -5,8 +5,8 @@
    A row added later is filtered too, because there is no other way out.
    - The limit is the person's as it stands at that moment (foryou.ts, limitOf: their own, else their group's, else the hub's),
      so a change by the manager counts the next time a row is read. Nothing kept is filtered: the lists stay whole.
-   - A title is judged by the first rating along a chain (learned:D-LM-1; `passes`): the person's own country (where they last
-     played something here, else where they last downloaded something: `countryOf`, as their picks go by it), then the US, then the
+   - A title is judged by the first rating along a chain (learned:D-LM-1; `passes`): the person's own country (where they
+     watch: `countryOf`, as their picks go by it; learned:D-RC-2), then the US, then the
      country the title is from (TMDB's origin_country, else its production countries; two at most). What a country's rating means
      for each limit is the table in data.ts (RATINGS_BY, beside CERTS); a rating it does not have is none from that country. Rated
      nowhere along the chain: Teens lets it in, Kids leaves it out (UNRATED). Anything TMDB marks adult is left out under either.
@@ -129,12 +129,27 @@ export const passes = (type: 'movie' | 'series', record: string | undefined, lim
 };
 
 /* ---------- where a person is ---------- */
-/* The country a person's ratings go by: where they last played something here, else where they last downloaded something, by the
-   two-letter code a place ends with (as their picks go by it: foryou.ts, gathered). One statement, for a batch; read with `countryIn`. */
-export const countryOf = (env: Env, hub: string, person: string) => env.DB.prepare(`SELECT coalesce(
-  (SELECT place FROM plays WHERE hub = ?1 AND person = ?2 AND place LIKE '%, __' ORDER BY updated DESC LIMIT 1),
-  (SELECT place FROM fetches WHERE hub = ?1 AND person = ?2 AND place LIKE '%, __' ORDER BY at DESC LIMIT 1)) AS place`).bind(hub, person);
-export const countryIn = (row: unknown) => /, ([A-Z]{2})$/.exec(String((row as {place?: string | null} | undefined)?.place ?? ''))?.[1] ?? '';
+/* Where a person watches, one meaning for everything that goes by it (learned:D-RC-2): their ratings here, their Top 10 and New to
+   stream picks, Before a big release's day in cinemas (foryou.ts, gathered) and the world's Trending rows (everyone.ts, placeOf). The
+   country worked out for them each night (where.ts: where most of their plays and downloads came from over the last 30 days, else
+   their devices', changing only when that majority does), kept by hub and person (rows_cache, WHERE: the two-letter code). Until
+   one is first worked out for them: where they last played something here, else where they last downloaded something, else none. `p`: the
+   person's own column (a statement for one person binds ?1 hub, ?2 person; one for a hub's people names p.hub, p.id). */
+export const WHERE = 'country';
+export const whereSql = (hub: string, person: string) => `coalesce((SELECT items FROM rows_cache WHERE hub = ${hub} AND person = ${person} AND kind = '${WHERE}'),
+  (SELECT place FROM plays WHERE hub = ${hub} AND person = ${person} AND place LIKE '%, __' ORDER BY updated DESC LIMIT 1),
+  (SELECT place FROM fetches WHERE hub = ${hub} AND person = ${person} AND place LIKE '%, __' ORDER BY at DESC LIMIT 1))`;
+/* One statement, for a batch; read with `countryIn`. */
+export const countryOf = (env: Env, hub: string, person: string) => env.DB.prepare(`SELECT ${whereSql('?1', '?2')} AS place`).bind(hub, person);
+/* The country kept for each person in a hub ({person, place}, place null where none is yet; each read with `countryIn`), for the
+   world's Trending rows as the setups are sent (native.ts) and named on the site (api.ts): the kept one alone, a row a person, so
+   sending the setups reads no one's plays. Someone not placed yet has the world's until the night works theirs out (where.ts). */
+const keptSql = (hub: string, person: string) => `(SELECT items FROM rows_cache WHERE hub = ${hub} AND person = ${person} AND kind = '${WHERE}')`;
+export const countriesOf = (env: Env, hub: string) => env.DB.prepare(`SELECT p.id AS person, ${keptSql('p.hub', 'p.id')} AS place FROM people p WHERE p.hub = ?`).bind(hub);
+export const keptCountryOf = (env: Env, hub: string, person: string) => env.DB.prepare(`SELECT ${keptSql('?1', '?2')} AS place`).bind(hub, person);
+/* The two-letter code a place ends with ("Lagos, NG"), or is ("NG", as kept); '' for none. */
+export const codeIn = (place: string | null | undefined) => /(?:^|, )([A-Z]{2})$/.exec(place ?? '')?.[1] ?? '';
+export const countryIn = (row: unknown) => codeIn((row as {place?: string | null} | undefined)?.place);
 
 /* What is kept of someone's ratings, as one statement (so a reader can put it in a batch it makes anyway): read with `ratedBy`. */
 export const ratingsOf = (env: Env, hub: string, person: string) => env.DB.prepare('SELECT kind, items FROM rows_cache WHERE hub = ? AND person = ? AND kind IN (?, ?)').bind(hub, person, RATINGS, RECS);

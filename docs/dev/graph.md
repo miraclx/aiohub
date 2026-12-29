@@ -112,7 +112,9 @@ Trending stale for everyone at once, and nothing else.
    (everyone.ts; 8 Dec; learned:D-AM-1):
    - **Sources.** What each person's setup asked (native.ts, AIOMetadata 4.2.3's getCatalog.ts), then a stand-in from another source:
      Trending, no limit: Trakt's trending chart, read with the site's own Trakt app (trakt.ts, lookup), TMDB's trending of the week
-     standing in (the same pages the Services round reads: one answer for both); Trending under a limit: TMDB's search, recent and
+     standing in (the same pages the Services round reads: one answer for both); since 29 Dec on each person's own setup, the
+     streaming Top 10s where they watch instead, one catalog a country, with the world's Top 10s, then those two, standing in
+     (everyone.ts, placeOf; learned:D-RC-2); Trending under a limit: TMDB's search, recent and
      rated for it, Trakt's chart standing in; Popular: TMDB's search (POPULAR), Trakt's trending standing in; Top Rated: TMDB's search
      by vote average, 500 votes, no documentaries or news, as AIOMetadata's `tmdb.top_rated` asks, Trakt's popular chart standing in;
      Learning Corner: its MDBList list from MDBList's site (as a Genres folder's), the setup's own read of it after the hub's in the
@@ -195,6 +197,7 @@ Trending stale for everyone at once, and nothing else.
      | Their watchlist (hearts kept in step with Trakt, saves sent to MDBList: hearts.ts, places.ts) | `watchlist` | kept copies that read it; picks: nothing until the pick hour |
      | A Home saved, or the hub moved to another Home server (api.ts, failover.ts: `flag`, `noteChanges`) | `rows` | setups: flagged; picks: all, for whoever's places, kinds of pick or limit changed |
      | A pick, a My lists row or a folder made anew that changes what the apps see | `picks`, `shelf`, `services` | setups: flagged |
+     | Where someone watches changed, as worked out each night (where.ts; learned:D-RC-2) | `country` | setups: flagged (their Trending rows are another country's) |
      | Someone left the hub, or was brought back (api.ts: `leave`, `back`; 8 Dec) | `left`, `back` | left: every node made for a person stops for them; back: setups flagged, Ratings at once, the rest on their own clocks |
      | The daily hours | the clock | picks 05:00 (FORYOU_HOUR), what is going on an hour before it, Services and Genres 01:00, Recommended, Up Next and the daily Trakt and MDBList work 04:00 (RECS_HOUR moves Recommended and Up Next) |
      | Each source's own age | the clock | unchanged: an answer's age is its stale rule (source.ts) |

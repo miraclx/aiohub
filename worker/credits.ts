@@ -20,9 +20,15 @@
    - `others`: how many other people in the hub had sat down to the same title in the 14 days before it was started. A title
      spreading from one person to the next is started from no row at all; this is how that shows.
    - Each row's day for each person (row_days): its loads, the opens of its titles, the starts owed to it.
+   - The hub's day (start_days; learned:D-RC-2): how many new titles were started, and how many from a Home row, Continue Watching or
+     Next Up, a search, another way in an app, or a way unheard. Counts only. The share from Home against search, over the last 7 days,
+     is the headline of how good Home is: it should rise.
+   - Each person's Home order for the day (home_days, written by the setups sync: native.ts, homeOrder): a day with none is given the
+     latest before it, so every day of everyone still in the hub has one.
+   - Where each person watches is worked out again (where.ts), for the rows and picks that go by it.
    Noted done for the hub in rows_cache ('#hub', 'credits': the day, when, how many starts, how many by a row, a search and a
-   continuation, and how many others had started first), which Hub,
-   General, Background work shows. What is past its keep goes with the rest of what the hub forgets (forget.ts).
+   continuation, and how many others had started first; the last 7 days' starts, from Home and searched; how many people's country
+   changed), which Hub, General, Background work shows. What is past its keep goes with the rest of what the hub forgets (forget.ts).
    Nothing here goes outside; it is all the person's, by hub and person, and goes with them (worker/api.ts, the removal). */
 import type {Env} from './util';
 import {dayOf, now, oldestFirst} from './util';
@@ -32,6 +38,7 @@ import {HUB_OWNER, placeCatalog, rowCatalogs} from './native';
 import {SERVED, customId} from './rows';
 import {viewId} from './kept';
 import {WAYS, tagOf} from './shown';
+import {whereTheyWatch} from './where';
 
 export const CREDITS = 'credits';
 const DAY = 86400, OPENED = 1800, SPREAD = 14 * DAY;
@@ -112,7 +119,17 @@ export async function creditDay(env: Env, hub: string, day: string) {
     ...[...rowDays.values()].map(one => env.DB.prepare('INSERT OR REPLACE INTO row_days (hub, person, day, row, family, loads, opens, starts) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(hub, one.person, day, one.row, family.get(one.row) ?? 'other', one.loads, one.opens, one.starts))];
   for (let n = 0; n < writes.length; n += 50) await env.DB.batch(writes.slice(n, n + 50));
+  // The hub's day, by how each new title was found (above), and each Home's order carried to the day where no sync noted one.
+  const count = (...hows: string[]) => credits.filter(one => hows.includes(one.how)).length;
+  const [, , week] = await env.DB.batch([
+    env.DB.prepare('INSERT OR REPLACE INTO start_days (hub, day, starts, home, continued, searched, elsewhere, unknown) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(hub, day, credits.length, count('row'), count('continue'), count('search'), count('similar', 'person', 'browse'), count('unknown')),
+    env.DB.prepare(`INSERT INTO home_days (hub, person, day, rows, count, at) SELECT hub, person, ?2, rows, count, at FROM (SELECT p.hub AS hub, p.id AS person,
+      ${['rows', 'count', 'at'].map(col => `(SELECT h.${col} FROM home_days h WHERE h.hub = p.hub AND h.person = p.id AND h.day < ?2 ORDER BY h.day DESC LIMIT 1) AS ${col}`).join(', ')}
+      FROM people p WHERE p.hub = ?1 AND p.left_at = 0) WHERE rows IS NOT NULL ON CONFLICT (hub, person, day) DO NOTHING`).bind(hub, day),
+    env.DB.prepare('SELECT coalesce(sum(starts), 0) AS starts, coalesce(sum(home), 0) AS home, coalesce(sum(searched), 0) AS searched FROM start_days WHERE hub = ? AND day >= ? AND day <= ?').bind(hub, dayOf(from - 6 * DAY), day)]);
+  const where = await whereTheyWatch(env, hub, from + DAY);
   await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
     .bind(hub, HUB_OWNER, CREDITS, now(), JSON.stringify({day, at: now(), starts: credits.length, owed: credits.filter(one => one.row).length, searched: credits.filter(one => one.how === 'search').length,
-      continued: credits.filter(one => one.how === 'continue').length, spread: credits.filter(one => one.others).length, rows: rowDays.size})).run();
+      continued: credits.filter(one => one.how === 'continue').length, spread: credits.filter(one => one.others).length, rows: rowDays.size, week: week.results[0], moved: where.changed})).run();
 }

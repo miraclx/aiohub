@@ -6066,7 +6066,7 @@ test('the source graph: a finished watch re-picks every place not kept, 3 a day;
   assert.deepEqual(['picks', 'moments', 'services', 'recs', 'ahead'].map(id => hourOf(id)), [5, 4, 1, 4, 4]);
   assert.deepEqual([hourOf('picks', {FORYOU_HOUR: '2'}), hourOf('moments', {FORYOU_HOUR: '2'}), hourOf('moments', {FORYOU_HOUR: '0'}), hourOf('recs', {RECS_HOUR: '6'}), hourOf('ahead', {RECS_HOUR: '6'})], [2, 1, 23, 6, 6]);
   // Every edge is on a change or a node, every output a node, every budget within a run's fifty calls; Background work's words name the hour.
-  const changes = new Set(['finished', 'played', 'watchlist', 'rows', 'accounts', 'mylists', 'shared', 'unshared', 'left', 'back', ...Object.keys(NODES)]);
+  const changes = new Set(['finished', 'played', 'watchlist', 'rows', 'accounts', 'mylists', 'shared', 'unshared', 'left', 'back', 'country', ...Object.keys(NODES)]);
   for (const [id, node] of Object.entries(NODES)) {
     for (const edge of node.edges) assert.ok(changes.has(edge.on), `${id} on ${edge.on}`);
     for (const out of node.outputs) assert.ok(NODES[out], `${id} feeds ${out}`);

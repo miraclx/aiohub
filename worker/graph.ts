@@ -53,7 +53,8 @@ const MARKS: Partial<Record<NodeId, Partial<Record<Change, {write?: Statements; 
   ahead: {finished: {follow: (env, at) => at.person && !at.traktHears ? watchedMore(env, at.hub, at.person) : null}},
   // The hub's setups flagged (foryou.ts, flag): saved by the page, else by the cron. Someone brought back has theirs made again with them.
   // A pick, a My lists row or a folder made anew that changes what the apps see flags them too (foryou.ts, shelf.ts, services.ts).
-  setups: {rows: {write: flagged}, accounts: {write: flagged}, shared: {write: flagged}, unshared: {write: flagged}, back: {write: flagged}, picks: {write: flagged}, shelf: {write: flagged}, services: {write: flagged}},
+  // Where someone watches changed (where.ts): their Trending rows are another country's, under its name.
+  setups: {rows: {write: flagged}, accounts: {write: flagged}, shared: {write: flagged}, unshared: {write: flagged}, back: {write: flagged}, picks: {write: flagged}, shelf: {write: flagged}, services: {write: flagged}, country: {write: flagged}},
   // A list no longer shared: every copy of the hub's goes now (kept.ts, voided), as one may hold it.
   kept: {unshared: {write: (env, at) => voided(env, at.hub)}},
 };
