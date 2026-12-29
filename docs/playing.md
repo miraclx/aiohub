@@ -30,8 +30,10 @@ If your hub has them on, your app offers buttons to skip intros, recaps and cred
 
 If your page has a **Playback** tab, how streams are found is yours to set. Anything you leave alone follows your group.
 
-- **Quality**: **Data saver** (up to about 3 GB a film, quickest to start), **Balanced** or **Best**. **Largest file** skips
-  anything bigger.
+- **Quality**: **Data saver** (small files at any resolution, up to about 3 GB a film, quickest to start), **Balanced** (a good
+  picture up to about 15 GB a film: 1080p first, then 4K at the same file sizes) or **Best** (the sharpest picture there is, 4K
+  first). Data saver and Balanced leave out files made only for Dolby Vision screens, as their colours come out wrong on other
+  screens. **Largest file** skips anything bigger.
 - **Audio languages**: streams in these come first.
 - **Instant streams first**, and **How long to look**: **Fast** starts quickest, **Thorough** waits for all the sources
   to answer, for the most choice.

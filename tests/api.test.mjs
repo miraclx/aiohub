@@ -1704,6 +1704,54 @@ test('what a group or a person changes for themselves reaches the players as the
   assert.deepEqual(players().variants.map(item => item.id).sort(), ['hub-c-ben']);
   assert.deepEqual(await streamedBy('Ada L'), [`GET /stremio/cfg-1/${encodeURIComponent('enc+pw/1')}/stream/movie/tt0000001.json`]); assert.equal(playerOf('Ada L').config.ageRating, 'None');
 });
+/* Each quality as AIOStreams holds it (learned:D-QL-1). Balanced lets 4K in at its own ceiling, after 1080p and 1440p, and its search
+   counts only those two toward the five that stop it early, so it never stops on 4K alone before a 1080p from a slower source.
+   Data saver and Balanced leave out a Dolby Vision file with no HDR; Best keeps everything as it was. */
+test('each quality as AIOStreams holds it: Balanced lets 4K in after 1080p at its own bitrate and waits for its 1080p, Dolby Vision with no HDR left out but on Best', async () => {
+  const was = (await owner('GET', '/api/state')).body.hub, ben = () => was.people.find(person => person.id === 'ben');
+  assert.equal(was.defaults.search, 'balanced'); assert.equal(was.defaults.maxSizeGb, 25);
+  const counts = setup => /count\(cached\(resolution\(totalStreams,([^)]*)\)\)\) >= 5/.exec(setup.dynamicAddonFetching.condition)?.[1];
+  const as = async quality => {
+    const now = (await owner('GET', '/api/state')).body.hub;
+    assert.equal((await owner('PUT', '/api/hub', {...now, defaults: {...now.defaults, quality}})).status, 200);
+    assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); return players();
+  };
+  try {
+    const balanced = await as('balanced');
+    assert.deepEqual(balanced.excludedResolutions, [], 'no resolution left out');
+    assert.deepEqual(balanced.preferredResolutions, ['1080p', '1440p', '2160p', '720p', '576p', '480p', '360p', '240p', '144p', 'Unknown'], '4K after 1080p and 1440p, before 720p');
+    assert.deepEqual(balanced.bitrate.resolution['2160p'], {movies: [1e6, 12e6], series: [0.8e6, 10e6]}, 'Balanced’s own ceiling, its 1080p floors');
+    assert.deepEqual(balanced.bitrate.global, {movies: [0.6e6, 12e6], series: [0.5e6, 10e6]}); assert.deepEqual(balanced.bitrate.resolution['1080p'], {movies: [1e6, 10e6], series: [0.8e6, 8e6]});
+    assert.deepEqual([balanced.size.global.movies, balanced.size.global.series], [[0, 15e9], [0, 6e9]], 'the same size caps');
+    assert.deepEqual(balanced.excludedVisualTags, ['DV Only']);
+    assert.equal(counts(balanced), "'1440p','1080p'", 'five cached at 1080p or 1440p, never 4K, stop the search early');
+    assert.deepEqual(balanced.sortCriteria.global.map(item => item.key).slice(0, 3), ['library', 'cached', 'resolution']);
+    const saver = await as('saver');
+    assert.deepEqual(saver.excludedResolutions, []); assert.deepEqual(saver.preferredResolutions.slice(0, 6), ['2160p', '1440p', '1080p', '720p', '576p', '480p']);
+    assert.deepEqual(saver.excludedVisualTags, ['DV Only']); assert.equal(counts(saver), "'2160p','1440p','1080p'", 'as before');
+    assert.deepEqual(saver.bitrate.resolution['2160p'], {movies: [0.8e6, 4e6], series: [0.8e6, 4e6]});
+    const best = await as('best');
+    assert.deepEqual(best.excludedResolutions, []); assert.deepEqual(best.preferredResolutions.slice(0, 4), ['2160p', '1440p', '1080p', '720p']);
+    assert.deepEqual(best.excludedVisualTags, [], 'Best keeps Dolby Vision files'); assert.equal(counts(best), "'2160p','1440p','1080p'", 'as before');
+    assert.deepEqual(best.bitrate.resolution['2160p'], {movies: [1e6, 40e6], series: [1e6, 30e6]});
+    // A person's own Balanced, on a hub on Best: their list of changes says each difference.
+    const him = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
+    assert.equal((await owner('PUT', '/api/people/ben', {name: him.name, groupId: him.groupId, rows: him.rows, settings: {...him.settings, quality: 'balanced'}, can: him.can, trakt: false, lists: false, v: him.v})).status, 200);
+    assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
+    const lines = players().variants.find(item => item.id === 'hub-c-ben').script.split('\n');
+    assert.ok(lines.includes('set excludedVisualTags = ["DV Only"]'));
+    assert.ok(lines.includes('set preferredResolutions = ["1080p","1440p","2160p","720p","576p","480p","360p","240p","144p","Unknown"]'));
+    assert.ok(!lines.some(line => line.startsWith('set excludedResolutions')), 'nothing left out on either');
+    assert.ok(lines.some(line => line.startsWith('set bitrate = ') && line.includes('"2160p":{"movies":[1000000,12000000],"series":[800000,10000000]}')));
+    assert.ok(lines.some(line => line.startsWith('set dynamicAddonFetching = ') && line.includes("resolution(totalStreams,'1440p','1080p')")));
+  } finally {
+    const now = (await owner('GET', '/api/state')).body.hub, him = now.people.find(person => person.id === 'ben');
+    assert.equal((await owner('PUT', '/api/hub', {...now, defaults: {...now.defaults, quality: was.defaults.quality}})).status, 200);
+    const after = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
+    assert.equal((await owner('PUT', '/api/people/ben', {name: him.name, groupId: him.groupId, rows: him.rows, settings: ben().settings, can: him.can, trakt: false, lists: false, v: after.v})).status, 200);
+    assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
+  }
+});
 
 // A line break inside a condition of its own, true when the line it starts has something in it (below).
 const BREAK = /\{([^{}\[\]"]+)\["\n"\|\|""\]\}/g;

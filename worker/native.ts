@@ -92,23 +92,32 @@ const RESOLUTIONS = ['2160p', '1440p', '1080p', '720p', '576p', '480p', '360p', 
 // movies, then episodes); the person's own size limit still applies when it is lower. Checked against AIOStreams on 2026-11-18.
 type Band = [number, number];
 const band = (movies: Band, series: Band) => ({movies, series});
-const QUALITY: Record<Settings['quality'], {excluded: string[]; first: string[]; bitrate: Record<string, {movies: Band; series: Band}>; encodes?: string[]; most?: [number, number]}> = {
-  saver: {excluded: [], first: ['2160p', '1440p', '1080p', '720p', '576p', '480p'], encodes: ['HEVC', 'AV1'], most: [3e9, 1.5e9],
+/* 4K in Balanced (owner, 30 Dec; learned:D-QL-1): it was left out from the first draft with no reason given. Now it is let in at
+   Balanced's own ceiling (films 1 to 12 Mbps, episodes 0.8 to 10, the same floors as its 1080p and the ceiling of its whole band)
+   under the same size caps, and listed after 1080p and 1440p, so a 1080p that fits always comes first. A file whose name says Dolby
+   Vision and no HDR (AIOStreams' own tag 'DV Only', v2.38.1 to v2.39.4, filterer.ts) has no picture to fall back on and shows purple
+   and green where Dolby Vision can't play: Data saver and Balanced leave it out, Best keeps it. `counted`: the resolutions the
+   Balanced search counts toward its early answer (SEARCH), the ones the choice lists before any other: so Balanced still waits for
+   its 1080p, as it did while 4K was left out, and never stops on five 4K files it lists after them. */
+const TOP = ['2160p', '1440p', '1080p'];
+const QUALITY: Record<Settings['quality'], {excluded: string[]; first: string[]; bitrate: Record<string, {movies: Band; series: Band}>; encodes?: string[]; most?: [number, number]; pictures?: string[]; counted?: string[]}> = {
+  saver: {excluded: [], first: ['2160p', '1440p', '1080p', '720p', '576p', '480p'], encodes: ['HEVC', 'AV1'], most: [3e9, 1.5e9], pictures: ['DV Only'],
     bitrate: {global: band([0.5e6, 4e6], [0.5e6, 4e6]), '2160p': band([0.8e6, 4e6], [0.8e6, 4e6]), '1440p': band([0.8e6, 3.5e6], [0.8e6, 3.5e6]), '1080p': band([0.8e6, 2.5e6], [0.6e6, 2.5e6]), '720p': band([0.5e6, 2e6], [0.5e6, 2e6])}},
-  balanced: {excluded: ['2160p'], first: ['1080p', '1440p', '720p'], most: [15e9, 6e9],
-    bitrate: {global: band([0.6e6, 12e6], [0.5e6, 10e6]), '1440p': band([1e6, 14e6], [1e6, 12e6]), '1080p': band([1e6, 10e6], [0.8e6, 8e6]), '720p': band([0.6e6, 6e6], [0.5e6, 5e6])}},
+  balanced: {excluded: [], first: ['1080p', '1440p', '2160p', '720p'], most: [15e9, 6e9], pictures: ['DV Only'], counted: ['1440p', '1080p'],
+    bitrate: {global: band([0.6e6, 12e6], [0.5e6, 10e6]), '2160p': band([1e6, 12e6], [0.8e6, 10e6]), '1440p': band([1e6, 14e6], [1e6, 12e6]), '1080p': band([1e6, 10e6], [0.8e6, 8e6]), '720p': band([0.6e6, 6e6], [0.5e6, 5e6])}},
   best: {excluded: [], first: ['2160p', '1440p', '1080p', '720p'],
     bitrate: {global: band([0.6e6, 40e6], [0.5e6, 30e6]), '2160p': band([1e6, 40e6], [1e6, 30e6]), '1440p': band([1e6, 25e6], [1e6, 20e6]), '1080p': band([1e6, 20e6], [0.8e6, 15e6]), '720p': band([0.6e6, 8e6], [0.5e6, 6e6])}},
 };
-const SEARCH: Record<Settings['search'], {enabled: boolean; condition: string}> = {
+const SEARCH: Record<Settings['search'], {enabled: boolean; condition: (counted: string[]) => string}> = {
   // Each waits for the library (what is already in the debrid account is listed first), but never past a cap: a library that is
   // slow, or times out, is not waited for beyond it, as an app gets no versions at all past 15 s (AIOMetadata's limit). Measured
   // on the public server 29 Nov (24 fresh titles): Balanced stops at a median 7.7 s and at 10.1 s at worst, where waiting on the
   // library alone ran to 31 s; Fast at 8 s at worst, and with something instant on 8 more titles than the 3 s rule it replaces.
-  // The brackets are explicit, so nothing rests on how AIOStreams orders `and` and `or`.
-  fast: {enabled: true, condition: `("${SOURCE.library.name}" in queriedAddons and (count(cached(totalStreams)) >= 3 or (count(cached(totalStreams)) >= 1 and totalTimeTaken > 3000))) or totalTimeTaken > 8000`},
-  balanced: {enabled: true, condition: `("${SOURCE.library.name}" in queriedAddons and (count(cached(resolution(totalStreams,'2160p','1440p','1080p'))) >= 5 or (count(cached(totalStreams)) >= 1 and totalTimeTaken > 6000))) or totalTimeTaken > 10000`},
-  thorough: {enabled: false, condition: 'false'},
+  // The brackets are explicit, so nothing rests on how AIOStreams orders `and` and `or`. AIOStreams counts what is left after its
+  // filters (v2.38.1, fetcher.ts), so Balanced's five are of the resolutions the quality lists first (QUALITY, counted).
+  fast: {enabled: true, condition: () => `("${SOURCE.library.name}" in queriedAddons and (count(cached(totalStreams)) >= 3 or (count(cached(totalStreams)) >= 1 and totalTimeTaken > 3000))) or totalTimeTaken > 8000`},
+  balanced: {enabled: true, condition: counted => `("${SOURCE.library.name}" in queriedAddons and (count(cached(resolution(totalStreams,${counted.map(item => `'${item}'`).join(',')}))) >= 5 or (count(cached(totalStreams)) >= 1 and totalTimeTaken > 6000))) or totalTimeTaken > 10000`},
+  thorough: {enabled: false, condition: () => 'false'},
 };
 // AIOStreams refuses a whole save over one language name it does not know, so only names it listed on staging are ever sent.
 const STREAM_LANGUAGES = new Set('English Japanese Chinese Russian Arabic Portuguese Spanish French German Italian Korean Hindi Bengali Punjabi Marathi Gujarati Tamil Telugu Kannada Malayalam Thai Vietnamese Indonesian Turkish Hebrew Persian Ukrainian Greek Lithuanian Latvian Estonian Polish Czech Slovak Hungarian Romanian Bulgarian Serbian Croatian Slovenian Dutch Danish Finnish Swedish'.split(' '));
@@ -119,6 +128,7 @@ export function playback(stored: Stored, settings: Settings, runtime = false) {
   stored.excludedResolutions = quality.excluded;
   stored.preferredResolutions = [...quality.first, ...RESOLUTIONS.filter(item => !quality.first.includes(item) && !quality.excluded.includes(item))];
   stored.excludedQualities = ['CAM', 'SCR', 'TS', 'TC'];
+  stored.excludedVisualTags = quality.pictures ?? [];
   const movies = Math.min(bytes, quality.most?.[0] ?? bytes), series = Math.min(bytes, quality.most?.[1] ?? bytes);
   stored.size = {...(stored.size as object ?? {}), global: {movies: [0, movies], series: [0, series], anime: [0, series]}};
   // The languages a file's name says, ranked after resolution (AIOStreams v2.38.1, sorter.ts: a file ranks by the first of its languages
@@ -134,7 +144,8 @@ export function playback(stored: Stored, settings: Settings, runtime = false) {
   stored.preferredEncodes = quality.encodes ?? [];
   const order = [...(settings.cachedFirst ? ['library', 'cached', 'resolution', 'language', 'quality'] : ['library', 'resolution', 'language', 'quality', 'cached']), ...(quality.encodes ? ['encode'] : []), 'size'];
   stored.sortCriteria = {...(stored.sortCriteria as object ?? {}), global: order.map(key => ({key, direction: 'desc'}))};
-  stored.dynamicAddonFetching = SEARCH[settings.search] ?? SEARCH.balanced;
+  const search = SEARCH[settings.search] ?? SEARCH.balanced;
+  stored.dynamicAddonFetching = {enabled: search.enabled, condition: search.condition(quality.counted ?? TOP)};
   // A tidy list: what is already owned is marked, the same file from two sources shows once, and each quality shows its best few.
   // Set once; if these are changed in AIOStreams itself (Advanced), the change is kept.
   stored.checkOwned ??= true;
@@ -248,7 +259,7 @@ const label = (settings: Settings) => ({id: 'custom', definitions: {custom: labe
 function differences(above: Settings, own: Settings, keys: Map<string, string>, extras: Addon[], runtime = false, subsource = false): string[] {
   const a: Stored = {}, b: Stored = {}, lines: string[] = []; playback(a, above, runtime); playback(b, own, runtime);
   const say = (path: string, from: unknown, to: unknown) => {if (JSON.stringify(from) !== JSON.stringify(to)) lines.push(`set ${path} = ${JSON.stringify(to)}`);};
-  say('excludedResolutions', a.excludedResolutions, b.excludedResolutions); say('preferredResolutions', a.preferredResolutions, b.preferredResolutions);
+  say('excludedResolutions', a.excludedResolutions, b.excludedResolutions); say('preferredResolutions', a.preferredResolutions, b.preferredResolutions); say('excludedVisualTags', a.excludedVisualTags, b.excludedVisualTags);
   say('size.global', (a.size as {global: unknown}).global, (b.size as {global: unknown}).global); say('preferredLanguages', a.preferredLanguages, b.preferredLanguages);
   say('sortCriteria.global', (a.sortCriteria as {global: unknown}).global, (b.sortCriteria as {global: unknown}).global); say('dynamicAddonFetching', a.dynamicAddonFetching, b.dynamicAddonFetching);
   say('bitrate', a.bitrate, b.bitrate); say('preferredEncodes', a.preferredEncodes, b.preferredEncodes);
@@ -1181,8 +1192,10 @@ export const SETUPS_OWNER = NOBODY;
    2026-12-27), so what each source did on their lookups is counted from the first lookup after. Nothing is sent to AIOStreams or
    AIOMetadata: one record written a person, once.
    28: for a person whose Audio is Original language, AIOStreams ranks a file whose name says the title's original language first, then
-   one that says two or more, then theirs (playback, preferredLanguages; learned:D-AU-3; 2026-12-29): every such setup is written once. */
-export const SETUPS_VERSION = 28, SETUPS = 'setups';
+   one that says two or more, then theirs (playback, preferredLanguages; learned:D-AU-3; 2026-12-29): every such setup is written once.
+   30: Balanced lets 4K in at its own bitrate, after 1080p and 1440p, and waits for five of those two before it stops looking; Data
+   saver and Balanced leave out Dolby Vision files with no HDR (QUALITY; learned:D-QL-1; 2026-12-30): every setup is written once. */
+export const SETUPS_VERSION = 30, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {

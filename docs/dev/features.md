@@ -267,6 +267,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   server's own markers always win, and shows are left to it.
 - **Playback settings**, under Playback: Quality (Data saver, Balanced, Best), Largest file, Audio languages, Instant streams
   first, How long to look, Audio, Subtitles, Subtitle languages, Hide episode spoilers, Hide unreleased titles, Posters (Better Posters, an age rating).
+  Quality as AIOStreams holds it (native.ts QUALITY; learned:D-QL-1): each keeps files in a bitrate band per resolution under a size
+  cap (Data saver 3 GB a film and 1.5 GB an episode, Balanced 15 GB and 6 GB, Best only the person's Largest file). Data saver lists
+  any resolution, 4K first, by size; Balanced lists 1080p, 1440p, then 4K (films 1 to 12 Mbps, episodes 0.8 to 10), then 720p; Best
+  4K first. Data saver and Balanced leave out AIOStreams' `DV Only` files (Dolby Vision with no HDR to fall back on). How long to look
+  on Balanced stops early at five instant files among the resolutions the quality lists first: 1080p and 1440p on Balanced, those and
+  4K on the others.
 - **Skip buttons** for intros, recaps and credits where marked: one switch for the whole hub, under the hub's Playback.
 - **Stream labels**, under Sources: Standard, Full or Compact, each shown with example streams, or Custom on the hub or a group.
   Standard and Compact start with how soon it plays (⚡ ⏳ ☁️) and the picture (🔥 4K to 💩 below 720p).

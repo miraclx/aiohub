@@ -26,7 +26,7 @@ Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL dow
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
 limits, NT notifications, ST the manager's Status page, WT watching together, PB playback across someone's devices, AU audio, UI the words on the site and in
-notifications, GR the source graph, AD stream addons, TS the test suite, VR the right file first, YR a year in review, RC recommending rows) and a number. Confidence: measured
+notifications, GR the source graph, AD stream addons, TS the test suite, VR the right file first, QL picture quality, YR a year in review, RC recommending rows) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -2477,6 +2477,47 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   (SourceCount, failedSaid), `src/activity.tsx` (switchedLine), `src/settings.tsx` (SourcesEditor), `migrations/0128_sittings_tried.sql`,
   `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), History and tracking; [sources.md](../sources.md).
+## Picture quality
+
+### D-QL-1 Balanced lets 4K in after 1080p, and Dolby Vision with no HDR is left out of Data saver and Balanced
+- Decided: 30 Dec, by the owner. Asked (29 Dec) whether Balanced really left out 4K "outright? even if it's a smaller size than one
+  unfortunate 1080p one?", and after the evaluation (kept privately: media-operator `.private/evals/balanced-4k-20261229.md`), to
+  "Should Balanced allow 4K within its limits, ranked after 1080p, with Dolby Vision-only files left out of both Balanced and Data
+  saver?": "Yes".
+- Reason: Balanced had left out every 2160p file since the first commit (17 Nov), with no reason written anywhere; Data saver's own
+  exclusion was dropped on purpose on 18 Nov ("a 4K film at 800 MB wins over a 1080p one"), and Balanced's was left. A 4K file and a
+  1080p one at the same bitrate use the same data and need the same line; Balanced already caps both bitrate and size. Measured on 24
+  popular titles (18 films, 6 first episodes; Torrentio's public lists, 29 Dec): every one had 4K files inside Balanced's bands, and on
+  23 of 24 at least one was no bigger than the 1080p Balanced would pick. What does break 4K is the picture and the decoding, both a
+  matter of the screen: about three in four of those 4K files were HDR, and a file in Dolby Vision with no HDR under it (profile 5)
+  has no picture to fall back on, so it shows purple and green on a screen or player without Dolby Vision. On the hub the eval read,
+  every 4K film started on two Android TVs (5 of 5, Data saver, 2.5 to 2.9 GB files) stopped within 6.5 minutes; the cause is not
+  known (the hub keeps no picture tags), and 4K played as well as the rest on Macs, iPhones, Apple TV and the web apps.
+- Rule (native.ts QUALITY, playback; AIOStreams v2.38.1, read as text, and v2.39.4 the same):
+  - Balanced lists no resolution out. Its order is 1080p, 1440p, 2160p, 720p, then the rest (`preferredResolutions`, which AIOStreams
+    ranks by after the library and instant files): a 1080p that fits is always above a 4K one found with it. AIOStreams keeps the 5
+    best of each resolution (`resultLimits`), so 4K adds up to 5 lines and pushes no 1080p out.
+  - Balanced's 2160p band, mine: films 1 to 12 Mbps, episodes 0.8 to 10 Mbps, the eval's suggestion. The ceiling is Balanced's whole
+    band's (its `global`), so no 4K file passes that a file of no known resolution would not; the floors are its 1080p's. (Its 1440p
+    band reaches 14 and 12 Mbps; 4K is held to the overall ceiling as the owner's "within its limits".) The size caps are as before:
+    15 GB a film, 6 GB an episode, or the person's Largest file when lower.
+  - Data saver and Balanced set `excludedVisualTags: ['DV Only']`. AIOStreams gives that tag itself to a file whose name says DV and
+    no HDR (filterer.ts: a tag starting `DV`, none starting `HDR`); a file named both is `HDR+DV` and stays. Best sets none and keeps
+    every file. The hub owns the field as it owns `excludedResolutions`: a level whose quality differs says it in its list of changes.
+  - How long to look, Balanced, mine: it stops early at five instant files among the resolutions the quality lists first, counted
+    after AIOStreams' filters (fetcher.ts). For Balanced that is 1080p and 1440p alone; for Data saver and Best, as before, those and
+    4K. While 4K was left out its 2160p counted nothing, so for a person on Balanced the search waits exactly as it did; counting 4K
+    now could stop a search on five 4K files while the 1080p it lists first is still coming from a slower source. Fast counts any
+    instant file, as before.
+  - SETUPS_VERSION 30 writes every setup once.
+- Left for later (the eval's, not decided): letting a 4K file win over a no-smaller 1080p on screens shown to play 4K well, learnt per
+  device from how plays go; and finding why the Android TVs' 4K starts stopped. Until then 4K ranks first only on Data saver and Best,
+  as before. A file kept in the debrid account's library still comes before an instant one at any resolution, as it did.
+- Risks: `DV Only` reads names, so a profile 5 file named "DV HDR" passes, and one named only "DV" that does carry HDR is left out.
+  HDR on a screen that can't show it is unchanged in kind; on Balanced it reaches only a title with no 1080p in its bands, or a 4K
+  picked by hand.
+- Code: `worker/native.ts` (QUALITY, SEARCH, playback, differences, SETUPS_VERSION), `src/settings.tsx` (the Quality hint), `tests/api.test.mjs`
+- Home: [features.md](features.md), Playback settings; [playing.md](../playing.md), Quality.
 
 ## Activity
 

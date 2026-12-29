@@ -45,6 +45,7 @@ Every feature in one line, grouped as the pages are, each linked to where it’s
 - [Audio and subtitles, as a pair](playing.md#audio-and-subtitles): Japanese audio starts with English subtitles.
 - [Every line of anime](playing.md#audio-and-subtitles): a “Full” subtitle track is told apart from a “Signs” one.
 - [Stream labels at a glance](playing.md#streams-their-labels-and-skip-buttons): ⚡ plays at once, 🔥 is 4K.
+- [4K that fits your data](playing.md#streams-their-labels-and-skip-buttons): Balanced plays 1080p first and lists 4K files of the same size after it.
 - [Skip intros, recaps and credits](playing.md#streams-their-labels-and-skip-buttons): films’ end credits too, where the app has skip buttons.
 - [The last screen wins](playing.md#your-place): stop on the TV and carry on in bed, and the paused TV can’t pull your place back.
 - [One meaning of watched](playing.md#what-counts-as-watched-and-your-history): 80% of the way through or a tick, the same in every row, app and account.

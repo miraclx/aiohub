@@ -31,6 +31,13 @@ Newest first. Dates are the commit dates on `main`.
   after a save, AIOMetadata can answer for a few seconds as if the row weren’t there yet, and then it sends its most popular films. Now
   the site waits a minute before showing a new or changed row’s posters, as your apps’ saved Homes already did, then shows them by
   itself. learned:L-AM-09.
+- **4K on Balanced.** **Balanced** now lists 4K files that fit its sizes, up to about 15 GB a film, after its 1080p ones. A 1080p
+  that fits still plays first, and 4K is there to pick on a good TV, or to play when no 1080p fits. Before, Balanced left out every
+  4K file, even one smaller than its 1080p pick, and nobody had written down why. It still waits for its 1080p before it stops
+  looking. learned:D-QL-1.
+- **No more purple and green pictures.** **Data saver** and **Balanced** now leave out files made only for Dolby Vision screens.
+  On other screens their colours come out purple and green, as they carry no ordinary HDR picture to fall back on. **Best** keeps
+  them. learned:D-QL-1.
 
 ## 2026-12-29
 
