@@ -56,9 +56,9 @@ const preset = (name, earlier, value) => {
 };
 if (arg('aiostreams')) preset('AIOSTREAMS_ORIGIN', 'UP_ORIGIN', arg('aiostreams'));
 if (arg('aiometadata')) preset('AIOMETADATA_ORIGIN', 'AIOM_ORIGIN', arg('aiometadata'));
-// The site's daily allowance (DAILY_REQUESTS, worker/util.ts): the hub's manager is warned once a day passes 60% of it. Asked
-// once, kept in wrangler.jsonc's vars. Enter, or no terminal to ask in, leaves it unset: no limit, and the warning takes the Free
-// plan's 100000 (worker/util.ts, warnedAt).
+// The site's daily allowance (DAILY_REQUESTS, worker/util.ts): no hub's daily budget goes above it, and the hub's manager is told
+// past 80% of the budget (src/data.ts, hubNear). Asked once, kept in wrangler.jsonc's vars. Enter, or no terminal to ask in, leaves
+// it unset: no limit.
 const daily = arg('daily-requests') ?? (/"DAILY_REQUESTS"/.test(config) || !process.stdin.isTTY ? undefined : await (async () => {
   const prompt = createInterface({input: process.stdin, output: process.stdout});
   console.log('\nHow many requests a day does your Cloudflare plan allow? The hub warns its manager before they run out.');

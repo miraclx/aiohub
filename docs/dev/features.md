@@ -700,7 +700,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   notifications** asks the browser, and from then on the hub's lines show up as the device's own notifications (Web Push,
   learned:D-NT-1), with nothing to install. Turned on, the device gets one at once, so they see what the hub's look like ("Notifications
   Are On", "Your hub can reach you on this device."; members the same), once for each time it is turned on, not when a new sign-in
-  takes a device up again. Once on: a switch to turn them off here, a switch for each kind (learned:D-NT-6: The hub at its daily budget,
+  takes a device up again. Once on: a switch to turn them off here, a switch for each kind (learned:D-NT-6: The hub near or at its daily budget,
   Someone needs a hand, Someone reached their daily limit, A player left paused, Someone left the hub, Switched to a backup server, A stream
   source having trouble (learned:D-AD-2); all on
   to begin with; the address takes every line), and Send a test, to this device alone ("A Test", "This is how your
@@ -718,7 +718,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   browser can't show them at all), and nothing is failing, the card is one line, this device first where it has them on ("On · this device, 1 other device and ntfy.sh · Sent 8 Dec at 12:04")
   with Change, which opens it. When a device's last one didn't go through it shows that line instead ("The last notification didn’t
   reach one of your devices. On that device, open the hub and turn notifications off and on again."), and when the address's didn't,
-  the address's line with Send a test; Change beside, the rest behind it. While this device hasn't them on, the card is whole: this
+  the address's line with Send a test (the address's line is how the latest line sent there went, whatever it was: a server switch, a
+  Needs a look line or a test; learned:D-NT-1, 29 Dec); Change beside, the rest behind it. While this device hasn't them on, the card is whole: this
   device's Turn on notifications first (or how, on an iPhone), then the address's line. An address with nothing sent yet is not
   trouble. Nothing set up, it shows how to set it up.
   **Members** turn them on under You (offered once after joining too: "Turn on notifications on this device?", with Not now), and get
@@ -747,12 +748,14 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   stopped answering for 3 people.") or needs the manager (titled Needs a Look), the same one at most once in six hours:
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Nora: Reached today's
   limit."), or the hub's own ("The hub reached today's budget. Plays start again in about 2 hours."), sent once: not again while it stays, nor within a day of going.
+  Before that, once a day, the hub past 80% of its budget as the manager sees it (with what was added for today) and not at it ("The hub
+  has used about 32,000 of today's 40,000. It resets in about 6 hours.", learned:D-CO-1), on top of Needs a look with Add 10% today, under
+  the budget's switch; it goes once the reached line takes over, or the day starts again.
   Besides the lines above: a person's app that stopped reporting plays ("Jonah: Looks like they're watching on Strand on Mac, but it
   isn't sending their progress (none since 17 Nov). Ask them to check it's up to date.": plays it did not report on 3 days or more of the last week, and no report from it in that
   week; until it reports again), or that sends their progress and then plays on without it twice or more in a week ("... but it stops
   sending their progress partway through.", learned:D-DL-2; until a week passes with fewer); old setups on a server still there after 30 days ("Old setups on Northgate couldn't be removed yet. The
-  hub keeps trying weekly; your keys may still be there."); "No backup downloaded in 7 days." (the database's own restore window); and a busy day, past 60% of the
-  site's allowance, once a day (the bar on People says it on the page, so it is not a Needs a look line); and the hub's database past 70%
+  hub keeps trying weekly; your keys may still be there."); "No backup downloaded in 7 days." (the database's own restore window); and the hub's database past 70%
   of the rows it may read today on the Free plan ("AIOHub has used 72% of today's database allowance. If it runs out, apps and
   this site stop until the day starts again, in about 2 hours."), on top of Needs a look and told once a day. The hub looks every quarter hour at most, and only while
   notifications are on (a device, or an address); its first look notes what is there already. Background work has a line, Telling you what needs a look. Never what anyone
@@ -841,7 +844,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   was added today), one line more: "At today’s pace, it runs out in about 5 hours." (learned:D-CO-4); then by person, each against their own limit (Add 10% today
   beside anyone near it or past it), then by app; at the foot, the daily budget and the daily limit each person starts with. Until
   "Show everyone, apps and the budget" is pressed, only those near their limit or past it are listed, and nothing else; near its budget or past it, all of it shows.
-  A busy day is said on People once it passes about 60% of `DAILY_REQUESTS`, or of the free plan's 100,000 while it is unset.
+  Past 80% of the budget, Needs a look says so on top (above); the site's allowance has no line of its own (learned:D-CO-1, 29 Dec).
   On the Free plan Today also says how much the hub's database has read today, of the 5,000,000 rows it may (every hub on this copy
   together, counted by the Worker as it goes: a little under the plan's own count); past 70% that is a Needs a look line too.
 - **Debrid accounts.** The hub holds several, and each group or person uses the one picked for them. Nobody else sees the keys.

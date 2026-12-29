@@ -67,8 +67,8 @@ export interface Env {
   // the site, if they host a player of their own.
   WEB_PLAYER?: string;
   // How many requests a day the site's plan answers, every hub on this copy together (Cloudflare's Free plan: 100000, starting
-  // again at 00:00 UTC). A hub's manager is warned once a day passes 60% of it (requests.ts, busyOf). Unset, or anything but a
-  // whole number above 0: no limit, and the warning takes the Free plan's 100000 and says so (warnedAt); 0: no warning. Set by
+  // again at 00:00 UTC). Unset, or anything but a whole number above 0: no limit; up to the Free plan's 100000 (or unset), the
+  // database's reads are measured against the Free plan's too (reads.ts, warnedAt); 0: no such warning. Set by
   // whoever runs the site (setup.mjs asks), as a var or a secret. It is also each hub's daily budget, unless the hub sets a smaller one under General; each group's and person's daily
   // limit is a share of that budget, set on the site in their Settings, not here.
   DAILY_REQUESTS?: string;
@@ -114,13 +114,12 @@ export const TESTING = (env: Env) => env.TEST_WHERE === '1';
 /* The site's daily allowance (DAILY_REQUESTS), 0 for unlimited. The daily budget goes by it (requests.ts, budgetOf: no budget, no
    limit), so nothing is assumed here. */
 export const allowance = (env: Env) => {const value = Number((env.DAILY_REQUESTS ?? '').trim()); return Number.isInteger(value) && value > 0 ? value : 0;};
-/* What the busy-day warning measures against (requests.ts, busyOf): the allowance when it is set; unset (or not a whole number),
-   the Free plan's FREE_PLAN, so a manager hears of a busy day without anyone setting it; 0 set on purpose, nothing (no warning).
-   `assumed`: FREE_PLAN taken for want of a setting. Only the warning: never a limit. */
+/* The plan the site is taken to be on, for the database's warning (reads.ts): the allowance when it is set; unset (or not a whole
+   number), the Free plan's FREE_PLAN; 0 set on purpose, nothing (no warning). Never a limit. */
 export const FREE_PLAN = 100_000;
-export const warnedAt = (env: Env): {at: number; assumed: boolean} => {
-  const set = allowance(env); if (set) return {at: set, assumed: false};
-  return (env.DAILY_REQUESTS ?? '').trim() === '0' ? {at: 0, assumed: false} : {at: FREE_PLAN, assumed: true};
+export const warnedAt = (env: Env): number => {
+  const set = allowance(env); if (set) return set;
+  return (env.DAILY_REQUESTS ?? '').trim() === '0' ? 0 : FREE_PLAN;
 };
 /* The web player's address, '' for none: only an http(s) address is ever handed to a page. */
 export const WEB_PLAYER = 'https://web.aiostreams.org';

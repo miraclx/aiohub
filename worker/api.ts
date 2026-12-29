@@ -4,7 +4,7 @@ import {AVATAR_GALLERY_URL, AVATAR_MANIFEST_MAX, AVATAR_SOURCES_MAX, isAvatarUrl
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import type {OwnNeed} from '../src/data';
-import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, busySaid, heardNow, movedOn, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
+import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, heardNow, movedOn, hubNear, hubNearSaid, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, loginOf, traktRows} from '../src/data';
 import {FINISHED_AT, NEAR_END, sentKindOf, yearShown} from '../src/data';
 import {addonTroubleOf, addonTroubleQuery} from './addons';
@@ -53,7 +53,7 @@ import {FORMAT, VERSION} from '../src/backup';
 import {forgetAnswers} from './source';
 import {A_TEST, TURNED_ON, cleanDevice, drop as dropPush, keep as keepPush, labelOf, publicKey, pushTo, sentOf, turnedOff} from './push';
 import {readsOf, readsQuery} from './reads';
-import {HUB, added as addedToday, budgetOf, busyOf, busyQuery, countAs, hubAdded, hubToday, limitOf, paceOf, pastOf, rateAsk, ratedAs, shapeAsk, shapedAs, shareOf, tenth, today, todayOf} from './requests';
+import {HUB, added as addedToday, budgetOf, countAs, countsQuery, hubAdded, hubToday, limitOf, paceOf, pastOf, rateAsk, ratedAs, shapeAsk, shapedAs, shareOf, tenth, today, todayOf} from './requests';
 import type {CountRow} from './requests';
 import {forgetTallies} from './requests';
 import {DOWN_FOR, downAnswer, isDown} from './down';
@@ -495,7 +495,7 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
     env.DB.prepare('SELECT id, data FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     env.DB.prepare("SELECT DISTINCT owner FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
     env.DB.prepare('SELECT owner, value FROM secrets WHERE hub = ? AND kind = ?').bind(hub.id, LINK),
-    syncQuery(env, hub.id, null), pauseQuery(env), levelQuery(env, hub.id, null), owedQuery(env, hub.id, null), busyQuery(env, hub.id), silentQuery(env, hub.id, null, time),
+    syncQuery(env, hub.id, null), pauseQuery(env), levelQuery(env, hub.id, null), owedQuery(env, hub.id, null), countsQuery(env, hub.id), silentQuery(env, hub.id, null, time),
     // For the hub's own lines (hubNeedsOf): when it was made, the last backup begun, whether anything was left behind, and servers' names.
     env.DB.prepare("SELECT h.created, (SELECT at FROM rows_cache WHERE hub = h.id AND person = '#hub' AND kind = 'backup') AS backupAt, EXISTS (SELECT 1 FROM secrets WHERE hub = h.id AND kind >= 'left:' AND kind < 'left;') AS left, (SELECT items FROM rows_cache WHERE hub = h.id AND person = '#hub' AND kind = 'uptime') AS names FROM hubs h WHERE h.id = ?").bind(hub.id),
     // The database's reads today (reads.ts), for its line past 70%.
@@ -522,17 +522,18 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
     ...(owedOf.has(row.id) ? {historyOwed: owedOf.get(row.id)} : {}), history: link ? {again: link.again} : null, level: levelOf.get(row.id) ?? null,
     matching: link ? {on: !!sync?.matching, failing: sync?.failing ?? null, why: sync?.why ?? null, ...(told ? {until: told} : {})} : null};});
   const total = hubToday(counts.results as CountRow[], hub.id), reached = budget > 0 && total.count >= budget + total.extra;
-  // The hub's own lines (src/data.ts, hubNeedsOf): old setups still there past 30 days, by server; no backup in BACKUP_EVERY (7 days). And a busy day,
-  // once that day (busyOf: past 60% of the site's allowance), told but not on the page (People's bar says it).
+  // Near the budget (src/data.ts, hubNear: past 80% of it with what was added for today, and not at it), once a day, by the day.
+  const near = budget > 0 && !reached && hubNear(total.count, budget + total.extra), day = new Date(time * 1000).toISOString().slice(0, 10);
+  // The hub's own lines (src/data.ts, hubNeedsOf): old setups still there past 30 days, by server; no backup in BACKUP_EVERY (7 days).
   const fact = facts.results[0] as {created: number; backupAt: number | null; left: number; names: string | null} | undefined, name = namer(fact?.names, data.hostNames);
   const late = fact?.left ? [...new Set((await leftShown(env, hub.id)).filter(one => one.late).map(one => one.host))].map(host => ({host, name: name(`https://${host}`)})) : [];
-  const busy = busyOf(env, counts.results as CountRow[], hub.id), own = (key: string, text: string) => ({person: {id: HUB_OWNER, name: ''}, key, text});
+  const own = (key: string, text: string) => ({person: {id: HUB_OWNER, name: ''}, key, text});
   const when = inAbout(untilReset(time)), sittings = await sittingsOf(env, hub.id, undefined, time, time, null, !!usage), left = leftOf(sittings, time);
   // (Each left player's `rest`, since when it has been at that spot, and `stuck` when it says it plays: sittingsOf, `often`.)
   if (usage) for (const one of usage) {const players = playersOf(sittings, one.id, time); if (players.length) one.players = players;}
-  return [...(reached ? [own(HUB_NEED, hubReached(when))] : []), ...(busy ? [own(`busy ${new Date(time * 1000).toISOString().slice(0, 10)}`, busySaid(busy, when))] : []),
-    // (The database's line once a day, by the day, as the busy day's: reads.ts.)
-    ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, when} : null)(readsOf(env, readRows.results)), traktApp: appOf(appRows.results)}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${new Date(time * 1000).toISOString().slice(0, 10)}` : one.key, one.text)),
+  return [...(reached ? [own(HUB_NEED, hubReached(when))] : []), ...(near ? [own(`near ${day}`, hubNearSaid(total.count, budget + total.extra, when))] : []),
+    // (The database's line once a day, by the day, as the near line's: reads.ts.)
+    ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, when} : null)(readsOf(env, readRows.results)), traktApp: appOf(appRows.results)}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${day}` : one.key, one.text)),
     ...needsOfPeople(shown, left, time * 1000, [...groupOf].map(([id, group]) => ({id, paused: !!group.paused})))];
 }
 /* ---------- profile circles (migrations/0101_circles.sql, 0102_circle_order.sql) ---------- */
@@ -1050,9 +1051,9 @@ async function state(env: Env, given: Who) {
     env.DB.prepare('SELECT person, count(*) AS n FROM person_passkeys WHERE hub = ? AND person = coalesce(?, person) GROUP BY person').bind(hub.id, mine ?? null),
     // Bringing their places level (level.ts), while it is under way: counts only, never what.
     levelQuery(env, hub.id, mine ?? null),
-    // Today's requests on this whole copy and this hub's people, for the busy-day warning and who is past their daily limit
-    // (requests.ts): the manager's own view only.
-    mine ? env.DB.prepare('SELECT 1 WHERE 0') : busyQuery(env, hub.id),
+    // Today's requests on this hub, by app and by person, for its budget and who is past their daily limit (requests.ts): the manager's
+    // own view only.
+    mine ? env.DB.prepare('SELECT 1 WHERE 0') : countsQuery(env, hub.id),
     // Requests per hour of watching on this hub lately (requests.ts, rateAsk: kept ten minutes by each running copy), for what a daily limit buys: one number, the same for
     // everyone on the hub.
     rateAsk(env, hub.id),
@@ -1205,8 +1206,6 @@ async function state(env: Env, given: Who) {
       // The two servers a hub uses unless it names its own (the site's settings), for the manager only, as the hub's own choice
       // is: the Servers card and the first-time setup show them. '' where the site has none.
       ...(mine ? {} : {usual: {aiostreams: env.UP_ORIGIN ?? '', aiometadata: env.AIOM_ORIGIN ?? ''}}),
-      // A busy day, past 60% of the site's allowance (DAILY_REQUESTS, requests.ts): for the manager only, and only then.
-      ...(mine ? {} : (busy => busy ? {busy} : {})(busyOf(env, counts.results as CountRow[], hub.id))),
       // The database's reads today against the Free plan's (reads.ts): for the manager only, and only on the Free plan.
       ...(mine ? {} : (reads => reads ? {reads} : {})(readsOf(env, readRows.results))),
       ...(mine ? {} : (app => app ? {traktApp: app} : {})(appOf(appRows.results))),
@@ -2586,8 +2585,7 @@ async function dropNotify(env: Env, who: Who) {
 async function testNotify(env: Env, who: Who) {
   const result = await sendAddress(env, who.hub.id, 'test', 'A test from your hub. Its notifications come here.');
   if (result === 'off') bad(400, 'Paste the address first.');
-  await env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, json_object('sent', json_object('at', ?4, 'result', ?5))) ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(CASE WHEN json_valid(rows_cache.items) THEN rows_cache.items ELSE '{}' END, '$.sent', json_object('at', ?4, 'result', ?5))")
-    .bind(who.hub.id, HUB_OWNER, FAILOVER, now(), result).run();
+  // (Its answer is the address's latest, as any line's: failover.ts, sentKept, as it is sent.)
   return {result};
 }
 /* The hub's SubSource key (native.ts, SUBSOURCE; learned:D-SS-1), under Hub, Sources: kept in the vault, never sent back, never logged. It is
@@ -2909,7 +2907,7 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       return new Response(JSON.stringify({id: '/', name, short_name: name.slice(0, 12), start_url: '/', scope: '/', display: 'standalone', background_color: '#0d0e12', theme_color: '#0d0e12',
         icons: [{src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png'}, {src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml'}]}), {headers: {'content-type': 'application/manifest+json', 'cache-control': 'private, max-age=3600'}});
     }
-    // A request counted for the busy-day warning (requests.ts) is the signed-in hub's; its app stays this site.
+    // A request counted for the hub's daily budget (requests.ts) is the signed-in hub's; its app stays this site.
     if (who) countAs(request, who.hub.id);
     if (first === 'join' && method === 'POST') return await join(request, env, body, who);
     if (first === 'quick' && method === 'POST') return reply(await tvAs(request, env, body));

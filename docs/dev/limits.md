@@ -91,9 +91,10 @@ rows read a day, and the background work's runs. Worked out from the author's hu
 All daily counts start again at midnight UTC. If a copy ever passed one, the apps and the site would get errors until
 then, and nothing would be lost.
 
-Cloudflare does not warn you before the daily limit, so the hub does: its manager is warned once a day passes about 60% of
-`DAILY_REQUESTS`, or of the Free plan's `100000` while it is unset (the line then says it took the free plan's number). On a
-paid plan set it to what the plan allows (`setup.mjs` asks); `0` turns the warning off. Unset, nobody is limited by it.
+Cloudflare does not warn you before the daily limit, so the hub keeps under it: each hub's daily budget is at most
+`DAILY_REQUESTS`, and its manager is told once a day past 80% of that budget (src/data.ts, hubNear). On a paid plan set it to
+what the plan allows (`setup.mjs` asks). Unset, nobody is limited by it. Several hubs on one copy share the allowance; nothing
+says their total against it (learned:D-CO-1, 29 Dec).
 
 ### What the picks cost
 

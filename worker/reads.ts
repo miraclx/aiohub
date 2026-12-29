@@ -93,7 +93,7 @@ export const readsQuery = (env: Env) => env.DB.prepare('SELECT count AS read FRO
 /* Today's reads so far against the Free plan's, from that row: `read`, and `share` in whole percent. Only on the Free plan (above): null
    on a larger plan or with warnings off. `past`: past WARN_READS, when Needs a look says so. */
 export function readsOf(env: Env, rows: unknown[]) {
-  const {at} = warnedAt(env), day = dayOf(Date.now() / 1000), read = (Number((rows[0] as {read?: number} | undefined)?.read) || 0) + (pending.day === day ? pending.read : 0);
+  const at = warnedAt(env), day = dayOf(Date.now() / 1000), read = (Number((rows[0] as {read?: number} | undefined)?.read) || 0) + (pending.day === day ? pending.read : 0);
   if (!at || at > FREE_PLAN) return null;
   return {read, share: Math.floor(read / FREE_READS * 100), past: read / FREE_READS > WARN_READS};
 }

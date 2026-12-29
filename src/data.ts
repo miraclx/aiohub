@@ -321,9 +321,9 @@ export const MEMBER_KINDS: readonly {id: string; title: string; optIn?: true}[] 
 /* The kinds of notification whoever runs the hub gets on their devices, each with a switch of its own on each device, as a member's are
    (owner, 25 Dec: learned:D-NT-6). Every device has them all on until a switch is turned off. The address (ntfy and the rest) gets every
    line, as it has no switches. The hub's own lines that are none of these (a busy database, old setups, no backup, Trakt refusing the
-   hub's app) have no switch and always go. */
+   hub's app) have no switch and always go. The budget's switch is for both of its lines: near it, and at it. */
 export const HUB_KINDS: readonly {id: string; title: string}[] = [
-  {id: 'budget', title: 'The hub at its daily budget'},
+  {id: 'budget', title: 'The hub near or at its daily budget'},
   {id: 'hand', title: 'Someone needs a hand'},
   {id: 'limit', title: 'Someone reached their daily limit'},
   {id: 'paused', title: 'A player left paused'},
@@ -334,11 +334,11 @@ export const HUB_KINDS: readonly {id: string; title: string}[] = [
   {id: 'addons', title: 'A stream source having trouble'},
 ];
 /* Which of HUB_KINDS a Needs a look line is (worker/needs.ts), by whose it is (`hub`: the hub's own) and its key: the hub at its budget or
-   past 60% of the site's allowance (`busy <day>`); someone past their limit; a paused player of theirs (`paused <device>`); someone who left;
+   near it (`near <day>`: hubNear); someone past their limit; a paused player of theirs (`paused <device>`); someone who left;
    anything else of someone's (Trakt to sign in to again, MDBList refusing their key, a profile that can't sign in to an app, an app not
    sending progress, apps failing to sign in) needs a hand; a stream source having trouble (`addon <id> <since>`, the hub's own:
    worker/addons.ts) is its own. None: no switch. */
-export const hubKindOf = (hub: boolean, key: string) => hub ? key === HUB_NEED || key.startsWith('busy ') ? 'budget' : key.startsWith('addon ') ? 'addons' : undefined
+export const hubKindOf = (hub: boolean, key: string) => hub ? key === HUB_NEED || key.startsWith('near ') ? 'budget' : key.startsWith('addon ') ? 'addons' : undefined
   : key === 'limit' ? 'limit' : key.startsWith('paused ') ? 'paused' : key === 'left' ? 'left' : 'hand';
 /* A notification the hub sent, as the Recent list under each person's own notifications shows it (worker/push.ts, sentOf; learned:D-NT-7):
    when (unix seconds), its title and words as sent, its kind (sentKindOf), and `missed` when it reached none of the places it went to. */
@@ -386,10 +386,6 @@ export interface Hub {
     asks: {id: string; from: string; name?: string; title: string; at: number}[]};
   /* The two servers this site uses unless the hub names its own (the site's settings; manager only). '' where it has none. */
   usual?: {aiostreams: string; aiometadata: string};
-  /* A busy day (worker/requests.ts; manager only, and only past 60% of the site's daily allowance, DAILY_REQUESTS): today's
-     estimate in whole percent, the app this hub's requests came from most ('site' for this site, '' when not known), and the copy's
-     other hubs together, when there are any. `assumed`: the allowance taken as the Free plan's, DAILY_REQUESTS being unset. */
-  busy?: {share: number; top: string; others?: number; assumed?: number};
   // The hub's database today, against the Free plan's reads (worker/reads.ts, readsOf): the manager's only, and only on the Free plan.
   reads?: {read: number; share: number; past: boolean};
   /* Trakt refusing the hub's own app (worker/trakt.ts, APP_REFUSED; manager only): its first and last 403 since a good answer (hubNeedsOf). */
@@ -1907,8 +1903,7 @@ export function needsOf<P extends NeedPerson>(people: P[], left: Left[], now: nu
 /* The hub's own lines, nobody's (Needs a look on top, told as the rest: worker/needs.ts, under the hub): old setups on a server still
    there after 30 days (`late`, by host with the server's name: worker/native.ts, leaving), and no backup downloaded in BACKUP_EVERY (7 days, the
    database's own restore window, owner 11 Dec; the
-   last begun, else when the hub was made: a new hub is not asked at once). Its busy day is told too (busySaid), not shown here: the bar on
-   People says it. And Trakt refusing the hub's own app (`traktApp`: worker/trakt.ts, APP_REFUSED, its first and last 403 since the last
+   last begun, else when the hub was made: a new hub is not asked at once). And Trakt refusing the hub's own app (`traktApp`: worker/trakt.ts, APP_REFUSED, its first and last 403 since the last
    good answer, unix seconds): only once every call has been refused for APP_FOR, the last within APP_LAST, so a refusal here and there
    (one address turned away for a while) is never said (owner, 11 Dec: learned:D-ST-2). */
 export const BACKUP_EVERY = 7 * 86400, APP_FOR = 1800, APP_LAST = 3600;
@@ -1958,19 +1953,19 @@ export const paceSaid = (out: number, time: number) => `At today’s pace, it ru
 // The Today card's line, on the Free plan, whatever the share: so the manager can see the day coming before it is a Needs a look line.
 export const readsToday = (reads: {read: number; share: number}) => `AIOHub has used ${reads.share}% of today’s database allowance (about ${roughly(reads.read)} of 5,000,000 reads).`;
 export const readsSaid = (share: number, when: string) => `AIOHub has used ${share}% of today’s database allowance. If it runs out, apps and this site stop until the day starts again, ${when}.`;
-/* A busy day (worker/requests.ts, busyOf), one way for the bar on People (src/live.ts, busyLine) and the notification, `when` the day
-   starts again (inAbout): told once a day, by the day (worker/api.ts, needsNow). */
-export function busySaid(busy: {share: number; top: string; assumed?: number}, when: string) {
-  const by = busy.top === 'site' ? 'this site' : busy.top;
-  // With no allowance set, the plan's free 100,000 is taken (worker/util.ts, warnedAt), and the line says so.
-  const of = busy.assumed ? `the ${busy.assumed.toLocaleString('en-US')} requests a day the free plan allows` : 'today’s allowance';
-  return `Busy day: about ${Math.round(busy.share / 10) * 10}% of ${of} is used${by ? `, mostly by ${by}` : ''}. If it runs out, apps stop until the day starts again, ${when}.`;
-}
 /* The hub at its daily budget (worker/requests.ts, the cap): one line of its own on top of Needs a look, with Add 10% today for the hub
    (src/pages.tsx, NeedsLook), told once as the others are (worker/needs.ts, by HUB_NEED). `when`: when plays come back (inAbout), on the
    page and in a notification alike. */
 export const HUB_NEED = 'budget';
 export const hubReached = (when: string) => `The hub reached today’s budget. Plays start again ${when}.`;
+/* The hub near its daily budget (owner, 29 Dec: learned:D-NT-6): past HUB_NEAR of it as the manager sees it (`whole`: budgetOf, with what was
+   added for today) and not at it, so they hear before plays stop. A line of its own in the reached line's place, with Add 10% today
+   beside it (src/pages.tsx, NeedsLook), told once a day by the day (`near <day>`: worker/api.ts, needsNow), to the devices with the
+   budget's switch on (hubKindOf). It goes once the reached line takes over, or the day starts again. The count is an estimate, so it is
+   said as about, to two figures (roughly), as Today says it; `when`: when the count starts again (inAbout). */
+export const HUB_NEAR = 0.8;
+export const hubNear = (count: number, whole: number) => whole > 0 && count >= whole * HUB_NEAR && count < whole;
+export const hubNearSaid = (count: number, whole: number, when: string) => `The hub has used about ${roughly(count)} of today’s ${whole.toLocaleString('en-US')}. It resets ${when}.`;
 /* The paused players still using up requests, from Activity's sittings (worker/api.ts, sittingsOf: `used` on those): only those still on. */
 export const leftOf = <T extends Heard & {used?: number; since?: number | null}>(sittings: T[], now: number): Left[] =>
   sittings.filter(play => heardNow(play, now)).flatMap(play => play.used && play.since ? [{person: play.person, device: play.device, since: play.since, used: play.used, now}] : []);

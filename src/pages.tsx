@@ -8,7 +8,7 @@ import type {NodeId} from './graph';
 import {Activity, PeoplePick, Picker, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {YearCard} from './year';
 import {FindMe, TogetherBar, TogetherCard, WithAsks} from './together';
-import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, STARTING_BUDGET, STEP_JOBS, TRAKT_REFUSED, addonTroubleSaid, addonWhen, backSaid, hubNeedsOf, hubReached, inGroups, leftOf, needsOf, paceSaid, readsToday, refusedOf, roughly} from './data';
+import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, STARTING_BUDGET, STEP_JOBS, TRAKT_REFUSED, addonTroubleSaid, addonWhen, backSaid, hubNear, hubNearSaid, hubNeedsOf, hubReached, inGroups, leftOf, needsOf, paceSaid, readsToday, refusedOf, roughly} from './data';
 import {pinWaitSaid, waitSaid} from './data';
 import type {AddonTrouble, Left, Need, OwnNeed} from './data';
 import type {Noted} from './activity';
@@ -18,7 +18,7 @@ import {GroupOrder, Grip, HomeEditor, moved} from './home';
 import type {AppRowsRead} from './home';
 import {Catalogs, DailyLimit, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEditor} from './settings';
 import type {EditorProps} from './settings';
-import {addPasskey, beAs, busyBar, busyLine, canPasskey, hubCode, leave, leaveAs, outside, own, passkeyOffer, picture, resetIn, usePasskey} from './live';
+import {addPasskey, beAs, canPasskey, hubCode, leave, leaveAs, outside, own, passkeyOffer, picture, resetIn, usePasskey} from './live';
 import type {Live} from './live';
 import {offered, open as openBackup, seal as sealBackup, strong} from './backup';
 import type {Backup} from './backup';
@@ -117,16 +117,6 @@ function PasskeyOffer({page: {hub, live, toast}, person}: {page: PageProps; pers
   return <div className="notice offer"><span>Skip the password next time. Add a passkey to sign in with your fingerprint, face or screen lock.</span>
     <span className="offer-actions"><button type="button" className="ghost small" disabled={busy} onClick={() => {setBusy(true); void addPasskey(person).then(() => {passkeyOffer.done(hub.code, who); return live.reload();}).then(() => toast('Passkey added'), (error: Error) => toast(notAdded(error))).finally(() => setBusy(false));}}>Add a passkey</button>
       <button type="button" className="link" onClick={() => {passkeyOffer.done(hub.code, who); setGone(true);}}>Not now</button></span></div>;
-}
-
-/* A busy day (Hub's `busy`: the manager's only, past 60% of the site's allowance), as a thin bar on top of People. Dismiss puts it
-   away on this browser until the next day starts (00:00 UTC), when the count starts again. Hub, Status, Background work says it
-   too, and cannot be put away. */
-function BusyBar({hub}: {hub: Hub}) {
-  const [gone, setGone] = useState(false);
-  if (!hub.busy || gone || busyBar.hidden(hub.code)) return null;
-  return <div className="notice busy" role="status"><span>{busyLine(hub.busy)}{hub.busy.others !== undefined && <> Other hubs on this site: {hub.busy.others}%.</>}</span>
-    <button type="button" className="link" onClick={() => {busyBar.hide(hub.code); setGone(true);}}>Dismiss</button></div>;
 }
 
 /* ---------- profile circles: a person's own circles and PIN, and the manager's admin cleanup ---------- */
@@ -679,18 +669,20 @@ function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'
 }
 /* Needs a look (src/data.ts, needsOf: the one rule, the Worker's too, worker/needs.ts): a person's name once, with each of their lines
    beneath it, each its own link; a line for today's limit has Add 10% today beside it (AddToday). First, the hub's own line when it reached
-   its daily budget (HubReached). On Status, the servers' lines too (worker/failover.ts, needsOf), under Servers, and each stream source
+   its daily budget, or else when it is near it (src/data.ts, hubNear: the same rule as the notification), each with Add 10% today (HubBudget). On Status, the servers' lines too (worker/failover.ts, needsOf), under Servers, and each stream source
    having trouble (`addons`: worker/addons.ts; learned:D-AD-2), by its name with its line beneath, opening Sources. A person or the hub given
    more today keeps a line saying so, with Add 10% more, once their own line has gone: it is said where it was pressed. */
 function NeedsLook({needs, hub, servers = [], addons = [], live, toast, update}: {needs: Need<Person>[]; hub?: Hub; servers?: string[]; addons?: AddonTrouble[]; live: Live; toast: Toast; update?: PageProps['update']}) {
   const [added, setAdded] = useState<Record<string, {name: string; said: string}>>({}), [hubSaid, setHubSaid] = useState('');
   const people = [...new Map(needs.map(need => [need.person.id, need.person])).values()], gave = (person: {id: string; name: string}) => (said: string) => setAdded(was => ({...was, [person.id]: {name: person.name, said}}));
   const after = Object.entries(added).filter(([id]) => !people.some(person => person.id === id)), reached = !!hub?.reached || !!hubSaid;
+  // Near the budget (the manager's own: Today's count against the budget with what was added for today), until it is reached.
+  const used = (hub?.today?.apps ?? []).reduce((sum, app) => sum + app.count, 0), whole = hub && budgetOf(hub) > 0 ? budgetOf(hub) + (hub.today?.extra ?? 0) : 0, near = !reached && hubNear(used, whole);
   // The hub's own lines, after its budget's (src/data.ts, hubNeedsOf): its database past 70% of today's reads, old setups still there past
   // 30 days, a backup due (none downloaded in 7).
   const own = hub ? hubNeedsOf({late: [...new Map((hub.leaving ?? []).filter(one => one.late).map(one => [one.host, {host: one.host, name: one.name || one.host}])).values()], backupAt: hub.jobs?.backupAt, made: hub.jobs?.made, reads: hub.reads?.past ? {share: hub.reads.share, when: resetIn()} : null, traktApp: hub.traktApp}, Date.now()) : [];
-  if (!reached && !own.length && !people.length && !servers.length && !addons.length && !after.length) return null;
-  return <div className="card needs"><h3>Needs a look</h3><ul>{reached && <HubReached said={hubSaid} live={live} toast={toast} onAdded={setHubSaid}/>}{own.map(line => <li key={line.key}><a href={line.to}>{line.text}</a></li>)}{people.map(person => <li key={person.id}><strong>{person.name}</strong>
+  if (!reached && !near && !own.length && !people.length && !servers.length && !addons.length && !after.length) return null;
+  return <div className="card needs"><h3>Needs a look</h3><ul>{(reached || near) && <HubBudget line={reached ? hubReached(resetIn()) : hubNearSaid(used, whole, resetIn())} said={hubSaid} live={live} toast={toast} onAdded={setHubSaid}/>}{own.map(line => <li key={line.key}><a href={line.to}>{line.text}</a></li>)}{people.map(person => <li key={person.id}><strong>{person.name}</strong>
     <ul>{needs.filter(need => need.person.id === person.id).map(need => <li key={need.key} className={need.extra || need.left ? 'with-action' : undefined}>{need.extra && added[person.id] ? <span role="status">{added[person.id].said}</span> : <a href={need.to}>{need.text}</a>}{need.extra && <AddToday person={person} live={live} toast={toast} again={!!added[person.id]} onAdded={gave(person)}/>}{need.left && <LeftActions person={person} live={live} toast={toast} update={update}/>}</li>)}</ul></li>)}
     {after.map(([id, one]) => <li key={id}><strong>{one.name}</strong><ul><li className="with-action"><span role="status">{one.said}</span><AddToday person={{id, name: one.name}} live={live} toast={toast} again onAdded={gave({id, name: one.name})}/></li></ul></li>)}
     {addons.map(one => <li key={`addon ${one.id}`}><strong>{one.name}</strong><ul><li><a href="#/hub/sources">{addonTroubleSaid(one, addonWhen(one.since * 1000))}</a></li></ul></li>)}
@@ -728,13 +720,13 @@ function AddToday({person, live, toast, again = false, onAdded}: {person: {id: s
   const [busy, setBusy] = useState(false), [said, setSaid] = useState('');
   return <>{said && !onAdded && <span className="small added-today" role="status">{said}</span>}<button type="button" className="ghost small" disabled={busy} aria-label={`${again || said ? 'Add 10% more' : 'Add 10% today'} for ${person.name}`} onClick={() => {setBusy(true); void live.call<{added: number; used?: number; limit: number; extra: number}>('POST', `/api/people/${person.id}/extra`, {}).then(got => {const line = addedSaid(got); setSaid(line); onAdded?.(line); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>{again || said ? 'Add 10% more' : 'Add 10% today'}</button></>;
 }
-/* The hub at its daily budget (src/data.ts, hubReached; worker/requests.ts, the cap): plays wait until the reset, said as how long until then. Its
-   link goes to the budget (Hub, Status, Today); Add 10% today gives the hub a tenth of its budget more, for today only, as often as it is pressed
+/* The hub at its daily budget (src/data.ts, hubReached; worker/requests.ts, the cap): plays wait until the reset, said as how long until then;
+   or near it (hubNearSaid), `line` either way. Its link goes to the budget (Hub, Status, Today); Add 10% today gives the hub a tenth of its budget more, for today only, as often as it is pressed
    (worker/api.ts, hubExtra). The manager's alone. Said in place as a person's is ("Added 2,000 to today's budget: 21,000 of 22,000 used"),
    and the button is then Add 10% more. */
-function HubReached({said, live, toast, onAdded}: {said: string; live: Live; toast: Toast; onAdded: (said: string) => void}) {
+function HubBudget({line, said, live, toast, onAdded}: {line: string; said: string; live: Live; toast: Toast; onAdded: (said: string) => void}) {
   const [busy, setBusy] = useState(false);
-  return <li className="with-action">{said ? <span role="status">{said}</span> : <a href="#/hub/status">{hubReached(resetIn())}</a>}<button type="button" className="ghost small" disabled={busy} aria-label={`${said ? 'Add 10% more' : 'Add 10% today'} for the hub`} onClick={() => {setBusy(true); void live.call<{added: number; used: number; budget: number; extra: number}>('POST', '/api/hub/extra', {}).then(got => {onAdded(`Added ${got.added.toLocaleString()} to today’s budget: ${roughly(got.used)} of ${(got.budget + got.extra).toLocaleString()} used`); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>{said ? 'Add 10% more' : 'Add 10% today'}</button></li>;
+  return <li className="with-action">{said ? <span role="status">{said}</span> : <a href="#/hub/status">{line}</a>}<button type="button" className="ghost small" disabled={busy} aria-label={`${said ? 'Add 10% more' : 'Add 10% today'} for the hub`} onClick={() => {setBusy(true); void live.call<{added: number; used: number; budget: number; extra: number}>('POST', '/api/hub/extra', {}).then(got => {onAdded(`Added ${got.added.toLocaleString()} to today’s budget: ${roughly(got.used)} of ${(got.budget + got.extra).toLocaleString()} used`); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>{said ? 'Add 10% more' : 'Add 10% today'}</button></li>;
 }
 /* A server having trouble right now (worker/servers.ts), said plainly above the list of people: nobody here needs to act. On a
    clock of its own, so it stops being said on a page left open too. */
@@ -769,7 +761,6 @@ export function PeoplePage(page: PageProps) {
   const openers = useRef(new Map<string, HTMLButtonElement>()), came = useRef<string | null>(null);
   useEffect(() => {if (adding) came.current = adding; else if (came.current) {openers.current.get(came.current)?.focus(); came.current = null;}}, [adding]);
   return <>
-    <BusyBar hub={hub}/>
     <PasskeyOffer page={page}/>
     <div className="page-head"><div className="title-row"><h1>People</h1>{hub.groups.length > 1 && <button type="button" className="link" onClick={() => setOrdering(true)}>Reorder groups</button>}</div><p className="muted">Everyone you share streaming with. Each person gets their own Home.</p></div>
     <ServerTrouble hub={hub}/>
@@ -2154,8 +2145,6 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
   const traktLine = waited && <p className={waited.warn ? 'notice background-trakt' : 'muted small background-trakt'} role="status">{waited.warn ? <span>{waited.line} That is more than usual: until each wait ends nothing goes to Trakt.</span> : waited.line}</p>;
   return <section className="background">
     <div className="section-head"><div><h2>Background work</h2><p className="muted">The hub does these by itself for everyone, one person at a time. Buttons on a person’s own page act for that person only, right away.</p></div></div>
-    {/* A busy day (the site's allowance, not a job) is said whether the jobs are shown or not. */}
-    {hub.busy && <p className="background-busy">{busyLine(hub.busy)}{hub.busy.others !== undefined && <> Other hubs on this site: {hub.busy.others}%.</>}</p>}
     <div className="background-summary"><p className="background-state" role="status">{top}</p>
       <button type="button" className="link small" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide jobs' : 'Show jobs'}</button></div>
     {!open && <>

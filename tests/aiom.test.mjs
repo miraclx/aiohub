@@ -12208,23 +12208,64 @@ test('Needs a look told: the hub at its daily budget is one line of its own, nam
     assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   }
 });
-/* The hub's own lines (src/data.ts, hubNeedsOf) and an app that stopped reporting plays (needsOf, `silent`), told as the rest. */
-test('Needs a look told: a busy day once a day, old setups still there past 30 days, no backup in 30 days, and an app that stopped reporting plays until it reports again', async () => {
+/* The hub near its daily budget (owner, 29 Dec: learned:D-CO-1): past 80% of it with what was added for today, and not at it, told once
+   a day by the day, as the budget's kind; and the address's line on the Notifications card says how that send went, after a refused test. */
+test('Needs a look told: the hub near its daily budget once a day, from 80% of it with what was added today, not below, not once at it; the address’s line then says it went through', async () => {
   const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
-  const vars = set => fetch(`${BASE}/api/__test/vars`, {method: 'POST', body: JSON.stringify(set)});
+  const [{id}] = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`), before = sql(`SELECT data FROM hubs WHERE id = '${id}'`)[0].data, day = new Date().toISOString().slice(0, 10);
+  // (The manager's own page requests are counted too, as 'site': Odin's set so the hub's whole is the number asked for, just before a look.)
+  const total = n => {const others = sql(`SELECT coalesce(sum(count), 0) AS n FROM requests WHERE day = '${day}' AND hub = '${id}' AND app != 'Odin'`)[0].n; sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', ${n - others}) ON CONFLICT (day, hub, app) DO UPDATE SET count = excluded.count`);};
+  const NEAR = /^The hub has used about ([\d,]+) of today’s ([\d,]+)\. It resets in (under an hour|about an hour|about \d+ hours)\.$/, near = () => notified.calls.map(call => call.body).filter(line => NEAR.test(line));
+  const reached = () => notified.calls.map(call => call.body).filter(line => line.startsWith('The hub reached today’s budget.'));
+  sql(`DELETE FROM rows_cache WHERE kind = 'needs'; DELETE FROM requests WHERE hub = '${id}'; DELETE FROM requests_people WHERE hub = '${id}'`); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
+  let at = Date.now();
+  try {
+    sql("DELETE FROM attempts WHERE key LIKE 'notify%'"); assert.equal((await notifyAt('https://ntfy.sh/needs-near-test')).status, 200);
+    // A test the address refused: its line says so, with the red dot (src/pages.tsx, Notifications).
+    notified.status = 400; try {assert.deepEqual((await owner('POST', '/api/host/notify/test', {})).body, {result: '4xx'});} finally {notified.status = 200;}
+    const refused = (await shownHomes()).failover.notify; assert.equal(refused.result, '4xx');
+    // A budget of 1,000 and no one's own limit. Under 80%: nothing; the first look notes what is there.
+    sql(`UPDATE hubs SET data = json_set(data, '$.budget', 1000, '$.defaults.dailyShare', 0) WHERE id = '${id}'`);
+    total(600); notified.calls = []; await look(at); assert.deepEqual(notified.calls.map(call => call.body), []);
+    total(799); at += 900_000; await look(at); assert.deepEqual(near(), [], 'under 80%');
+    // At 80%: told once, the hub's own line alone, naming nobody, under the budget's switch; kept by the day.
+    total(800); at += 900_000; await look(at); assert.equal(near().length, 1, notified.calls.map(call => call.body).join('\n'));
+    assert.deepEqual(NEAR.exec(near()[0]).slice(1, 3), ['800', '1,000']); assert.deepEqual(reached(), []);
+    const key = `#hub near ${new Date(at).toISOString().slice(0, 10)}`; assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(key));
+    assert.deepEqual(sql(`SELECT kind, key, delivered FROM notes_sent WHERE hub = '${id}' AND key = '${key}'`), [{kind: 'needs', key, delivered: 1}]);
+    // The address's line is that send's now: through, after the refused test.
+    const shown = (await shownHomes()).failover.notify; assert.equal(shown.result, 'ok'); assert.ok(shown.at >= refused.at, JSON.stringify([shown, refused]));
+    // Further on the same day: not again.
+    notified.calls = []; total(900); at += 900_000; await look(at); assert.deepEqual(near(), [], 'once a day');
+    // At the budget: the reached line takes over; the near line is not said with it.
+    total(1000); at += 900_000; await look(at); assert.equal(reached().length, 1); assert.deepEqual(near(), []);
+    // A tenth more for today: 1,000 of 1,100 is near again, but told already today: nothing.
+    assert.deepEqual((await owner('POST', '/api/hub/extra', {})).body.extra, 100);
+    notified.calls = []; total(1000); at += 900_000; await look(at); assert.deepEqual(near(), [], 'not again the same day');
+    // The next day (by the look's own day), near again: told again, against the whole with what was added (1,100).
+    const today = new Date(at).toISOString().slice(0, 10); do {at += 6 * 3_600_000; total(1000); await look(at);} while (new Date(at).toISOString().slice(0, 10) === today);
+    assert.equal(near().length, 1); assert.deepEqual(NEAR.exec(near()[0]).slice(1, 3), ['1,000', '1,100']);
+  } finally {
+    notified.status = 200;
+    sql(`UPDATE hubs SET data = '${before.replaceAll("'", "''")}' WHERE id = '${id}'; DELETE FROM requests WHERE hub = '${id}'; DELETE FROM requests_people WHERE hub = '${id}'; DELETE FROM rows_cache WHERE kind = 'needs'`);
+    assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
+  }
+});
+/* The hub's own lines (src/data.ts, hubNeedsOf) and an app that stopped reporting plays (needsOf, `silent`), told as the rest. */
+test('Needs a look told: old setups still there past 30 days, no backup in 30 days, and an app that stopped reporting plays until it reports again', async () => {
+  const look = async at => assert.equal((await fetch(`${BASE}/api/__test/step?name=needs&time=${at}`, {method: 'POST'})).status, 200);
   const [{id, created}] = sql(`SELECT id, created FROM hubs WHERE code = '${hub.code}'`), [one] = sql(`SELECT id, name FROM people WHERE hub = '${id}' ORDER BY created, id LIMIT 1`), day = new Date().toISOString().slice(0, 10);
   const backup = sql(`SELECT at, items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'backup'`)[0];
   let at = Date.now(); const s = Math.floor(at / 1000), DAY = 86_400, utc = t => new Date(t * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'});
   const LATE = 'Old setups on 127.0.0.1:9 couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.', BACKUP = 'No backup downloaded in 7 days.';
   const SILENT = `${one.name}: Looks like they’re watching on Strand on Mac, but it isn’t sending their progress (none since ${utc(s - 20 * DAY)}). Ask them to check it’s up to date.`;
-  const said = () => notified.calls.map(call => call.body), busy = () => said().filter(line => line.startsWith('Busy day:'));
+  const said = () => notified.calls.map(call => call.body);
   sql(`DELETE FROM rows_cache WHERE kind = 'needs'; DELETE FROM requests WHERE day = '${day}'`); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   try {
     sql("DELETE FROM attempts WHERE key LIKE 'notify%'"); assert.equal((await notifyAt('https://ntfy.sh/needs-own-test')).status, 200);
     notified.calls = []; await look(at); assert.deepEqual(notified.calls, [], 'the first look notes what is there');
-    // The site past 60% of its allowance today; old setups on a server tried past 30 days (native.ts, leaving: `late`); a hub made 40 days
-    // ago with no backup; her Strand on Mac playing without reports on three days this week, its last report 20 days ago.
-    assert.equal((await vars({DAILY_REQUESTS: '1000'})).status, 200); sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 700)`);
+    // Old setups on a server tried past 30 days (native.ts, leaving: `late`); a hub made 40 days ago with no backup; her Strand on Mac
+    // playing without reports on three days this week, its last report 20 days ago.
     sql(`INSERT INTO secrets (hub, owner, kind, value) VALUES ('${id}', '#hub', 'left:late-1', '${sealed(`${id}/#hub/left:late-1`, {uuid: 'late-1', password: 'p', at: 'http://127.0.0.1:9', kind: 'catalogs', since: s - 31 * DAY, next: s + 7 * DAY, tries: 30, late: s - DAY})}')`);
     sql(`UPDATE hubs SET created = ${s - 40 * DAY} WHERE id = '${id}'; DELETE FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'backup'`);
     for (const n of [1, 2, 3]) sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, reads, whole) VALUES ('${id}', '${one.id}', 'silent${n}', 'Strand · Mac', ${s - n * DAY}, ${s - n * DAY + 900}, 'Quiet Title', 'Movie', 6, 0)`);
@@ -12234,7 +12275,6 @@ test('Needs a look told: a busy day once a day, old setups still there past 30 d
     assert.deepEqual(page.people.find(person => person.id === one.id).silent, [{device: 'Strand · Mac', since: s - 20 * DAY}]); assert.ok(page.jobs.made === s - 40 * DAY && !page.jobs.backupAt);
     assert.deepEqual(page.leaving?.find(item => item.host === '127.0.0.1:9'), {side: 'home', host: '127.0.0.1:9', count: 1, gaveUp: 0, late: 1, name: '127.0.0.1:9'});
     at += 900_000; await look(at);
-    assert.equal(busy().length, 1); assert.match(busy()[0], /^Busy day: about 70% of today’s allowance is used, mostly by Odin\. If it runs out, apps stop until the day starts again, in (under an hour|about an hour|about \d+ hours)\.$/);
     for (const line of [LATE, BACKUP, SILENT]) assert.ok(said().includes(line), `${line}\n${said().join('\n')}`);
     // (What she played is in none of them.)
     assert.ok(!said().some(line => line.includes('Quiet Title')));
@@ -12247,17 +12287,16 @@ test('Needs a look told: a busy day once a day, old setups still there past 30 d
       t = Math.floor(at / 1000); failing(t - 1900, t - 30); await look(at += 900_000); assert.deepEqual(said().filter(line => line === SIGNIN), [SIGNIN], said().join('\n'));
       assert.deepEqual(await signin(), {since: t - 1900, at: t - 30}); sql(`DELETE FROM rows_cache WHERE hub = '${id}' AND person = '${one.id}' AND kind = 'signin-failing'`);
       assert.equal(await signin(), undefined); assert.deepEqual(mine(), []);}
-    notified.calls = []; at += 900_000; await look(at); assert.deepEqual(said().filter(line => [LATE, BACKUP, SILENT].includes(line) || line.startsWith('Busy day:')), [], 'not again while they stay');
-    // The next day the busy day is told again (once a day); the rest stay and are not.
+    notified.calls = []; at += 900_000; await look(at); assert.deepEqual(said().filter(line => [LATE, BACKUP, SILENT].includes(line)), [], 'not again while they stay');
+    // The next day they stay and are not told again.
     // (Looked at twice a day meanwhile, as the cron does at least: a line not seen for a day is new again.)
     const today = new Date(at).toISOString().slice(0, 10); notified.calls = [];
     do {at += 12 * 3_600_000; await look(at);} while (new Date(at).toISOString().slice(0, 10) === today);
-    assert.equal(busy().length, 1); assert.ok(![LATE, BACKUP].some(line => said().includes(line)));
+    assert.ok(![LATE, BACKUP].some(line => said().includes(line)));
     // Her Strand reports a play: her line goes, on the page as well.
     sql(`INSERT INTO sittings (hub, person, item, started, device, updated, parts) VALUES ('${id}', '${one.id}', 'silentnow', ${s}, 'Strand · Mac', ${s}, '0-60')`);
     assert.equal((await owner('GET', '/api/state')).body.hub.people.find(person => person.id === one.id).silent, undefined);
   } finally {
-    await vars({});
     sql(`DELETE FROM requests WHERE day = '${day}'; DELETE FROM secrets WHERE kind = 'left:late-1'; UPDATE hubs SET created = ${created} WHERE id = '${id}'; DELETE FROM fetches WHERE item LIKE 'silent%'; DELETE FROM sittings WHERE item LIKE 'silent%'; DELETE FROM rows_cache WHERE kind = 'needs'`);
     if (backup) sql(`INSERT OR REPLACE INTO rows_cache (hub, person, kind, at, items) VALUES ('${id}', '#hub', 'backup', ${backup.at}, '${String(backup.items).replaceAll("'", "''")}')`);
     assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);

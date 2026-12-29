@@ -36,7 +36,8 @@ Each person sees their own limit as hours of watching, never the hub’s budget.
 [Press play](playing.md#when-a-limit-applies).
 
 The daily budget, at the foot of **Hub → Status → Today**, is the most the whole hub may use in a day: 20,000 requests on a new hub.
-Once it’s reached, nothing new plays for anyone until midnight UTC, and **Needs a look** offers **Add 10% today** for the hub.
+Past 80% of it, **Needs a look** says how much is used and offers **Add 10% today** for the hub, before plays stop. Once it’s
+reached, nothing new plays for anyone until midnight UTC, and **Needs a look** offers it again.
 [Background work and Today](keep-it-running.md#background-work-and-today) says how to read the day.
 
 ## Pause playing

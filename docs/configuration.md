@@ -25,10 +25,10 @@ One is optional:
 Each says what happens when it’s left unset.
 
 - `DAILY_REQUESTS`: how many requests a day your plan allows, for every hub on the site together, counted again from midnight
-  UTC. Set it to `100000` on the Free plan. Past 60% of it, the manager sees a bar on **People** and gets a notification. Up to
-  `100000`, **Today** can also show the day’s database reads against the Free plan’s 5,000,000, and **Needs a look** warns past
-  70%. It is each hub’s most for a day too, unless the hub sets a smaller **Daily budget**. `0` turns the warnings off. Unset,
-  the hub warns at 60% of `100000`.
+  UTC. Set it to `100000` on the Free plan. It is each hub’s most for a day, unless the hub sets a smaller **Daily budget**, and
+  the manager hears once the hub passes 80% of that. Up to `100000`, **Today** can also show the day’s database reads against the
+  Free plan’s 5,000,000, and **Needs a look** warns past 70%. `0` turns that warning off. Unset, nobody is limited by it, and the
+  reads are measured against the Free plan’s.
 - `RUN_EVERY_MINUTE`: `on` runs the background work every minute, so a hub with more people keeps up, and reads more of the
   database each day ([Every-minute runs](dev/limits.md#every-minute-runs)). **Background work** says when it’s time. Unset, it
   runs every five minutes.

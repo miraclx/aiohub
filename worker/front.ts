@@ -2585,7 +2585,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // The hub's maintenance switch on (down.ts): every app is told to wait and ask again, with nothing read or written.
   if (isDown(found.down)) return downAnswer(true);
   const hub = found.id, env: Env = {...site, UP_ORIGIN: found.up};
-  // A request counted for the busy-day warning (requests.ts) is this hub's; its app is the signed-in device's, once known (below).
+  // A request counted for the hub's daily budget (requests.ts) is this hub's; its app is the signed-in device's, once known (below).
   // A poster answered before the sign-in is looked up takes the app of a sign-in this copy of the Worker remembers, if it does, and
   // goes on that person's count for their daily limit as this copy last knew it (below, once the sign-in is looked up).
   const token = tokenOf(request, url), id = token ? await sha(token) : '', remembered = id ? seats.get(id) : undefined, held = remembered?.hub === hub ? remembered : undefined;

@@ -1,6 +1,6 @@
 // Talking to the hub's own API, and keeping what is on screen saved.
 // Changes show at once; a moment later every changed thing is sent as one save each, in order. A call the page makes itself goes after them.
-import {SAMPLE, busySaid, inAbout, orderPeople, untilReset} from './data';
+import {SAMPLE, inAbout, orderPeople, untilReset} from './data';
 import type {Group, Hub, Person} from './data';
 
 /* The preview (an address ending in ?sample) is this same site with a pretend hub behind it: everything the site would ask the
@@ -56,14 +56,6 @@ export const resetIn = (now = Date.now()) => inAbout(untilReset(now / 1000));
    own files, which still load then. */
 export const usedUp = () => `Your hub has used today’s allowance. Apps work again ${resetIn()}. Nothing is lost.`;
 const spentAnswer = (status: number, text: string, ours: boolean) => !ours && (status === 429 || (status >= 500 && /\b1027\b/.test(text)));
-/* A busy day, for the manager (Hub's `busy`, from worker/requests.ts): one plain line. */
-export const busyLine = (busy: NonNullable<Hub['busy']>) => busySaid(busy, resetIn());
-/* The bar on People can be put away until the next UTC day, on this browser, for each hub. */
-const busyKey = (hub: string) => kept(`busy-hidden:${hub}`), utcDay = () => new Date().toISOString().slice(0, 10);
-export const busyBar = {
-  hidden: (hub: string) => {try {return localStorage.getItem(busyKey(hub)) === utcDay();} catch {return false;}},
-  hide: (hub: string) => {try {localStorage.setItem(busyKey(hub), utcDay());} catch { /* nothing kept: it shows again next time */ }},
-};
 /* Whose the hub's Activity last showed (its pick, as the address says it: group:<id>,person:<id>; '' for Everyone), on this browser,
    for each hub (learned:D-AC-2): the Activity link opens on it. Only the manager has the hub's Activity, so the hub is the scope. */
 const showKey = (hub: string) => kept(`activity-show:${hub}`);

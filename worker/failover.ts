@@ -24,7 +24,8 @@
    row (`home`, `streams`: the server, the first and last failure, how many), where streams come from now (`streams.from`), the last move
    (`moved`, for the card), since when no other server passed (`nowhere`), each side's next in line as last made ready (`next`), since when
    each other listed server has stood by (`standing`) and those whose setups were left behind after a week (`cleared`), a server taken off
-   the list while its setups go (`leaving`, by side and address: how many there were), and what was said when (`told`, `sent`). Each listed
+   the list while its setups go (`leaving`, by side and address: how many there were), and what was said when (`told`), and how the last
+   line sent to the address went, whatever it said (`sent`: written as it is sent, sentKept). Each listed
    server's own checks are the site's (tiers.ts), not the hub's.
    Notifications (send, below): to the manager's devices (Web Push, push.ts: each device they turned notifications on at), and to one address
    they may paste besides (the vault, the hub's own, NOTIFY: an ntfy topic is a capability). ntfy, a Discord webhook and a Slack webhook are
@@ -117,6 +118,11 @@ const TITLES = {acted: 'AIOHub: Switched Servers', needs: 'AIOHub: Needs a Look'
 /* On a device (push.ts) each kind is titled as it is elsewhere, without the site's name (the device shows whose it is), opens Hub, Status
    (Needs a look is on top there), and waits a day for a device that is off; Needs a look wakes one sooner. */
 const PUSHED: Record<'acted' | 'needs', Omit<Note, 'body'>> = {acted: {title: 'Switched Servers', open: '#/hub/status', ttl: 86400, urgency: 'normal'}, needs: {title: 'Needs a Look', open: '#/hub/status', ttl: 86400, urgency: 'high'}};
+/* How the last line sent to the hub's address went (`sent` on the hub's FAILOVER row: the Notifications card's status line, api.ts,
+   failoverShown), whatever line it was (a server switch, Needs a look, a test): written beside what is kept as sent, in the same batch,
+   so the card shows the latest and the page reads nothing more for it. By hub. */
+export const sentKept = (env: Env, hub: string, result: string, at = now()) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, json_object('sent', json_object('at', ?4, 'result', ?5))) ON CONFLICT (hub, person, kind) DO UPDATE SET items = json_set(CASE WHEN json_valid(rows_cache.items) THEN rows_cache.items ELSE '{}' END, '$.sent', json_object('at', ?4, 'result', ?5))")
+  .bind(hub, HUB_OWNER, FAILOVER, at, result);
 /* One line sent to the manager: to each of their devices with notifications on (push.ts), and to the hub's address if they set one. What
    the address answered ('ok', the status's class: '4xx', or 'none': no answer); with no address, 'push' when a device was sent it; 'off'
    with neither. Never throws, and says nothing of the address or the devices. (NOTIFY_VIA: only the local test run sets it, and only there
@@ -126,8 +132,10 @@ export async function send(env: Env, hub: string, kind: 'acted' | 'needs', line:
   // 'servers'; none, every device. The address takes every line.)
   const [address, devices] = await Promise.all([getSecret<string>(env, hub, HUB_OWNER, NOTIFY).catch(() => null), pushTo(env, hub, HUB_OWNER, {...PUSHED[kind], body: line}, undefined, gate ?? undefined, false)]);
   const result = address ? await sendTo(env, address, kind, line) : devices.length ? 'push' : 'off';
-  // Kept as sent (push.ts, noteSent), the address's answer beside the devices': `key`, the line it told.
-  if (address || devices.length) await noteSent(env, hub, HUB_OWNER, kind, key, {title: PUSHED[kind].title, body: line}, [...devices, ...(address ? [result] : [])]).run().catch(() => null);
+  // Kept as sent (push.ts, noteSent), the address's answer beside the devices': `key`, the line it told. The address's answer is its
+  // latest too (sentKept).
+  const note = noteSent(env, hub, HUB_OWNER, kind, key, {title: PUSHED[kind].title, body: line}, [...devices, ...(address ? [result] : [])]);
+  if (address) await env.DB.batch([note, sentKept(env, hub, result)]).catch(() => null); else if (devices.length) await note.run().catch(() => null);
   return result;
 }
 /* The hub's address alone (Send a test, beside it on the card): as above. */
@@ -135,7 +143,7 @@ export async function sendAddress(env: Env, hub: string, kind: keyof typeof TITL
   const address = await getSecret<string>(env, hub, HUB_OWNER, NOTIFY).catch(() => null);
   if (!address) return 'off';
   const result = await sendTo(env, address, kind, line);
-  if (kind !== 'code') await noteSent(env, hub, HUB_OWNER, kind, '', {title: TITLES[kind].replace(/^AIOHub: /, ''), body: line}, [result]).run().catch(() => null);
+  if (kind !== 'code') await env.DB.batch([noteSent(env, hub, HUB_OWNER, kind, '', {title: TITLES[kind].replace(/^AIOHub: /, ''), body: line}, [result]), sentKept(env, hub, result)]).catch(() => null);
   return result;
 }
 /* The same, to an address given: the code that proves one before it is kept (api.ts, notifyCode). */
@@ -156,7 +164,8 @@ async function tell(env: Env, hub: string, kept: Kept, at: number, kind: 'acted'
   if (told[key]) return;
   const result = await send(env, hub, kind, line, key);
   if (result === 'off') return;
-  kept.told = {...told, [key]: at}; kept.sent = {at, result};
+  // (`sent` as send wrote it, so this run's write of what is kept leaves it as it is: only the address's answer.)
+  kept.told = {...told, [key]: at}; if (result !== 'push') kept.sent = {at, result};
 }
 
 /* ---------- the trigger ---------- */

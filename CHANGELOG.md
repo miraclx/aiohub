@@ -4,6 +4,14 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-29
 
+- **Heard before the hub’s budget runs out.** Once the hub passes 80% of its daily budget, counting anything you added today,
+  **Needs a look** says so on top, with **Add 10% today**: “The hub has used about 32,000 of today’s 40,000. It resets in about 6
+  hours.” You get it as a notification once that day, under the budget’s switch, now called **The hub near or at its daily
+  budget**. The busy-day bar on **People**, which went by the site’s own allowance and not your hub’s budget, is gone.
+  learned:D-CO-1.
+- **The address’s line tells the latest.** Under **Hub → Status → Notifications**, the line for your ntfy, Discord or Slack address
+  now says how the latest notification sent there went, whatever it was about. Before, it could still show a refused test from
+  weeks ago while everything since had arrived. learned:D-NT-1.
 - **More time for stream sources, and trouble that ends when it’s over.** The hub now gives each stream source you added by link 15
   seconds to find streams, as your apps do, so a slow source that is working counts as working. And a source in trouble stays
   under **Needs a look** until it works two checks in a row: one that comes back for a moment and drops again keeps its line and its

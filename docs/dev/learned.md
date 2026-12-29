@@ -915,8 +915,20 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   sqrt(19 x budget) either way (3% at 20,000), each running copy seeing the others within 20 s. Counting exactly only near the cap
   was weighed and left out: the sampling error already in the count stays. The site's allowance (DAILY_REQUESTS) keeps its busy-day
   warning. Built 7 Dec.
-- Code: `worker/requests.ts` (hubPast, hubUsed, whole, HUB), `worker/front.ts` (hubSpent), `worker/api.ts` (hubExtra, needsNow),
-  `worker/needs.ts`, `src/data.ts` (hubReached), `src/pages.tsx` (HubReached)
+- Amended 29 Dec, by the owner: on a day one app made about 26,000 requests, the hub reached its 40,000 budget and the manager heard
+  only at it, with nothing before ("didn't even get notified of [the hub] nearly hitting it"). The only earlier line was the busy day,
+  past 60% of the site's allowance of 100,000, which a 40,000 budget never reaches: "the 100k is irrelevant". Now the hub says so
+  before its own budget: past 80% of it as the manager sees it (budgetOf, the smaller of the site's allowance and the hub's own, with
+  what was added for today) and not at it, "The hub has used about 32,000 of today’s 40,000. It resets in about 6 hours." (hubNear,
+  hubNearSaid), on top of Needs a look where the reached line goes, with Add 10% today, and told once a day, keyed by the day (`near
+  <day>`), under the budget's switch (D-NT-6). It goes once the reached line takes over, or the day starts again; told already that
+  day, it is not told again after Add 10% today brings it back. Mine, beyond the owner's words: 80% (Today's own "near" point), the
+  words, the count said as about to two figures as Today says it, and removing the busy day whole (its line, People's bar, Background
+  work's line, its notification, the state's `busy`), as it measured the wrong number. Since then the manager's page reads only this
+  hub's counts, not every hub's on the copy, and nothing says several hubs' total against the site's allowance (each hub's budget is
+  at most that allowance). A member's own near and reached lines are unchanged (D-NT-2).
+- Code: `worker/requests.ts` (hubPast, hubUsed, whole, HUB, countsQuery), `worker/front.ts` (hubSpent), `worker/api.ts` (hubExtra, needsNow),
+  `worker/needs.ts`, `src/data.ts` (hubReached, hubNear, hubNearSaid), `src/pages.tsx` (HubBudget, NeedsLook)
 
 ### D-CO-2 When the day starts again is said as a length of time, everywhere
 - Decided: 9 Dec, by the owner (on Today's "Starts again at 1:00 AM.").
@@ -926,14 +938,15 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Rule: the reset (00:00 UTC: the budget, every daily limit, the site's allowance, the database's reads) is said as how long until
   it, in one helper (src/data.ts, inAbout and untilReset): "in under an hour" below 60 minutes, then to the nearest hour ("in about
   an hour", "in about 6 hours"). Today: "Starts again in about 2 hours."; Needs a look and its notification: "The hub reached today's
-  budget. Plays start again in about 2 hours."; the busy day and the database lines: "If it runs out, apps stop until the day starts
+  budget. Plays start again in about 2 hours."; the busy day (gone 29 Dec, D-CO-1) and the database lines: "If it runs out, apps stop until the day starts
   again, in about 2 hours."; the daily limit's hint and Today's foot: "nothing new plays until the day starts again, in about 2
   hours"; the site once the allowance is used up: "Apps work again in about 2 hours."; the apps' gate: "Back in about 2 hours."; and
   when today's pace runs out the budget (26 Dec, learned:D-CO-4), the same way: "At today’s pace, it runs out in about 5 hours.". A
   member's own notification already said it so (D-NT-2). The site's lines are worked out as the page draws, and Status draws again
   every 30 seconds, so they stay current; a notification says it as of when it was sent.
-- Code: `src/data.ts` (inAbout, untilReset, hubReached, busySaid, readsSaid, paceSaid), `src/live.ts` (resetIn, usedUp, busyLine),
-  `src/pages.tsx` (Today, HubReached), `src/settings.tsx` (DailyLimit), `worker/front.ts` (spent), `worker/api.ts` (needsNow),
+- Amended 29 Dec (D-CO-1, mine): the hub near its budget says it the same way: "It resets in about 6 hours."
+- Code: `src/data.ts` (inAbout, untilReset, hubReached, hubNearSaid, readsSaid, paceSaid), `src/live.ts` (resetIn, usedUp),
+  `src/pages.tsx` (Today, HubBudget), `src/settings.tsx` (DailyLimit), `worker/front.ts` (spent), `worker/api.ts` (needsNow),
   `worker/members.ts`
 
 ### D-CO-3 Every query the tests run reads by an index, or the suite fails
@@ -1073,6 +1086,10 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   takes its device along; the same device signing in again takes notifications up again by itself, since the browser already allowed them.
   The service worker shows a notification and opens its page; it caches nothing and handles no request. Members get notifications of
   their own (learned:D-NT-2), by the same means; one list (src/data.ts, MEMBER_KINDS) is the gate for everything a member is offered.
+- Amended 29 Dec (mine, from what the card showed that day): the address's line on the Notifications card read "Refused (4xx)" from a
+  test on 14 Dec, with a red dot, while every line sent there since had gone through. Its result was written only for a server switch
+  and a test, never for a Needs a look line. Now every line sent to the address writes how it went beside what is kept as sent
+  (failover.ts, sentKept, in send's own batch), by hub, so the line is the latest send's, whatever it said; the page reads nothing more.
 - Amended 9 Dec, by the owner (after trying it on his iPhone): turning notifications on sends that device one at once, so the person sees
   what they look like: "Notifications are on", "Your hub can reach you on this device.", the manager's and a member's alike. Once for
   each turning on: the page says it was a tap (`on`), and the hub sends only when that sign-in did not hold that device already; a new
@@ -1257,6 +1274,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   not have yet.
 - Amended 25 Dec, by the owner (learned:D-AD-2): the seventh kind is built, "A stream source having trouble" (`addons`), keyed as the hub's
   own line "#hub addon <id> <since>" (hubKindOf, sentKindOf).
+- Amended 29 Dec (D-CO-1, on the owner's "the 100k is irrelevant"): the budget's kind is the hub near its budget (`#hub near <day>`) and
+  at it; the busy day is gone. Its title, "The hub near or at its daily budget", is mine.
 - Code: `src/data.ts` (HUB_KINDS, hubKindOf), `src/push.tsx` (ThisDevice), `worker/api.ts` (push `off`, the state's `push.off`), `worker/needs.ts`, `worker/failover.ts` (send: `gate`), `worker/addons.ts`, `tests/api.test.mjs`
 - Home: [features.md](features.md), Notifications.
 

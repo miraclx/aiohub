@@ -16,7 +16,7 @@ export default {
     // counted (reads.ts), for Needs a look past 70% of the day's free reads.
     const env = tracked(named(site));
     const url = new URL(request.url), found = /^\/h\/([^/]+)(\/.*)?$/.exec(url.pathname);
-    // Counted for the busy-day warning and the daily limits (requests.ts), after it is answered: never slowing or failing it.
+    // Counted for the daily budget and the daily limits (requests.ts), after it is answered: never slowing or failing it.
     pick(env, request, found ? 'other' : 'site');
     try {
       if (found) {

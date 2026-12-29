@@ -124,15 +124,16 @@ One hub of 18 people, each day in late December:
 
 So a hub that size fits the Free plan with room to spare.
 
-The hub warns you before either runs out. Past 60% of the day’s requests, a bar on **People** says so and you get a notification.
-Past 70% of the day’s reads, **Needs a look** says so. **Hub → Status → Today** shows how much is used so far. If either
-runs out, the apps and the site stop until the day starts again at midnight UTC, and everything already saved stays.
+The hub keeps each day well inside them. Its **Daily budget** (20,000 requests to start with) is the most it uses in a day, and once
+the hub passes 80% of it, **Needs a look** says how much is used and you get a notification. Past 70% of the day’s reads, **Needs a
+look** says so too. **Hub → Status → Today** shows how much is used so far. If the plan’s own allowance ever ran out, the apps and
+the site would stop until the day starts again at midnight UTC, and everything already saved stays.
 
-The requests warning needs your plan’s requests a day. The terminal setup asks for it; with the button, add the secret
-`DAILY_REQUESTS`, `100000` on the Free plan, under your Worker’s Settings, Variables and Secrets.
+Tell the hub your plan’s requests a day, so no budget is set above it. The terminal setup asks for it; with the button, add the
+secret `DAILY_REQUESTS`, `100000` on the Free plan, under your Worker’s Settings, Variables and Secrets.
 
 Cloudflare’s paid plan is $5 a month, and lifts these limits far past what a hub uses. On it, set `DAILY_REQUESTS` to `0`, so the
-warnings meant for the Free plan stop.
+reads warning meant for the Free plan stops.
 
 Updating to each new release is in [Keep it running](keep-it-running.md#updating). The measurements, and hosting hubs for other
 people, are in [Cost and capacity](dev/limits.md).

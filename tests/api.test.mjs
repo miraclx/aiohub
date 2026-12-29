@@ -1153,7 +1153,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
       assert.deepEqual([whose(await week('show=group:zeds,group:quiet')), whose(await week('show=group:quiet'))], [['zed'], []]);
       assert.deepEqual(whose(await week('show=group:zeds,person:ada')), ['ada', 'zed']);
       // One request, and no more asked of the database for four picked than for one person.
-      // The hub's own count of requests (and of its busy days) is written when it is due, whichever request it rides on: not Activity's.
+      // The hub's own count of requests (for its daily budget) is written when it is due, whichever request it rides on: not Activity's.
       const asked = rows => rows.filter(row => !/^(INSERT INTO requests|DELETE FROM requests|INSERT INTO runs)/.test(row.sql));
       await idle(); await readsLog(); await week('person=ada'); await idle(); const one = asked(await readsLog());
       await week('show=group:zeds,group:quiet,person:ada,person:zed'); await idle(); const many = asked(await readsLog());
@@ -2481,7 +2481,7 @@ test('notifications on a device: the site’s key made once and kept sealed; a d
   } finally {sql(`UPDATE people SET left_at = 0 WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND kind = 'needs'`);}
   // Which kind each line is: by whose it is and its key.
   const {hubKindOf} = await bundled("export {hubKindOf} from './src/data';");
-  assert.deepEqual([[true, 'budget'], [true, 'busy 2026-12-25'], [true, 'backup'], [true, 'reads 2026-12-25'], [true, 'addon custom-x 1798166700'], [false, 'limit'], [false, 'paused Strand · Mac'], [false, 'left'], [false, 'trakt-again'], [false, 'signin'], [false, 'silent Strand · Mac'], [false, 'profile']].map(([hub_, key]) => hubKindOf(hub_, key)),
+  assert.deepEqual([[true, 'budget'], [true, 'near 2026-12-25'], [true, 'backup'], [true, 'reads 2026-12-25'], [true, 'addon custom-x 1798166700'], [false, 'limit'], [false, 'paused Strand · Mac'], [false, 'left'], [false, 'trakt-again'], [false, 'signin'], [false, 'silent Strand · Mac'], [false, 'profile']].map(([hub_, key]) => hubKindOf(hub_, key)),
     ['budget', 'budget', undefined, undefined, 'addons', 'limit', 'paused', 'left', 'hand', 'hand', 'hand', 'hand']);
   // A device its push service no longer has (410, as for one that dropped it) is forgotten at the first send; one busy (429) is kept.
   const tablet = madeSignIn({account}), gone = deviceFor('tablet-gone'), busy = deviceFor('laptop-busy'), laptop = madeSignIn({account});
@@ -3354,7 +3354,7 @@ test('a socket reaches the person’s own server signed in as them, by a header 
   assert.equal((await socketTo(`${at}/socket?api_key=not-a-hub-token`)).status, 401);
   assert.equal(fake.sockets.length, 2); assert.equal(fake.signIns, signIns);
 });
-test('requests are counted per day, hub and app, and per person, never what; the manager hears past 60% of the site’s allowance (DAILY_REQUESTS; unset, the free plan’s 100,000, said as such), and nothing with it set to 0', async () => {
+test('requests are counted per day, hub and app, and per person, never what; the manager’s state has this hub’s counts alone and no busy day, however busy the site (learned:D-CO-1, 29 Dec)', async () => {
   // The test run counts every request, as one (worker/requests.ts); a real site counts one in twenty, as twenty.
   sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
   const day = new Date().toISOString().slice(0, 10), daysAgo = n => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
@@ -3386,45 +3386,71 @@ test('requests are counted per day, hub and app, and per person, never what; the
   // A count that cannot be written never fails or holds up the request it is for.
   sql('ALTER TABLE requests RENAME TO requests_away');
   try {assert.equal((await owner('GET', '/api/activity')).status, 200); assert.equal((await stranger('GET', `${at}/System/Info`, undefined, odin(signed.body.AccessToken))).status, 200); await idle();} finally {sql('ALTER TABLE requests_away RENAME TO requests');}
-  // No allowance set: the warning takes the free plan's 100,000, and says it did. Up to 60% nothing; past it, said.
-  sql(`UPDATE requests SET count = 59000 WHERE day = '${day}' AND hub = '${id}' AND app = 'Odin'`);
-  assert.equal((await owner('GET', '/api/state')).body.hub.busy, undefined);
-  sql(`UPDATE requests SET count = 90000 WHERE day = '${day}' AND hub = '${id}' AND app = 'Odin'`);
-  assert.deepEqual((await owner('GET', '/api/state')).body.hub.busy, {share: 90, top: 'Odin', assumed: 100000});
-  // Set to 0 on purpose: nothing, however busy the day. Nor is anyone limited by the assumed one (the next test: no budget, no limit).
-  await vars({DAILY_REQUESTS: '0'}); assert.equal((await owner('GET', '/api/state')).body.hub.busy, undefined);
-  assert.equal((await owner('GET', '/api/state')).body.hub.allowance, 0);
-  // The Free plan's 100000 set: up to 60% nothing. Past it, the manager's state says how much (in whole percent) and the app this
-  // hub's requests came from most; never a person's, the manager looking at a person's page included.
-  await vars({DAILY_REQUESTS: '100000'});
-  sql(`UPDATE requests SET count = 59000 WHERE day = '${day}' AND hub = '${id}' AND app = 'Odin'`);
-  assert.equal((await owner('GET', '/api/state')).body.hub.busy, undefined);
-  sql(`UPDATE requests SET count = 70000 WHERE day = '${day}' AND hub = '${id}' AND app = 'Odin'`);
-  assert.deepEqual((await owner('GET', '/api/state')).body.hub.busy, {share: 70, top: 'Odin'});
-  const theirs = await guest('GET', '/api/state'); assert.equal(theirs.status, 200); assert.equal(theirs.body.role, 'person'); assert.equal(theirs.body.hub.busy, undefined);
-  // Other hubs on the same copy: their share as one total, never named; requests no hub was known for are in the day's total only.
+  // The busy day is gone (owner, 29 Dec: "the 100k is irrelevant"): however busy the site, unset, at 0 or at the Free plan's 100,000,
+  // the manager's state has no `busy`; the hub's own budget says it instead (src/data.ts, hubNear). A person's never had it.
+  for (const set of [{}, {DAILY_REQUESTS: '0'}, {DAILY_REQUESTS: '100000'}]) {
+    await vars(set); sql(`UPDATE requests SET count = 90000 WHERE day = '${day}' AND hub = '${id}' AND app = 'Odin'`);
+    const shown = (await owner('GET', '/api/state')).body.hub; assert.equal(shown.busy, undefined, JSON.stringify(set)); assert.equal(shown.allowance, set.DAILY_REQUESTS === '100000' ? 100000 : 0);
+  }
+  const theirs = await guest('GET', '/api/state'); assert.equal(theirs.status, 200); assert.equal(theirs.body.role, 'person'); assert.equal(theirs.body.hub.busy, undefined); assert.equal(theirs.body.hub.today, undefined);
+  // Other hubs on the same copy are not this hub's: never in its Today, never named.
   sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', 'another-hub', 'Infuse', 12000), ('${day}', 'another-hub', 'Odin', 400)`);
-  const busy = (await owner('GET', '/api/state')).body.hub.busy;
-  assert.equal(busy.top, 'Odin'); assert.equal(busy.others, 12); assert.ok(busy.share >= 82 && busy.share <= 83, JSON.stringify(busy));
-  assert.ok(!JSON.stringify(busy).includes('another-hub') && !JSON.stringify(busy).includes('Infuse'));
-  // Well past it, still said: the setting says what the plan allows, so nothing is guessed from the count.
-  sql(`UPDATE requests SET count = 40000 WHERE day = '${day}' AND hub = 'another-hub' AND app = 'Infuse'`);
-  assert.ok((await owner('GET', '/api/state')).body.hub.busy.share > 100); await idle();
-  assert.ok((await owner('GET', '/api/state')).body.hub.busy.share > 100);
-  // Anything but a whole number above 0 is no allowance: as unset, the free plan's is taken for the warning; 0 says nothing.
-  await vars({DAILY_REQUESTS: 'lots'}); assert.equal((await owner('GET', '/api/state')).body.hub.busy.assumed, 100000); assert.equal((await owner('GET', '/api/state')).body.hub.allowance, 0);
-  await vars({DAILY_REQUESTS: '0'}); assert.equal((await owner('GET', '/api/state')).body.hub.busy, undefined);
-  // A daily limit on the hub is each person's own, so it makes no busy day: with no allowance set, nothing is said however far
-  // people are past theirs; the people past it are named on People (the next test). Here everyone's share is all of a budget of
-  // 1,000 the hub set itself. (The apps' own requests of the day are let go first: past the assumed 100,000 they would say one.)
+  const mine = (await owner('GET', '/api/state')).body.hub; assert.ok(!JSON.stringify(mine).includes('another-hub') && !JSON.stringify(mine).includes('Infuse'));
+  assert.equal(mine.today.apps.find(app => app.app === 'Odin').count, 90000, 'this hub’s Odin alone');
+  // A daily limit on the hub is each person's own: the people past it are named on People (the next test). Here everyone's share is
+  // all of a budget of 1,000 the hub set itself.
   await vars({}); sql('DELETE FROM requests');
   const everyone = async (dailyShare, budget) => {const h = (await owner('GET', '/api/state')).body.hub; assert.equal((await owner('PUT', '/api/hub', {...h, budget, defaults: {...h.defaults, dailyShare}, order: h.groups.map(group => group.id), v: h.v})).status, 200);};
   await everyone(100, 1000);
   sql(`DELETE FROM requests_people; INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${id}', 'ben', 900), ('${day}', '${id}', 'ada', 2000)`);
-  const limited = (await owner('GET', '/api/state')).body.hub; assert.equal(limited.busy, undefined);
+  const limited = (await owner('GET', '/api/state')).body.hub;
   assert.deepEqual(limited.people.filter(one => one.over).map(one => one.id), ['ada'], 'each against their own count');
   await everyone(0, 0);
   sql('DELETE FROM requests; DELETE FROM requests_people');
+});
+/* The hub near its daily budget (owner, 29 Dec: learned:D-CO-1): past 80% of the budget as the manager sees it, with what was added for
+   today, and not at it; said with the count as Today says it (about, two figures) and how long until it starts again. */
+test('the hub near its daily budget: from 80% of the budget with what was added today, not below it, not once at it; said as about, with when it resets; its switch is the budget’s', async () => {
+  const {hubNear, hubNearSaid, HUB_NEAR, hubKindOf, HUB_KINDS} = await bundled("export {hubNear, hubNearSaid, HUB_NEAR, hubKindOf, HUB_KINDS} from './src/data';");
+  assert.equal(HUB_NEAR, 0.8);
+  // 40,000 a day: under 32,000 nothing, from it until 40,000, then the reached line's. With 4,000 added for today, 44,000 is the whole.
+  assert.deepEqual([31_999, 32_000, 39_999, 40_000, 52_000].map(count => hubNear(count, 40_000)), [false, true, true, false, false]);
+  assert.deepEqual([34_000, 35_200, 43_999, 44_000].map(count => hubNear(count, 44_000)), [false, true, true, false]);
+  // No budget, nothing.
+  assert.deepEqual([hubNear(0, 0), hubNear(500, 0)], [false, false]);
+  assert.equal(hubNearSaid(32_417, 40_000, 'in about 6 hours'), 'The hub has used about 32,000 of today’s 40,000. It resets in about 6 hours.');
+  assert.equal(hubNearSaid(85, 100, 'in under an hour'), 'The hub has used about 85 of today’s 100. It resets in under an hour.');
+  // Its key, by the day, is the budget's kind; the switch's title says both.
+  assert.equal(hubKindOf(true, 'near 2026-12-29'), 'budget'); assert.equal(HUB_KINDS.find(kind => kind.id === 'budget').title, 'The hub near or at its daily budget');
+});
+/* The notification address's line on the Notifications card (api.ts, failoverShown: `notify.result` and `at`) is how the latest line sent
+   there went, whatever it was (a server switch, Needs a look, a test): written as it is sent (failover.ts, sentKept), by hub. Seen 29 Dec:
+   "Refused (4xx)" from a test two weeks before, while every line since had gone through. */
+test('the notification address’s status is how its latest send went, whatever line: a Needs a look line after a refused test says it went through; by hub; the rest kept there stays', async () => {
+  const {env, run} = await memoryDb(), work = await bundled("export {send, sendAddress, keptOf} from './worker/failover'; export {putSecret} from './worker/util';");
+  const was = globalThis.fetch, posted = []; let status = 400;
+  globalThis.fetch = async (input, init = {}) => {const url = new URL(String(input)); if (url.hostname !== 'ntfy.sh') throw new Error(`asked ${url.hostname}`); posted.push(`${url.pathname} ${init.body}`); return new Response('', {status});};
+  const kept = hub => work.keptOf(run("SELECT items FROM rows_cache WHERE hub = ? AND person = '#hub' AND kind = 'failover'", [hub]).results[0]?.items);
+  const notes = hub => run('SELECT kind, key, delivered, failed FROM notes_sent WHERE hub = ? ORDER BY rowid', [hub]).results.map(one => ({...one}));
+  try {
+    for (const hub of ['h', 'g']) {run("INSERT INTO hubs (id, code, owner, data, created) VALUES (?, ?, ?, '{}', 1)", [hub, `c${hub}`, `o${hub}`]); await (await work.putSecret(env, hub, '#hub', 'key:notify', `https://ntfy.sh/aiohub-test-${hub}`)).run();}
+    // A test the address refused: the card says so.
+    assert.equal(await work.sendAddress(env, 'h', 'test', 'A test from your hub. Its notifications come here.'), '4xx'); assert.equal(kept('h').sent.result, '4xx');
+    // A Needs a look line since, through: the card says that, with its time; kept as sent too, beside it.
+    status = 200; const before = kept('h').sent.at;
+    assert.equal(await work.send(env, 'h', 'needs', 'The hub has used about 32,000 of today’s 40,000. It resets in about 6 hours.', '#hub near 2026-12-29', 'budget'), 'ok');
+    assert.equal(kept('h').sent.result, 'ok'); assert.ok(kept('h').sent.at >= before);
+    assert.deepEqual(notes('h'), [{kind: 'test', key: '', delivered: 0, failed: 1}, {kind: 'needs', key: '#hub near 2026-12-29', delivered: 1, failed: 0}]);
+    // Another hub's address is its own: nothing of it there until it sends, and then only its own.
+    assert.equal(kept('g').sent, undefined);
+    status = 503; assert.equal(await work.send(env, 'g', 'needs', 'No backup downloaded in 7 days.', '#hub backup', null), '5xx');
+    assert.equal(kept('g').sent.result, '5xx'); assert.equal(kept('h').sent.result, 'ok');
+    // What else the hub's row keeps (a move, for the Servers card) stays as it was.
+    run(`UPDATE rows_cache SET items = json_set(items, '$.moved', json('{"at":1,"from":"a","to":"b","people":2}')) WHERE hub = 'h' AND kind = 'failover'`, []);
+    status = 200; assert.equal(await work.send(env, 'h', 'acted', 'Home moved to b.', 'moved b'), 'ok');
+    assert.deepEqual([kept('h').moved, kept('h').sent.result], [{at: 1, from: 'a', to: 'b', people: 2}, 'ok']);
+    assert.deepEqual(posted.map(one => one.split(' ')[0]), ['/aiohub-test-h', '/aiohub-test-h', '/aiohub-test-g', '/aiohub-test-h']);
+  } finally {globalThis.fetch = was;}
 });
 /* The AIOMetadata server picker's uptime (worker/uptime.ts), from a stand-in of the tracker's public file: the real one is never asked. */
 /* The database's own day (worker/reads.ts): every statement's answer says how many rows it read, as the plan counts them, and the Worker

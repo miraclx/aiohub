@@ -14,6 +14,7 @@ and Sam, who runs the hub, reads **Switched Servers** on their phone and puts it
 | Nothing plays, for anyone | Every Stream server is failing, or the debrid account is, or the hub reached today’s budget. | **Needs a look** says when it’s the servers or the budget. When it says neither, check the debrid account under **Hub → Sources**. [Needs a look](#needs-a-look) |
 | “Their apps can’t sign in. Check their debrid account and their setup.” | One person’s apps have failed to sign in for half an hour. | Check their debrid account under **Hub → Sources**, then their setup under **Hub → General → Advanced**. [Advanced](#advanced) |
 | “Reached today’s limit.” beside someone | They used their daily limit for today. | **Add 10% today**, beside the line. [Needs a look](#needs-a-look) |
+| “The hub has used about 32,000 of today’s 40,000.” | The hub passed 80% of its daily budget. | Nothing, if the day is nearly over. Otherwise **Add 10% today** for the whole hub, or raise the **Daily budget**, before it runs out. [Background work and Today](#background-work-and-today) |
 | “The hub reached today’s budget.” | Nothing new plays for anyone until the day starts again. | **Add 10% today** for the whole hub, or raise the **Daily budget**. [Background work and Today](#background-work-and-today) |
 | A stream source says “Not finding streams since 2:10 AM” | It stopped answering, or stopped finding streams it found before, two checks in a row. | Nothing, if it comes back: the line goes by itself once it works two checks in a row. Or switch it off under **Hub → Sources**. [Needs a look](#needs-a-look) |
 | **Background work** says “Falling behind” | The hub’s jobs are waiting longer than they should to run. | Turn on `RUN_EVERY_MINUTE`. [Background work and Today](#background-work-and-today) |
@@ -79,7 +80,7 @@ it.
 
 **Needs a look**, at the top of **People** and of **Hub → Status**, shows up only when there is something for you to do, and each
 line comes with its action. It covers someone’s Trakt or MDBList needing them, an app that isn’t sending someone’s progress, a
-player left paused and using up requests, someone at their daily limit or leaving the hub, the hub at its daily budget, a stream
+player left paused and using up requests, someone at their daily limit or leaving the hub, the hub near or at its daily budget, a stream
 source in trouble, a server that stopped working, and a backup that’s overdue.
 
 What puts itself right, such as Trakt asking the hub to wait, stays off it. **Background work** says those instead.
@@ -110,7 +111,8 @@ jobs on time”, and **Show jobs** lists each job with when it ran and runs next
 
 **Today** shows what the hub has used so far today, by app and by person. When the day looks set to run past the budget, it says
 so early: “At today’s pace, it runs out in about 5 hours.” Its **Daily budget** is the most the hub may use in a day, 20,000
-requests to start with. Once the budget is reached, nothing new plays for anyone until the day starts again at midnight UTC.
+requests to start with. Past 80% of it, **Needs a look** says how much is used, with **Add 10% today**, and you get a notification
+once that day. Once the budget is reached, nothing new plays for anyone until the day starts again at midnight UTC.
 [Daily limits](limits.md#daily-limits) has each person’s share.
 
 ## Backups and the Hub code
