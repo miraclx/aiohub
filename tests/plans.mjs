@@ -38,6 +38,7 @@ export const SMALL = {
   kept_people: 'one row a person, and one for the hub',
   level: 'a few rows a person: their setups being brought in step',
   shared_lists: 'a few rows a person: the lists shared with them',
+  track_counts: 'kept empty: nothing writes it since 29 Dec 2026, and its rows were deleted once (worker/forget.ts, forgetTrackCounts)',
 };
 // Statements that read a growing table whole on purpose: [the statement, the table ('*' for any), why]. Each is matched from its start.
 export const ALLOWED = [

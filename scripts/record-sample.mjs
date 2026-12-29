@@ -383,16 +383,6 @@ async function build() {
     const share = asked / ASKED.reduce((a, b) => a + b), day = new Date(Date.now() - ago * DAY * 1000).toISOString().slice(0, 10);
     return `('${hubId}', '${day}', '${source}', ${asked}, ${Math.round(had * share)}, ${ago === 1 ? failed : 0}, 0)`;
   })).join(', ')}`);
-  // And whether each app played the audio and subtitle the hub picked, as front.ts counts them at the plays' reports (track_counts;
-  // learned:D-AU-2), made up here, over the last three days: Odin says both and mostly follows; Strand never says; Nuvio, no pick
-  // to compare on most (one audio track) and never says which subtitle. (In place of what the recording's own plays counted, whose
-  // reports name no track.)
-  sql(`DELETE FROM track_counts WHERE hub = '${hubId}'`);
-  const TRACKS = {Odin: [[14, 2, 0, 3, 1], [9, 7, 0, 3, 3]], Strand: [[0, 0, 11, 6, 0], [0, 0, 15, 2, 0]], Nuvio: [[0, 0, 2, 7, 0], [0, 0, 6, 3, 0]]};
-  sql(`INSERT INTO track_counts (hub, day, app, audio_followed, audio_switched, audio_unsaid, audio_nopick, audio_later, subtitle_followed, subtitle_switched, subtitle_unsaid, subtitle_nopick, subtitle_later) VALUES ${Object.entries(TRACKS).flatMap(([app, kinds]) => [0, 1, 2].map(ago => {
-    const day = new Date(Date.now() - ago * DAY * 1000).toISOString().slice(0, 10), part = n => Math.floor(n / 3) + (ago < n % 3 ? 1 : 0);
-    return `('${hubId}', '${day}', '${app}', ${kinds.flatMap(kind => kind.map(part)).join(', ')})`;
-  })).join(', ')}`);
   // Theo's daily limit, 5% of the hub's budget, is reached: what an evening of a kid's watching asks of the hub, the tablet's requests
   // counted one by one (worker/requests.ts: a limit this small is counted exactly), until the hub says Theo is past it. Needs a look
   // then says so, with Add 10% today (src/data.ts, needsOf).
@@ -483,7 +473,7 @@ async function servers() {
 async function record(site) {
   const answers = {...kept}, keep = async (who, as, method, path, body) => {const got = await who(method, path, body, as === 'owner' ? {} : {'x-as': as}); if (got.status >= 300) throw new Error(`${as}: ${method} ${path} answered ${got.status}: ${JSON.stringify(got.body)}`); (answers[as] ??= {})[`${method} ${path}`] = got.body;};
   const hub = await stateOf();
-  for (const path of ['/api/state', '/api/activity', '/api/previews', '/api/open', '/api/sources', '/api/tracks']) await keep(owner, 'owner', 'GET', path);
+  for (const path of ['/api/state', '/api/activity', '/api/previews', '/api/open', '/api/sources']) await keep(owner, 'owner', 'GET', path);
   for (const group of hub.groups) await keep(owner, 'owner', 'GET', `/api/previews?group=${group.id}`);
   for (const person of hub.people) {await keep(owner, 'owner', 'GET', `/api/previews?person=${person.id}`); await keep(owner, 'owner', 'GET', `/api/people/${person.id}/signin`);}
   await keep(owner, 'owner', 'POST', '/api/hub/advanced', {password: 'sample password'});

@@ -259,7 +259,8 @@ hub until midnight UTC, whatever is left of their own share: each title offers t
 still works. Needs a look says "The hub reached today's budget. Plays start again in about 2 hours." (how long until then, never a clock
 time: learned:D-CO-2), with
 Add 10% today for the hub: a tenth of the budget more, for today only, as often as pressed, kept on the hub's own row for the day so
-it goes by itself at midnight UTC; a notification says it once. With no budget, there is no cap. The count is the one under Today:
+it goes by itself at midnight UTC; a notification says it once. Today offers the same button under the hub's count, by the rule Needs
+a look goes by (past 80% of the budget, or at it). With no budget, there is no cap. The count is the one under Today:
 a budget under 2,000 holds to the request (every request of a signed-in app counted, as a small limit is); above that it is the one
 in twenty, so the cap holds to within about 3% at 20,000 and 1.4% at 100,000 (one standard deviation either way), and each running
 copy sees the others' requests within twenty seconds. The count goes on past the budget by what browsing and plays already going add,

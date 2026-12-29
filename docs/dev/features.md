@@ -250,10 +250,6 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   A track's name says what it holds before its flag does: "Full", "Dialogue" or "SDH" is every line, "Signs", "Songs", "Forced" or
   "Foreign parts" only the forced ones, so Always picks the full lines of an anime release that flags them forced. What was chosen for
   each play is kept with it, for finding a fault, and not shown.
-- **Audio and subtitles in each app**, under Hub, Playback, for the manager (learned:D-AU-2): a line per app on whether it played
-  the audio and subtitle the hub picked, from its own play reports, once a play: "Played the audio the hub picked in 14 of 16 plays,
-  and the subtitle in 9 of 16.", what changed partway, what it didn't say ("Doesn’t say which audio or subtitle it plays."), and
-  plays with nothing picked. Counts by hub, app and day (track_counts), 35 days kept; never a title, a track or a person.
 - **Skip credits on films.** When their AIOMetadata has no markers for a film, the hub asks IntroDB for its end credits. The
   server's own markers always win, and shows are left to it.
 - **Playback settings**, under Playback: Quality (Data saver, Balanced, Best), Largest file, Audio languages, Instant streams
@@ -592,7 +588,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **The daily budget is a cap.** The most the hub uses in a day: once it is reached, nothing new plays for anyone until the reset,
   with the same version and clip as past a limit; browsing still works. Needs a look says "The hub reached today's budget. Plays start
   again in about 2 hours.", with Add 10% today for the hub (a tenth of the budget, for today only, as often as pressed, said in place as a
-  person's is). No budget, no cap.
+  person's is). Today offers the same under the hub's own count while it is near its budget (80%) or at it. No budget, no cap.
 - **When the day starts again** (00:00 UTC, for the budget, every daily limit and the site's allowance) is said as how long until
   then, never a clock time, everywhere it is said: the site, the apps and notifications ("in under an hour", "in about an hour", "in
   about 6 hours", to the nearest hour; learned:D-CO-2).
@@ -857,7 +853,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Today**, under Hub, Status: "What the hub has used today, and the most it may use." On top, "About 4,200 of 30,000 used today"
   (without a budget, "About 4,200 today") with its bar and "Starts again in about 2 hours."; once enough of the day is done, the bar has a
   faint stretch to where the day ends at today's pace, by the hub's own last week hour by hour, and when that is past the budget (with what
-  was added today), one line more: "At today’s pace, it runs out in about 5 hours." (learned:D-CO-4); then by person, each against their own limit (Add 10% today
+  was added today), one line more: "At today’s pace, it runs out in about 5 hours." (learned:D-CO-4); near its budget (80%) or at it,
+  Add 10% today for the hub under that, as Needs a look offers it (said in place once pressed); then by person, each against their own limit (Add 10% today
   beside anyone near it or past it), then by app; at the foot, the daily budget and the daily limit each person starts with. Until
   "Show everyone, apps and the budget" is pressed, only those near their limit or past it are listed, and nothing else; near its budget or past it, all of it shows.
   Past 80% of the budget, Needs a look says so on top (above); the site's allowance has no line of its own (learned:D-CO-1, 29 Dec).

@@ -721,12 +721,17 @@ function AddToday({person, live, toast, again = false, onAdded}: {person: {id: s
   return <>{said && !onAdded && <span className="small added-today" role="status">{said}</span>}<button type="button" className="ghost small" disabled={busy} aria-label={`${again || said ? 'Add 10% more' : 'Add 10% today'} for ${person.name}`} onClick={() => {setBusy(true); void live.call<{added: number; used?: number; limit: number; extra: number}>('POST', `/api/people/${person.id}/extra`, {}).then(got => {const line = addedSaid(got); setSaid(line); onAdded?.(line); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>{again || said ? 'Add 10% more' : 'Add 10% today'}</button></>;
 }
 /* The hub at its daily budget (src/data.ts, hubReached; worker/requests.ts, the cap): plays wait until the reset, said as how long until then;
-   or near it (hubNearSaid), `line` either way. Its link goes to the budget (Hub, Status, Today); Add 10% today gives the hub a tenth of its budget more, for today only, as often as it is pressed
-   (worker/api.ts, hubExtra). The manager's alone. Said in place as a person's is ("Added 2,000 to today's budget: 21,000 of 22,000 used"),
-   and the button is then Add 10% more. */
+   or near it (hubNearSaid), `line` either way. Its link goes to the budget (Hub, Status, Today), with Add 10% today for the hub beside it
+   (AddHubToday). The manager's alone. Said in place as a person's is, and the button is then Add 10% more. */
 function HubBudget({line, said, live, toast, onAdded}: {line: string; said: string; live: Live; toast: Toast; onAdded: (said: string) => void}) {
-  const [busy, setBusy] = useState(false);
-  return <li className="with-action">{said ? <span role="status">{said}</span> : <a href="#/hub/status">{line}</a>}<button type="button" className="ghost small" disabled={busy} aria-label={`${said ? 'Add 10% more' : 'Add 10% today'} for the hub`} onClick={() => {setBusy(true); void live.call<{added: number; used: number; budget: number; extra: number}>('POST', '/api/hub/extra', {}).then(got => {onAdded(`Added ${got.added.toLocaleString()} to today’s budget: ${roughly(got.used)} of ${(got.budget + got.extra).toLocaleString()} used`); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>{said ? 'Add 10% more' : 'Add 10% today'}</button></li>;
+  return <li className="with-action">{said ? <span role="status">{said}</span> : <a href="#/hub/status">{line}</a>}<AddHubToday live={live} toast={toast} again={!!said} onAdded={onAdded}/></li>;
+}
+/* Add 10% today for the hub (worker/api.ts, hubExtra): a tenth of its budget more, for today only, as often as it is pressed. Offered under
+   Needs a look (HubBudget) and on Today, beside the hub's own count, by the same rule (near it or at it). `onAdded` gets what to say in
+   place ("Added 2,000 to today's budget: 21,000 of 22,000 used"); `again`, once it has been pressed: Add 10% more. */
+function AddHubToday({live, toast, again, onAdded}: {live: Live; toast: Toast; again: boolean; onAdded: (said: string) => void}) {
+  const [busy, setBusy] = useState(false), word = again ? 'Add 10% more' : 'Add 10% today';
+  return <button type="button" className="ghost small" disabled={busy} aria-label={`${word} for the hub`} onClick={() => {setBusy(true); void live.call<{added: number; used: number; budget: number; extra: number}>('POST', '/api/hub/extra', {}).then(got => {onAdded(`Added ${got.added.toLocaleString()} to today’s budget: ${roughly(got.used)} of ${(got.budget + got.extra).toLocaleString()} used`); return live.reload();}, (error: Error) => toast(error.message, true)).finally(() => setBusy(false));}}>{word}</button>;
 }
 /* A server having trouble right now (worker/servers.ts), said plainly above the list of people: nobody here needs to act. On a
    clock of its own, so it stops being said on a page left open too. */
@@ -2178,7 +2183,8 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
    a percent. At the foot, the settings: the daily budget (budgetOf: the site's allowance (DAILY_REQUESTS), when it has one, is the budget
    unless a smaller number is set here; with neither, nothing is limited) and the daily limit each person starts with (DailyLimit).
    Quiet when fine: the whole, and only those near their limit (NEAR of it) or past it; the rest behind one button. Open by itself while
-   the hub is near or past its budget. The counts are estimates (one request in twenty, above a small daily limit), so each is said as
+   the hub is near or past its budget, and then, under the hub's own count, Add 10% today for the hub (AddHubToday: the rule Needs a look
+   offers it by, hubNear or reached), said in place once pressed and kept there until the page is left. The counts are estimates (one request in twenty, above a small daily limit), so each is said as
    about, rounded to two figures. */
 const APP_NAMES: Record<string, string> = {site: 'This site', other: 'Other'}, NEAR = 0.8;
 function Today({props, live}: {props: EditorProps; live: Live}) {
@@ -2186,6 +2192,7 @@ function Today({props, live}: {props: EditorProps; live: Live}) {
   const extra = hub.today?.extra ?? 0, whole = budget + extra, site = hub.allowance ?? 0, names = new Map(hub.people.map(person => [person.id, person.name]));
   // Shown or folded by a tap; until one, it follows how things stand: open while the hub is near its budget or past it.
   const [asked, setAsked] = useState<boolean | null>(null), open = asked ?? (budget > 0 && (!!hub.reached || total >= whole * NEAR));
+  const [hubSaid, setHubSaid] = useState(''), hubMore = budget > 0 && (!!hub.reached || hubNear(total, whole) || !!hubSaid);
   // Each person's own daily limit (their share, as it comes down from the hub and their group, of the budget): their line is
   // measured against it. With none, how many they made and no bar.
   const limitFor = (id: string) => {const person = hub.people.find(item => item.id === id); return person ? shareLimit(resolve(hub, hub.groups.find(group => group.id === person.groupId), person).values.dailyShare ?? 0, budget) : 0;};
@@ -2204,6 +2211,7 @@ function Today({props, live}: {props: EditorProps; live: Live}) {
       <h3>{total ? `About ${roughly(total)}${budget ? ` of ${whole.toLocaleString()} used` : ''} today` : 'Nothing counted yet today'}</h3>
       {budget > 0 && total > 0 && <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${share}% of today’s budget used${ends > share ? `, about ${ends}% by the end of the day at today’s pace` : ''}`}>{ends > share && <b className="pace" style={{width: `${ends}%`}}/>}<i style={{width: `${share}%`}}/></span>}
       {out > 0 && <p className="today-pace">{paceSaid(out, Date.now() / 1000)}</p>}
+      {hubMore && <div className="today-more">{hubSaid && <span className="small added-today" role="status">{hubSaid}</span>}<AddHubToday live={live} toast={toast} again={!!hubSaid} onAdded={setHubSaid}/></div>}
       <p className="muted small">{budget && extra ? `${extra.toLocaleString()} added today. ` : ''}Starts again {resetIn()}.</p>
       {hub.reads && (open || hub.reads.past) && <p className="muted small">{readsToday(hub.reads)}</p>}
       {shown.length > 0 && <><h4>By person</h4><ul>{shown.map(person => {

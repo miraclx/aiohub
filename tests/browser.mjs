@@ -710,12 +710,18 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   await today.getByRole('heading', {name: 'About 10,000 of 11,000 used today', exact: true}).waitFor(); await resetShown(today, `1,000 added today. Starts again ${RESET}.`);
   await hubGiven.getByRole('button', {name: 'Add 10% more for the hub'}).click(); await hubGiven.getByText('Added 1,000 to today’s budget: 10,000 of 12,000 used', {exact: true}).waitFor();
   await today.getByRole('heading', {name: 'About 10,000 of 12,000 used today', exact: true}).waitFor(); await shot(owner, '5h-needs-hub-added');
+  // Today offers the same, under the hub's own count (owner, 29 Dec; learned:D-CO-1): near its budget (80%) or at it, the same action
+  // and words, said in place there once pressed.
+  const hubToday = today.locator(':scope > .today-more'); await hubToday.getByRole('button', {name: 'Add 10% today for the hub'}).click();
+  await hubToday.getByText('Added 1,000 to today’s budget: 10,000 of 13,000 used', {exact: true}).waitFor(); await hubToday.getByRole('button', {name: 'Add 10% more for the hub'}).waitFor();
+  await today.getByRole('heading', {name: 'About 10,000 of 13,000 used today', exact: true}).waitFor(); await shot(owner, '5g-today-hub-added');
   sqlLocal(`DELETE FROM requests_people WHERE person = '#hub'; DELETE FROM requests WHERE hub = '${id}'`);
   // Nobody near their limit and the hub well within its budget: the headline alone, with the button; a tap shows the rest and the
   // settings, another folds them (a keyboard's Enter the same).
   const calm = async route => {const got = await route.fetch(), body = await got.json(); body.hub.today = {apps: [{app: 'Odin', count: 500}], people: [{id: 'ada', count: 100}]}; delete body.hub.reached; await route.fulfill({response: got, json: body});};
   await owner.route('**/api/state', calm); await owner.reload(); await today.getByRole('heading', {name: 'About 500 of 10,000 used today', exact: true}).waitFor();
   assert.deepEqual(await heads(), []); assert.equal(await today.locator('li').count(), 0); assert.equal(await more.getAttribute('aria-expanded'), 'false'); assert.equal(await budget.count(), 0);
+  assert.equal(await today.locator(':scope > .today-more').count(), 0, 'well within its budget: no Add 10% today for the hub');
   for (const size of SIZES) await looked(owner, '5g-today-quiet', ...size, today.locator('xpath=..'));
   await more.focus(); await owner.keyboard.press('Enter'); await budget.waitFor(); assert.deepEqual(await heads(), ['By person', 'By app']); assert.equal(await today.locator('li', {hasText: 'Ada'}).locator('.level-head > span:last-child').innerText(), 'about 100 of 1,000');
   await owner.keyboard.press('Enter'); await budget.waitFor({state: 'detached'}); assert.deepEqual(await heads(), []);
@@ -898,24 +904,6 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     assert.deepEqual(await owner.locator('.addons li strong').allTextContents(), order); assert.deepEqual(await owner.locator('.plays-bar .legend li').allTextContents(), legend);
     await top.getByRole('switch', {name}).click(); await top.locator('.found', {hasText: said}).waitFor();
     await owner.unroute('**/api/sources'); await owner.reload(); await owner.getByRole('heading', {name: 'Stream sources'}).waitFor();
-  }
-  // Whether each app plays the audio and subtitle the hub picked (learned:D-AU-2): under Hub, Playback, a line per app, its plays beside
-  // its name, and the window under them; nothing while no play is counted.
-  {
-    const c = (followed, switched, unsaid, nopick, later = 0) => ({followed, switched, unsaid, nopick, later});
-    await owner.route('**/api/tracks', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({since: Date.UTC(2026, 11, 29) / 1000, apps: [
-      {app: 'Odin', plays: 16, audio: c(14, 2, 0, 0), subtitle: c(9, 7, 0, 0, 3)}, {app: 'Strand', plays: 12, audio: c(0, 0, 9, 3), subtitle: c(0, 0, 12, 0)}]})}));
-    await owner.goto(BASE + '/#/hub/playback'); await owner.getByRole('heading', {name: 'Audio and subtitles in each app'}).waitFor();
-    const list = owner.getByRole('list', {name: 'Audio and subtitles in each app'});
-    assert.deepEqual(await list.locator('li').evaluateAll(rows => rows.map(row => [row.querySelector('strong')?.textContent, row.querySelector('p')?.textContent, row.querySelector(':scope > span')?.textContent])), [
-      ['Odin', 'Played the audio the hub picked in 14 of 16 plays, and the subtitle in 9 of 16. Changed partway through: subtitles in 3.', '16 plays'],
-      ['Strand', 'Doesn’t say which audio or subtitle it plays. Nothing picked by the hub: audio in 3.', '12 plays']]);
-    assert.equal(await owner.locator('.tracks + .foot').textContent(), 'Counted since 29 Dec.');
-    await shot(owner, '5p-track-counts');
-    await owner.unroute('**/api/tracks'); await owner.route('**/api/tracks', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({apps: []})}));
-    await owner.reload(); await owner.getByRole('heading', {name: 'In the player'}).waitFor(); await owner.waitForTimeout(300);
-    assert.equal(await owner.getByRole('heading', {name: 'Audio and subtitles in each app'}).count(), 0, 'nothing while no play is counted');
-    await owner.unroute('**/api/tracks'); await owner.goto(BASE + '/#/hub/sources'); await owner.getByRole('heading', {name: 'Stream sources'}).waitFor();
   }
   // A source whose manifest says it can be configured (learned:D-AD-1): Configure opens its own page (the install link with /configure) in a
   // new tab, and a field right there takes the new link it gives, checked as an added one is; the link itself never shown.

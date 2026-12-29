@@ -4,6 +4,13 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-29
 
+- **Add 10% today for the hub, on Today too.** Once the hub passes 80% of its daily budget, or reaches it, **Hub → Status → Today**
+  has **Add 10% today** right under the hub’s count, the same button **Needs a look** has. Press it as often as you need; it says
+  in place how much was added.
+- **Audio and subtitles in each app is gone.** The card added earlier today under **Hub → Playback** measured something the hub had
+  already learned: only Odin says which audio and subtitle it plays, so the other apps could only ever read “Doesn’t say”. The card
+  and its counting are removed, and what was counted is deleted within an hour of updating. The hub still picks each stream’s
+  starting audio and subtitle as before. Privacy says so. learned:D-AU-2.
 - **How each play went for the person.** Every time someone opens a title to play it, the hub now notes how it went for them:
   something to play on the first try, only after trying again, or nothing; whether it started playing within 10 minutes; and how
   long they waited. Counted by day and app, never the title or who. No page shows it yet: it's for the new Status and Sources rows.
@@ -29,11 +36,6 @@ Newest first. Dates are the commit dates on `main`.
   every 10 minutes, for both, and if any of those tries got a stream, it counts as found. And
   the hub no longer logs “no answer” for a backup request it called off itself because the other Stream server answered first.
   learned:D-AD-5.
-- **Which apps follow your Audio and Subtitles.** Under **Hub → Playback**, a new card, **Audio and subtitles in each app**, says
-  for each app whether it played the audio and subtitle the hub picked: “Played the audio the hub picked in 14 of 16 plays, and the
-  subtitle in 9 of 16.” It also says when the track changed partway through a play, when an app doesn’t say what it plays, and
-  plays where the hub had nothing to pick. Counted once a play, by app, for the last 30 days; never a title or a person. Privacy
-  says so. learned:D-AU-2.
 - **Name your servers.** Under **Hub → Status → Servers**, any server can have a name. A public one comes named by the uptime
   tracker; your own you can name yourself, Harbor or Home box, as you add it or under **Name** in its details, and your name wins.
   Each row now shows the server’s address under its name, so you always know which server it is. The lines under each list, the

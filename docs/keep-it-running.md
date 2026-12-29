@@ -111,8 +111,8 @@ jobs on time”, and **Show jobs** lists each job with when it ran and runs next
 
 **Today** shows what the hub has used so far today, by app and by person. When the day looks set to run past the budget, it says
 so early: “At today’s pace, it runs out in about 5 hours.” Its **Daily budget** is the most the hub may use in a day, 20,000
-requests to start with. Past 80% of it, **Needs a look** says how much is used, with **Add 10% today**, and you get a notification
-once that day. Once the budget is reached, nothing new plays for anyone until the day starts again at midnight UTC.
+requests to start with. Past 80% of it, **Needs a look** says how much is used, and both it and **Today** offer **Add 10% today**
+for the whole hub, right under the hub’s count on **Today**. You get a notification once that day. Once the budget is reached, nothing new plays for anyone until the day starts again at midnight UTC.
 [Daily limits](limits.md#daily-limits) has each person’s share.
 
 ## Backups and the Hub code

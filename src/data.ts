@@ -2053,34 +2053,6 @@ export function failedSaid(count: Pick<SourceCount, 'failed' | 'late' | 'asked'>
   if (!count.failed) return count.late ? `No answer in time on at least ${count.late.toLocaleString('en-US')} of ${of}` : '';
   return `Failed on ${count.failed.toLocaleString('en-US')} of ${of}${count.late ? ` · no answer in time on at least ${count.late.toLocaleString('en-US')}` : ''}`;
 }
-/* Whether each app plays the audio and subtitle the hub picked (worker/tracks.ts, tracksFound; learned:D-AU-2), for Hub, Playback: per
-   app, its plays (sittings) counted in the window, and for each kind how many played the hub's pick (`followed`), another (`switched`),
-   never said which (`unsaid`), had nothing picked to compare (`nopick`), and changed partway through (`later`); `since`, the first day
-   counted. Shown as a line per app (tracksSaid) and one line of the window (tracksWhen). */
-export interface TrackCount {followed: number; switched: number; unsaid: number; nopick: number; later: number}
-export interface TracksFound {apps: {app: string; plays: number; audio: TrackCount; subtitle: TrackCount}[]; since?: number}
-/* An app's line, in plain sentences (learned:D-AU-2): "Played the audio the hub picked in 14 of 16 plays, and the subtitle in 9 of 16."
-   (each out of the plays where the app said and the hub had picked), then only what happened: "Changed partway through: audio in 1,
-   subtitles in 3.", "Didn’t say which audio in 4, or which subtitle in 4." ("Doesn’t say which audio or subtitle it plays." for a kind
-   it never said in any play the hub picked for), "Nothing picked by the hub: subtitles in 10." `plays` is said beside its name. */
-export function tracksSaid({audio, subtitle}: Pick<TracksFound['apps'][number], 'audio' | 'subtitle'>) {
-  const n = (count: number) => count.toLocaleString('en-US'), out: string[] = [];
-  const a = audio.followed + audio.switched, s = subtitle.followed + subtitle.switched;
-  const picked = (word: string, c: TrackCount, of: number, first: boolean) => first ? `Played the ${word} the hub picked in ${n(c.followed)} of ${counted(of, 'play', 'plays')}` : `the ${word} in ${n(c.followed)} of ${n(of)}`;
-  if (a && s) out.push(`${picked('audio', audio, a, true)}, and ${picked('subtitle', subtitle, s, false)}.`);
-  else if (a || s) out.push(`${a ? picked('audio', audio, a, true) : picked('subtitle', subtitle, s, true)}.`);
-  // (Each said for both kinds at once: "audio in 1, subtitles in 3", either alone when the other has none.)
-  const both = (lead: string, x: number, y: number) => x || y ? `${lead}: ${[x ? `audio in ${n(x)}` : '', y ? `subtitles in ${n(y)}` : ''].filter(Boolean).join(', ')}.` : '';
-  out.push(both('Changed partway through', audio.later, subtitle.later));
-  // (Never said, of a kind: no play where the hub picked one had it said.)
-  const never = {audio: !a && audio.unsaid > 0, subtitle: !s && subtitle.unsaid > 0}, some = {audio: never.audio ? 0 : audio.unsaid, subtitle: never.subtitle ? 0 : subtitle.unsaid};
-  if (never.audio || never.subtitle) out.push(`Doesn’t say which ${never.audio && never.subtitle ? 'audio or subtitle' : never.audio ? 'audio' : 'subtitle'} it plays.`);
-  if (some.audio || some.subtitle) out.push(`Didn’t say ${[some.audio ? `which audio in ${n(some.audio)}` : '', some.subtitle ? `which subtitle in ${n(some.subtitle)}` : ''].filter(Boolean).join(', or ')}.`);
-  out.push(both('Nothing picked by the hub', audio.nopick, subtitle.nopick));
-  return out.filter(Boolean).join(' ');
-}
-/* Under the apps, the window: "Counted since 29 Dec." (the first day counted in the last 30). */
-export const tracksWhen = (found: Pick<TracksFound, 'since'>) => found.since ? `Counted since ${dayWord(found.since)}.` : '';
 export const defaultSettings = (): Settings => ({
   quality: 'balanced', maxSizeGb: 25, languages: ['English'], cachedFirst: true, search: 'balanced',
   subtitles: ['English'], subtitleMode: 'smart', audioMode: 'original', skip: true,

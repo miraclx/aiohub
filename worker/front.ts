@@ -29,7 +29,6 @@ import {budgetOf, charge, countAs, counting, exact, hubKnown, hubPast, known as 
 import type {Facts, Kin, Listed, Pair, Source} from './versions';
 import {airedYears, arranged, canonical, episodeFacts, exchanged, itemFacts, reportedId, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
-import {tracksCounted, tracksMarked} from './tracks';
 import {unpacked} from './here';
 import made from './clips.json';
 import {fitting} from './limit';
@@ -363,8 +362,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     // stopped a moment before, goes on as one, not two: shared, ownNow.)
     // (This device by its sign-in: two of one person's with the same name are two sittings. One with no screen, as a seat with none writes
     // (seatFor: a put-back, a watch session's lead) and rows from before screens were, is carried on.)
-    env.DB.prepare(`SELECT started, position, playing, paused, since, updated, parts, pauses, idle, reached, device, cut, still, tracks FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND (?5 OR (device = ?4 AND screen IN (?6, ''))) AND undone = 0 ORDER BY started DESC LIMIT 1`).bind(hub, seat.person, item, seat.on, counted ? 1 : 0, seat.screen),recordAt(env, seat, item)]), kind === 'mark' ? Promise.resolve('') : serverOf(env, seat, item, report.MediaSourceId)]);
-  const known = (found.results[0] ?? null) as Noted | null, latest = (sat.results[0] ?? null) as (Noted & {started: number; reached: number; device: string; cut: number; still: number; tracks: string | null}) | null;
+    env.DB.prepare(`SELECT started, position, playing, paused, since, updated, parts, pauses, idle, reached, device, cut, still FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND (?5 OR (device = ?4 AND screen IN (?6, ''))) AND undone = 0 ORDER BY started DESC LIMIT 1`).bind(hub, seat.person, item, seat.on, counted ? 1 : 0, seat.screen),recordAt(env, seat, item)]), kind === 'mark' ? Promise.resolve('') : serverOf(env, seat, item, report.MediaSourceId)]);
+  const known = (found.results[0] ?? null) as Noted | null, latest = (sat.results[0] ?? null) as (Noted & {started: number; reached: number; device: string; cut: number; still: number}) | null;
   // A file that runs longer than its listing (util.ts, pastListed): a report past the listed length by more than the margin says
   // so, and from then on the furthest second any report reached is kept (plays.over) and moved on as later ones go further. The
   // listed length itself stays as stored. `had`: how far it was known to run before this report. A tick is not a position.
@@ -420,11 +419,6 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // one word (`source`: sourceWord), each as the version record has it, none where it has none; all kept as they were when the version
   // played is not known. Not for a tick.
   const [playedId, playedAs, playedSubs, playedFrom] = played ? [played.id, played.d ?? null, played.u ?? null, played.w ?? null] : [null, null, null, null];
-  // Whether the app plays the audio and subtitle the hub picked for that version (tracks.ts; learned:D-AU-2): the sitting's marks as
-  // read, against what this report says and the version's pick, both read with the rest above. A change goes into the counts in this
-  // batch, ahead of the sitting's own write and only while that write holds (the marks still as read; a new sitting, still to be made).
-  // Not for a tick, nor a report counted for someone else in a watch session (the one who leads it counts the play).
-  const marking = kind === 'mark' || counted ? null : tracksMarked(goes ? goes.tracks : null, report, played ? {ai: played.ai, si: played.si} : null);
   // (After a cut, a second later at least, as its start is its key.)
   const begins = after ? Math.max(stamp, after.started + 1) : stamp;
   // A play begun (a start report, or the report that opens a sitting), for what the person got of the open of this title within the last
@@ -445,12 +439,11 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
       const reports = pausedNow ? goes.paused && count && count.at / 1000 >= goes.since ? count.n : 1 : same ? count?.n ?? 1 : 0; resting.delete(tally);
       // Started (rows.ts, STARTED): this sitting came to two minutes played with this report (for their see-now list, below).
       started ||= (playedOf(goes) ?? 0) < STARTED && (playedOf({parts: got.parts, started: goes.started, updated: stamp}) ?? 0) >= STARTED;
-      return [...(marking ? tracksCounted(env, hub, seat.app, goes.started, marking.delta, marking.first, 'EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND started = ?4 AND tracks IS ?5)', [hub, seat.person, item, goes.started, goes.tracks]) : []),
-        env.DB.prepare(`UPDATE sittings SET position = ?1, playing = ?2, reports = CASE WHEN ?20 THEN reports ELSE 0 END + ?15, pace = CASE WHEN ?20 THEN pace * max(0.0, 1 - (?5 - updated) / ${PACE}.0) ELSE 0 END + ?15, still = ?21, tracks = CASE WHEN tracks IS ?24 THEN ?25 ELSE tracks END,
+      return [env.DB.prepare(`UPDATE sittings SET position = ?1, playing = ?2, reports = CASE WHEN ?20 THEN reports ELSE 0 END + ?15, pace = CASE WHEN ?20 THEN pace * max(0.0, 1 - (?5 - updated) / ${PACE}.0) ELSE 0 END + ?15, still = ?21,
         played = CASE WHEN ?19 THEN ?5 WHEN playing AND NOT paused THEN CASE WHEN ?5 - updated <= ${PLAYING_HEARD} THEN ?5 ELSE updated END ELSE played END,
         paused = ?3, since = ?4, updated = ?5, place = ?6, net = ?7, parts = ?8, pauses = ?9, idle = ?10,
         version_id = coalesce(?16, version_id), version = CASE WHEN ?16 IS NULL THEN version ELSE ?17 END, subtitles = CASE WHEN ?16 IS NULL THEN subtitles ELSE ?22 END, source = CASE WHEN ?16 IS NULL THEN source ELSE ?23 END,
-        screen = CASE WHEN screen = '' THEN ?18 ELSE screen END WHERE hub = ?11 AND person = ?12 AND item = ?13 AND started = ?14`).bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started, reports, playedId, playedAs, seat.screen, playingNow, carry ? 1 : 0, still, playedSubs, playedFrom, goes.tracks, marking ? marking.text : goes.tracks)];
+        screen = CASE WHEN screen = '' THEN ?18 ELSE screen END WHERE hub = ?11 AND person = ?12 AND item = ?13 AND started = ?14`).bind(at, playing, pausedNow, from, stamp, where.place, where.net, kind === 'mark' ? `${got.parts.replace(/ ?marked/g, '')} marked`.trim() : got.parts, got.pauses, got.idle, hub, seat.person, item, goes.started, reports, playedId, playedAs, seat.screen, playingNow, carry ? 1 : 0, still, playedSubs, playedFrom)];
     }
     // A stop with no sitting under way opens none: nothing was watched just then. A tick as watched is a line of its own
     // (parts "marked"), so Activity still shows it.
@@ -461,10 +454,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     // One carrying on a cut sitting (`after`) begins where that one was last heard, so what played across the cut is this one's, and
     // says which it follows (for Trakt, one play across it: trakt.ts, briefRun).
     const carried = after && kind === 'progress' ? watched({...after, parts: `${after.position}-${after.position}`, duration: length, art: '', over}, kind, at, pausedNow, stamp, before, true).parts : `${at}-${at}`;
-    // (Its counts first, made only if it is: nothing newer of this device's, and no sitting of the title begun the same second.)
-    return [...(marking ? tracksCounted(env, hub, seat.app, begins, marking.delta, marking.first, "NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND screen IN (?6, '') AND undone = 0 AND started > ?7) AND NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND started = ?4)", [hub, seat.person, item, begins, seat.on, seat.screen, latest?.started ?? -1]) : []),
-      env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, reached, version, subtitles, follows, screen, played, still, version_id, source, tracks) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?4, ?4, ?9, ?10, ?11, ?13, ?14, ?15, ?16, ?17, CASE WHEN ?18 THEN ?4 ELSE 0 END, ?4, ?19, ?20, ?21 WHERE NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND screen IN (?17, '') AND undone = 0 AND started > ?12)`)
-      .bind(hub, seat.person, item, begins, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : carried, latest?.started ?? -1, reached, playedAs, playedSubs, after?.started ?? 0, seat.screen, playingNow, playedId, playedFrom, marking?.text ?? null)];
+    return [env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, reached, version, subtitles, follows, screen, played, still, version_id, source) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?4, ?4, ?9, ?10, ?11, ?13, ?14, ?15, ?16, ?17, CASE WHEN ?18 THEN ?4 ELSE 0 END, ?4, ?19, ?20 WHERE NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND screen IN (?17, '') AND undone = 0 AND started > ?12)`)
+      .bind(hub, seat.person, item, begins, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : carried, latest?.started ?? -1, reached, playedAs, playedSubs, after?.started ?? 0, seat.screen, playingNow, playedId, playedFrom)];
   };
   // Played or ticked here again, a title marked unwatched before (unmarked, below) is watched again: `unwatched` goes back to 0.
   // A row noted with no picture (their server did not answer then) is looked up once more, on its next start.
@@ -1376,16 +1367,14 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
    its way to their server (streams.ts, heardOf) says where it comes from, joined by its address (Path), of which only a hash is looked
    up (heardAt). Nothing of a label is read (people write their own label formats), nor a file's name; no address is kept.
    Each entry (Known): `d` the version in brief (versionOf), `s` its size in bytes, `r` its length in seconds (RunTimeTicks: AIOMetadata
-   gives the file's own when the stream addon reported one, else the listing's, learned:L-MK-02), `u` the subtitle said, `ai` and `si` the
-   audio and subtitle tracks the hub picked for them by index (-1 subtitles off; absent, none picked), for the counts of whether apps
-   play them (tracks.ts; learned:D-AU-2), `w` where it
+   gives the file's own when the stream addon reported one, else the listing's, learned:L-MK-02), `u` the subtitle said, `w` where it
    comes from in one word (sourceWord: the addon that found it), `by` the service's id, `a` the addon's name, `k` its type, `f` when it was first offered. `ids`:
    a server Id an app may name that is not the version's own (AIOMetadata gives the title's id to its first version: withDefaultSourceId),
    to it; `t` the title's id as the app asked (asTitle); `one` the version, when the latest answer held one alone. Merged into what was
    there (a version offered once stays, with its first `f`); written only when the answer says something this copy has not written in
    the last hour; gone after 30 days (forget.ts, VERSIONS_KEEP). One write a title opened, as the sizes kept before it took. */
 export const VERSIONS_KEEP = 30 * 86400;
-interface Known {d?: string; s?: number; r?: number; u?: string; ai?: number; si?: number; w?: string; by?: string; a?: string; k?: string; f?: number}
+interface Known {d?: string; s?: number; r?: number; u?: string; w?: string; by?: string; a?: string; k?: string; f?: number}
 interface Offered {v?: Record<string, Known>; ids?: Record<string, string>; t?: string; one?: string}
 const offeredAt = new Map<string, {items: string; at: number}>();
 /* A version in brief, for Activity: its resolution and its size ("1080p · 12.4 GB", "2160p", "3.1 GB"). The resolution from its
@@ -1410,7 +1399,7 @@ const SERVICE_NAMES: Record<string, string> = {realdebrid: 'Real-Debrid', debrid
    name, never its link (learned:D-AD-3). */
 export const sourceWord = (heard: Heard) => heard.a ? SOURCE_SAID[heard.a] ?? heard.a : heard.s ? SERVICE_NAMES[heard.s] ?? heard.s : undefined;
 type Given = {Id?: unknown; Type?: unknown; Size?: unknown; Path?: unknown; MediaStreams?: unknown; RunTimeTicks?: unknown; DefaultAudioStreamIndex?: unknown; aiostreams?: {id?: unknown}};
-async function offered(env: Env, seat: Seat, id: string, raw: string, given: string, keep: boolean, original?: string) {
+async function offered(env: Env, seat: Seat, id: string, raw: string, given: string, keep: boolean) {
   let sources: unknown;
   try {sources = (JSON.parse(raw) as {MediaSources?: unknown})?.MediaSources;} catch {return;}
   if (!Array.isArray(sources) || !sources.length) return;
@@ -1428,11 +1417,8 @@ async function offered(env: Env, seat: Seat, id: string, raw: string, given: str
     const at = sourceOf(source.Id as string), own = ownOf(source), key = own || at, from = heard[paths[n]], size = Number(source.Size), runs = Math.round(Number(source.RunTimeTicks) / 1e7);
     if (own && own !== at) ids[at] = own;
     const d = versionOf(source, from?.q ?? ''), w = from ? sourceWord(from) : undefined;
-    // (The audio picked, by the original language the answer's audio was picked by, none when it was not: startingAudio. A pick no
-    // longer made goes (null takes it out of what was there), so the counts never compare against an old one: tracks.ts.)
-    const seen = matched.get(own ? `o:${own}` : `p:${String(source.Path)}`), sub = seen ? subtitlePick(seen, seat.mode, wanted) : null, u = sub?.said ?? '';
-    const ai = seen && original !== undefined ? audioPick(seen, seat.sound, original, seat.audio) ?? null : null, si = sub?.index ?? null;
-    v[key] = {...(d ? {d} : {}), ...(Number.isSafeInteger(size) && size > 0 ? {s: size} : {}), ...(runs > 0 ? {r: runs} : {}), ...(u ? {u} : {}), ai: ai as number, si: si as number, ...(w ? {w} : {}), ...(from?.s ? {by: from.s} : {}), ...(from?.a ? {a: from.a} : {}), ...(from?.k ? {k: from.k} : {})};
+    const seen = matched.get(own ? `o:${own}` : `p:${String(source.Path)}`), u = seen ? subtitlePick(seen, seat.mode, wanted).said : '';
+    v[key] = {...(d ? {d} : {}), ...(Number.isSafeInteger(size) && size > 0 ? {s: size} : {}), ...(runs > 0 ? {r: runs} : {}), ...(u ? {u} : {}), ...(w ? {w} : {}), ...(from?.s ? {by: from.s} : {}), ...(from?.a ? {a: from.a} : {}), ...(from?.k ? {k: from.k} : {})};
     if (typeof source.Path === 'string') addresses[key] = source.Path;
   });
   const keys = Object.keys(v);
@@ -1443,7 +1429,7 @@ async function offered(env: Env, seat: Seat, id: string, raw: string, given: str
   if (known && known.items === patch && Date.now() - known.at < 3_600_000) return;
   if (offeredAt.size > 5000) offeredAt.clear();
   offeredAt.set(key, {items: patch, at: Date.now()});
-  const first = JSON.stringify({v: Object.fromEntries(keys.map(own => [own, {...Object.fromEntries(Object.entries(v[own]).filter(([, value]) => value !== null)), f: now()}])), ...(Object.keys(ids).length ? {ids} : {}), t: id, ...(one ? {one} : {})});
+  const first = JSON.stringify({v: Object.fromEntries(keys.map(own => [own, {...v[own], f: now()}])), ...(Object.keys(ids).length ? {ids} : {}), t: id, ...(one ? {one} : {})});
   // What was there, under what was just said (each version's first `f` stays as it was).
   await env.DB.prepare('INSERT INTO versions (hub, person, item, at, items) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (hub, person, item) DO UPDATE SET at = excluded.at, items = json_patch(json_patch(excluded.items, versions.items), ?6)')
     .bind(seat.hub, seat.person, item, now(), first, patch).run();
@@ -3197,11 +3183,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) text = await rightFirst(env, live, asked[1], text, named, pair, facts, kin, asked[2]?.toLowerCase() === '/playbackinfo' ? got => ctx.waitUntil(logged('noteSubtitles', noteSubtitles(env, live!.hub, live!.person, got))) : undefined);
   // The audio each version starts with, by the person's Audio (startingAudio, above), then the subtitle, which goes by that audio, and the
   // user an app reads, by their Subtitles (subtitled, above).
-  // (`original`: what the audio was picked by, for the version record's pick: none when no version had a choice to make.)
-  let original: string | undefined;
   if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && text.includes('"MediaSources"')) {
     text = namedTracks(text);
-    if (live.sound !== 'file' && choosable(text)) text = startingAudio(text, live, original = await originalFor(text, facts, kin));
+    if (live.sound !== 'file' && choosable(text)) text = startingAudio(text, live, await originalFor(text, facts, kin));
     text = startingSubtitles(text, live);
   }
   if (live && request.method === 'GET' && upstream.status === 200 && type.includes('json')) {
@@ -3213,7 +3197,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   }
   // What is known of each version (the version record, offered): from their server's answer, and the app's for the subtitle each starts
   // with; with each version's stream address, kept from their server's answer to a play (see keepStreams).
-  if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && theirs.includes('"MediaSources"')) {const shown = text; ctx.waitUntil(logged('offered', offered(env, live, asked[1], theirs, shown, !!asked[2] && live.kind === VIA, original)));}
+  if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && theirs.includes('"MediaSources"')) {const shown = text; ctx.waitUntil(logged('offered', offered(env, live, asked[1], theirs, shown, !!asked[2] && live.kind === VIA)));}
   // Strand reads a file's own subtitle tracks from the file ("In this file"): the server's list of them is left out for it, after the
   // choice above was made and kept (ownSubtitlesOut; learned:L-PL-08).
   if (asked && live && !gateSays && upstream.status === 200 && type.includes('json') && STRAND.test(live.app) && text.includes('"MediaStreams"')) text = ownSubtitlesOut(text);

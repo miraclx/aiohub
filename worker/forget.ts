@@ -15,7 +15,8 @@
    past PAIR_KEEP (front.ts), the clips past CLIP_HOLD, circle sign-ins and Quick Connect codes that ended, and the request counts past
    REQUESTS_KEEP days (requests.ts). Each is read with its own age or end, so one left until the day's run is never used; and each lives
    minutes or a few a day is written, so a day of them is a few rows: none needs the five-minute run.
-   Once, at the first of these hourly looks to find it not done (TRACKS_GONE in `runs`): the Track counts deleted (forgetTracks, below). */
+   Once, at the first of these hourly looks to find it not done (TRACKS_GONE in `runs`): the Track counts deleted (forgetTracks, below).
+   And once the same way (TRACK_COUNTS_GONE): the counts of whether apps play the audio and subtitle the hub picked (forgetTrackCounts). */
 import type {Env} from './util';
 import {FIVE_MINUTES, firstIn, logged, now} from './util';
 import {pruned} from './source';
@@ -35,9 +36,10 @@ const SHOWN_KEEP = 30 * DAY, CREDITS_KEEP = 180 * DAY, ROW_DAYS_KEEP = 400 * DAY
    to the next hour. */
 export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
   if (!firstIn(time, 3_600_000, every)) return;
-  // (One read for both: when this last ran, and whether the Track counts are gone.)
-  const at = now(), runs = (await env.DB.prepare('SELECT job, at FROM runs WHERE job IN (?, ?)').bind(FORGET, TRACKS_GONE).all<{job: string; at: number}>()).results, last = runs.find(row => row.job === FORGET);
+  // (One read for all three: when this last ran, and whether each of the once-only deletes is done.)
+  const at = now(), runs = (await env.DB.prepare('SELECT job, at FROM runs WHERE job IN (?, ?, ?)').bind(FORGET, TRACKS_GONE, TRACK_COUNTS_GONE).all<{job: string; at: number}>()).results, last = runs.find(row => row.job === FORGET);
   if (!runs.some(row => row.job === TRACKS_GONE)) await logged('tracks', forgetTracks(env, at));
+  if (!runs.some(row => row.job === TRACK_COUNTS_GONE)) await logged('track counts', forgetTrackCounts(env, at));
   if (last && at - last.at < DAY - EARLY) return;
   await env.DB.batch([...TABLES.map(([table, column]) => env.DB.prepare(`DELETE FROM ${table} WHERE hub IN (SELECT id FROM hubs) AND ${column} < ?`).bind(at - KEEP)),
     pruned(env), env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(STREAM_KIND, `${STREAM_KIND}~`, at - STREAM_KEEP),
@@ -68,4 +70,18 @@ export async function forgetTracks(env: Env, at = now()) {
     env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(TRACKS_GONE, at)]);
   console.log(JSON.stringify({tracks: {deleted: gone.meta.changes}}));
   return gone.meta.changes;
+}
+/* The counts of whether each app plays the audio and subtitle the hub picked deleted, once (owner, 29 Dec: "Remove it?" "Yes";
+   learned:D-AU-2). From 29 Dec 2026 the hub counted them by hub, app and day (track_counts, migrations/0124) for a card under Hub,
+   Playback, and kept each sitting's marks (sittings.tracks); it repeated what the Track counts had measured (above, learned:L-PL-10),
+   and both the card and the counting went the same day. Every count goes, and every mark: the marks only on sittings heard from since
+   the counting began (TRACKS_SINCE), as none before it has one, by the hub's sittings by time (sittings_recent). In one batch with its
+   marker, so it never runs again; run again, it would find none. The table and the column stay, empty: migrations only add. */
+export const TRACK_COUNTS_GONE = 'once:track-counts', TRACKS_SINCE = Date.UTC(2026, 11, 29) / 1000;
+export async function forgetTrackCounts(env: Env, at = now()) {
+  const [counts, marks] = await env.DB.batch([env.DB.prepare('DELETE FROM track_counts'),
+    env.DB.prepare('UPDATE sittings SET tracks = NULL WHERE hub IN (SELECT id FROM hubs) AND updated >= ? AND tracks IS NOT NULL').bind(TRACKS_SINCE),
+    env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(TRACK_COUNTS_GONE, at)]);
+  console.log(JSON.stringify({trackCounts: {deleted: counts.meta.changes, marks: marks.meta.changes}}));
+  return counts.meta.changes + marks.meta.changes;
 }
