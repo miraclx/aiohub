@@ -12313,7 +12313,7 @@ test('Needs a look told: each new line sent once to the notification address, na
     sql(`UPDATE hubs SET data = json_set(data, '$.budget', 100, '$.defaults.dailyShare', 5) WHERE id = '${one.hub}'`); past(0); past(9, two);
     notified.calls = []; await look(at); assert.deepEqual(notified.calls, [], 'the first look notes what is there');
     // (Kept by the person, the day and their whole: a limit of 5 with nothing added.)
-    assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(`${two.id} limit ${new Date(at).toISOString().slice(0, 10)} 5`));
+    assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(`${two.id} limit ${day} 5`));
     past(9); at += 60_000; await look(at); assert.deepEqual(limits(), [], 'not before its quarter hour');
     at += 900_000; await look(at); assert.deepEqual(limits(), [`${one.name}: Reached today’s limit.`]); assert.ok(!notified.calls.some(call => call.body.startsWith(`${two.name}: `)), 'what was there at first is never told');
     const [call] = notified.calls.filter(one_ => one_.body.endsWith('limit.')); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-test', 'AIOHub: Needs a Look']);
@@ -12358,7 +12358,7 @@ test('Needs a look told: someone reaching their limit, given more today and reac
     used(110); at += 900_000; await look(at); assert.deepEqual(theirs(), [`${one.name}: Reached today’s limit.`, `${one.name}: Reached today’s limit, with what was added today.`]);
     for (let n = 0; n < 3; n++) {used(111 + n); at += 900_000; await look(at);} assert.equal(theirs().length, 2, 'once for that whole');
     const told = Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).filter(key => key.startsWith(`${one.id} limit `)).sort();
-    assert.deepEqual(told, [`${one.id} limit ${new Date(at).toISOString().slice(0, 10)} 100`, `${one.id} limit ${new Date(at).toISOString().slice(0, 10)} 110`]);
+    assert.deepEqual(told, [`${one.id} limit ${day} 100`, `${one.id} limit ${day} 110`]);
     // Its kind is the manager's "Someone reached their daily limit" switch, as before.
     assert.deepEqual(sql(`SELECT kind FROM notes_sent WHERE hub = '${one.hub}' AND key LIKE '${one.id} limit %' GROUP BY kind`), [{kind: 'needs'}]);
   } finally {
@@ -12384,7 +12384,7 @@ test('Needs a look told: the hub at its daily budget is one line of its own, nam
     sql(`UPDATE requests SET count = 100 WHERE day = '${day}' AND hub = '${id}'`);
     at += 900_000; await look(at); assert.equal(lines().length, 1); assert.match(lines()[0], LINE);
     const [call] = notified.calls.filter(one => LINE.test(one.body)); assert.deepEqual([call.path, call.headers.title], ['/notify/ntfy.sh/needs-hub-test', 'AIOHub: Needs a Look']);
-    assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(`#hub budget ${new Date(at).toISOString().slice(0, 10)} 100`));
+    assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(`#hub budget ${day} 100`));
     notified.calls = []; at += 900_000; await look(at); assert.deepEqual(lines(), [], 'not again while it stays');
     // A tenth more for today: the reached line goes; past 80% of the new whole (110), the near line for it is told at once, with what is
     // left (learned:D-NT-9).
@@ -12428,7 +12428,7 @@ test('Needs a look told: the hub near its daily budget once for each day and who
     // At 80%: told once, the hub's own line alone, naming nobody, under the budget's switch; kept by the day.
     total(800); at += 900_000; await look(at); assert.equal(near().length, 1, notified.calls.map(call => call.body).join('\n'));
     assert.deepEqual(NEAR.exec(near()[0]).slice(1, 4), ['800', '1,000', '200']); assert.deepEqual(reached(), []);
-    const key = `#hub near ${new Date(at).toISOString().slice(0, 10)} 1000`; assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(key));
+    const key = `#hub near ${day} 1000`; assert.ok(Object.keys(JSON.parse(sql("SELECT items FROM rows_cache WHERE kind = 'needs'")[0].items).told).includes(key));
     assert.deepEqual(sql(`SELECT kind, key, delivered FROM notes_sent WHERE hub = '${id}' AND key = '${key}'`), [{kind: 'needs', key, delivered: 1}]);
     // The address's line is that send's now: through, after the refused test.
     const shown = (await shownHomes()).failover.notify; assert.equal(shown.result, 'ok'); assert.ok(shown.at >= refused.at, JSON.stringify([shown, refused]));
@@ -12440,9 +12440,10 @@ test('Needs a look told: the hub near its daily budget once for each day and who
     assert.deepEqual((await owner('POST', '/api/hub/extra', {})).body.extra, 100);
     notified.calls = []; total(1000); at += 900_000; await look(at); assert.equal(near().length, 1); assert.deepEqual(NEAR.exec(near()[0]).slice(1, 4), ['1,000', '1,100', '100']);
     notified.calls = []; total(1050); at += 900_000; await look(at); assert.deepEqual(near(), [], 'once for that whole');
-    // The next day (by the look's own day), near again: told again, against the whole with what was added (1,100).
-    const today = new Date(at).toISOString().slice(0, 10); do {at += 6 * 3_600_000; total(1000); await look(at);} while (new Date(at).toISOString().slice(0, 10) === today);
-    assert.equal(near().length, 1); assert.deepEqual(NEAR.exec(near()[0]).slice(1, 4), ['1,000', '1,100', '100']);
+    // Its day is the day today's counts are for (requests.ts, today), so a look whose own clock has passed midnight, against the same
+    // counts and whole, tells nothing new.
+    const today = new Date(at).toISOString().slice(0, 10); do {at += 6 * 3_600_000; total(1050); await look(at);} while (new Date(at).toISOString().slice(0, 10) === today);
+    assert.deepEqual(near(), [], 'the same counts and whole, however the look’s clock moves');
   } finally {
     notified.status = 200;
     sql(`UPDATE hubs SET data = '${before.replaceAll("'", "''")}' WHERE id = '${id}'; DELETE FROM requests WHERE hub = '${id}'; DELETE FROM requests_people WHERE hub = '${id}'; DELETE FROM rows_cache WHERE kind = 'needs'`);

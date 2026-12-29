@@ -530,7 +530,9 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const total = hubToday(counts.results as CountRow[], hub.id), reached = budget > 0 && total.count >= budget + total.extra;
   // Near the budget (src/data.ts, hubNear: past 80% of it with what was added for today, and not at it). Near and reached are each told
   // once for each day and whole (the budget with what was added today: learned:D-NT-9), so after Add 10% today they can be told again.
-  const near = budget > 0 && !reached && hubNear(total.count, budget + total.extra), day = new Date(time * 1000).toISOString().slice(0, 10), ceiling = `${day} ${budget + total.extra}`;
+  // The day is the one the counts were read for (requests.ts, today: countsQuery), so a key names the counts and whole it was worked out
+  // from; the look's own time is the same day but at the turn of it (and in the tests, whose looks move their clock on hours at a time).
+  const near = budget > 0 && !reached && hubNear(total.count, budget + total.extra), day = today(), ceiling = `${day} ${budget + total.extra}`;
   // The hub's own lines (src/data.ts, hubNeedsOf): old setups still there past 30 days, by server; no backup in BACKUP_EVERY (7 days).
   const fact = facts.results[0] as {created: number; backupAt: number | null; left: number; names: string | null} | undefined, name = namer(fact?.names, data.hostNames);
   const late = fact?.left ? [...new Set((await leftShown(env, hub.id)).filter(one => one.late).map(one => one.host))].map(host => ({host, name: name(`https://${host}`)})) : [];

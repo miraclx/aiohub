@@ -1329,7 +1329,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   never again for one whole, however long it stays, and never just because time passed. A person's two limit lines are free of their
   kind's day-long hold (`last`), as a left player is: their key says when they may come again. Someone's line on the manager's page
   keeps its key `limit`; only what is told carries the day and the whole (hubKindOf reads both, and the old `budget` and `limit` kept
-  before this change).
+  before this change). The day in the manager's and the hub's keys is the one today's counts were read for (requests.ts, today),
+  so a key names the counts and whole it came from (a look at the turn of the day, or a test's look whose clock runs hours ahead of its
+  counts, keeps the same key while the counts stand).
 - Mine, beyond the owner's words: a raise that leaves them past 80% of the new whole (Add 10% today at 100% leaves them at about 91%) is
   told the near line for the new whole at once, rather than nothing until they reach it, saying what is left: "More was added to today’s
   limit. You’ve used 91% of it, with 9% left." The near line always says what is left now ("You’ve used 82% of today’s limit, with 18%

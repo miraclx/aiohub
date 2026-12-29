@@ -9,7 +9,8 @@
    last look, or not within a day: each line still there has its time kept (by hub, rows_cache '#hub', NEEDS, `told`, by person and what it
    is about, the same however its words change), so it is never sent again while it stays, nor within a day of going if it comes back.
    Someone's reached line and the hub's near and reached lines are about the day and the whole they are measured against (`limit <day>
-   <whole>`, `near <day> <whole>`, `budget <day> <whole>`: the limit or budget with what was added today), so after Add 10% today the new
+   <whole>`, `near <day> <whole>`, `budget <day> <whole>`: the day today's counts are for, the limit or budget with what was added
+   today), so after Add 10% today the new
    whole is told of again, near and reached, once each; never again for one whole (owner, 29 Dec: learned:D-NT-9). A raise that leaves the
    hub past 80% of its new whole tells its near line at once, with what is left.
    The first look at a hub (no row yet) notes what is there and sends nothing: those lines are not new, and are on the page already.
