@@ -14,7 +14,7 @@ import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
 import {TRENDING_RATED as TRENDING_SEARCH, everyoneOf, everyoneServed, folderOf} from './everyone';
 import {READY, STREAMS, SUBSOURCE_AT, manifestsStale, streamsOf, variantOf, type Streamed} from './streams';
 import {goingHere, placePick} from './foryou';
-import {saved} from './kept';
+import {SETTLE, saved} from './kept';
 import {exported, keeping, keptFile, sent as sendHistory, sentState, switchedAll, switchedTo} from './history';
 import type {Going, Pick} from './foryou';
 import {MOMENTS, momentsOf} from './moments';
@@ -999,14 +999,25 @@ async function dropHome(env: Env, hub: string, owner: string, kind = 'catalogs')
    them from the setup they are on (so with its poster settings applied). Kept per hub, per person (the hub's own page as the hub) and
    per row, with the fingerprint of what that row was last sent as: a save that changes one row asks AIOMetadata for that row only. */
 const PREVIEW_KEEP = 3600, PREVIEW_WAIT = 8000, PREVIEWS_AT_ONCE = 4, PREVIEW = 'preview:';
+/* A row is asked for only as its setup holds it (a fingerprint in the hub's copy of it: not yet while the sync is still under way), and
+   not within SETTLE (kept.ts) of a save that made it new or changed it: the one rule for everything that reads what a person's setup
+   says, as the copies their apps are answered from keep nothing in that time either (kept.ts, saved). AIOMetadata 4.3.2 answers a TMDB
+   search it does not hold as TMDB's search with nothing asked, the most popular films (addon/lib/getCatalog.ts:1092, 1108-1112), and
+   each running copy of it may read a setup as it was for 30 seconds after a save (addon/lib/configCache.ts:21; the save refreshes only
+   the copy that took it, configApi.js:859-862). On 29 Dec a row of a country's films, asked about two seconds after the save that
+   added it, came back as Spider-Man, Interstellar and Home Alone, and was kept for PREVIEW_KEEP as that row's posters, while the
+   person's apps had the country's (learned:L-AM-09). Meanwhile the last look kept for a row stays, and `again` tells the page when to
+   look. */
 // The kinds that begin with PREVIEW, as a range of the table's key (a LIKE reads every row kept for them).
 const PREVIEW_TO = 'preview;';
 /* `now`: what the hub's or a group's first Right now row holds, as most people will see it; `going`: everything going on, in the
    order the rows take it (foryou.ts, goingHere), for its other Right now rows and its kinds of pick; `off`, the kinds it was worked
    out without, so a kind switched on since is not said to have nothing. */
 type Said = {name: string; kind: string; key: string; why?: Pick['why']; parts?: Pick['parts']; score?: number; each?: true; posters: string[]};
-export interface Previews {rows: Record<string, string[]>; now?: Said | null; going?: Said[]; off?: string[]; barred?: boolean}
-export async function previews(site: Env, hub: {id: string; data: string}, person?: string, group?: string): Promise<Previews> {
+export interface Previews {rows: Record<string, string[]>; again?: number; now?: Said | null; going?: Said[]; off?: string[]; barred?: boolean}
+/* (`test`: the test run may say it is that much later, and how long a save takes to settle, both in ms: x-test-later and x-test-settle
+   in api.ts. There the wait is none unless it says one, as its stand-in AIOMetadata answers from a save at once.) */
+export async function previews(site: Env, hub: {id: string; data: string}, person?: string, group?: string, test?: {later: number; settle: number}): Promise<Previews> {
   const data = JSON.parse(hub.data) as HubData, env = hosted(site, data);
   if (!env.AIOM_ORIGIN) return {rows: {}};
   const who = person ?? (group ? groupOwner(group) : HUB_OWNER);
@@ -1031,18 +1042,20 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
   const vault: Vault = new Map((secrets.results as {owner: string; kind: string; value: string}[]).map(row => [`${row.owner}/${row.kind}`, row.value]));
   // A person's rows come from whichever Home setup they are on: their own, their group's, or the hub's, each put together from the
   // changes of each level (src/data.ts, rowsOf; homes.ts).
-  let rows = hubHome(data), owners = [HUB_OWNER], served: Served | null = null, trakt = false, limit: Limit = 'all', waiting = (_row: Row) => false;
+  let rows = hubHome(data), owners = [HUB_OWNER], served: Served | null = null, limit: Limit = 'all', waiting = (_row: Row) => false;
   if (person) {
     const row = found.results[0] as {mine: string; grp: string; theirs: string} | undefined;
     if (!row) return {rows: {}};
-    const mine = JSON.parse(row.mine) as Kept & {trakt?: boolean; settings?: Partial<Settings>}, theirs = JSON.parse(row.theirs) as Level, shared = homeAbove(data, theirs);
+    const mine = JSON.parse(row.mine) as Kept & {settings?: Partial<Settings>}, theirs = JSON.parse(row.theirs) as Level, shared = homeAbove(data, theirs);
     // Their own setup is made under their content limit (see plainOf): the rows are looked up as it holds them.
     limit = {...data.defaults, ...theirs.settings, ...mine.settings}.limit ?? 'all';
     off = offOf(settingsOf(data.defaults, theirs.settings, mine.settings));
     const viaHub = !!env.TRAKT_CLIENT_ID && !((await held<{again?: boolean}>(env, vault, hub.id, person, LINK)) ?? {again: true}).again;
-    // Only where the row is (its catalog id) matters here, never the address itself.
-    served = vault.has(`${person}/${ROWS}`) ? {at: 'https://hub.invalid', trakt: viaHub, lists: vault.has(`${person}/mdblist`)} : null; trakt = !!mine.trakt;
-    const has = {trakt: trakt || viaHub, lists: vault.has(`${person}/mdblist`), watched: viaHub || vault.has(`${person}/mdblist`) || !!(plays.results[0] as {played?: number} | undefined)?.played, interest: !!(plays.results[0] as {fetched?: number} | undefined)?.fetched, synced: !!(plays.results[0] as {synced?: number} | undefined)?.synced, kids: {...data.defaults, ...theirs.settings, ...mine.settings}.limit === 'kids'};
+    // Only where the row is (its catalog id) matters here, never the address itself. Their Trakt is the hub's connection alone, as the
+    // sync has it (syncPlayers, hubTrakt): a `trakt` flag kept from when AIOMetadata's own Trakt was read had the preview ask for
+    // AIOMetadata's Trakt rows, which their setup does not hold.
+    served = vault.has(`${person}/${ROWS}`) ? {at: 'https://hub.invalid', trakt: viaHub, lists: vault.has(`${person}/mdblist`)} : null;
+    const has = {trakt: viaHub && !!served, lists: vault.has(`${person}/mdblist`), watched: viaHub || vault.has(`${person}/mdblist`) || !!(plays.results[0] as {played?: number} | undefined)?.played, interest: !!(plays.results[0] as {fetched?: number} | undefined)?.fetched, synced: !!(plays.results[0] as {synced?: number} | undefined)?.synced, kids: {...data.defaults, ...theirs.settings, ...mine.settings}.limit === 'kids'};
     rows = rowsOf(mine, shared, has, sharesFor(sharesFrom(shares.results))); owners = [person, groupOwner(row.grp), HUB_OWNER];
     // A row of theirs that can't be filled yet has nothing to picture: its line says why (learned:D-RW-4). Not asked for.
     waiting = item => TRAKT_IDS.has(item.id) && !reaches(item.id, has);
@@ -1085,14 +1098,20 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
   if (!made && !standIn) return {rows: {}, ...shownNow};
   const out: Record<string, string[]> = {}, fresh: {row: string; sig: string; posters: string[]}[] = [];
   const before = new Map((kept.results as {kind: string; at: number; items: string}[]).map(row => [row.kind.slice(PREVIEW.length), {at: row.at, ...JSON.parse(row.items) as {sig: string; posters: string[]}}]));
-  const where = (row: Row) => plainOf(row, true, trakt, served, limit, picks, off);
+  const where = (row: Row) => plainOf(row, true, false, served, limit, picks, off);
   // A hub or group Home keeps places for a person's own rows; only a person has anything in them.
-  const time = now(), wanted: {row: Row; setup: Catalogs; from: {type: string; id: string}}[] = [
+  const time = now() + Math.floor((test?.later ?? 0) / 1000), settle = (test ? test.settle : SETTLE) / 1000, wanted: {row: Row; setup: Catalogs; from: {type: string; id: string}}[] = [
     ...(made ? rows.filter(row => row.on && !waiting(row) && where(row)).slice(0, 16).map(row => ({row, setup: made!, from: where(row)!})) : []),
     ...(standIn?.uuid ? lone.map(row => ({row, setup: standIn, from: {type: 'all', id: customId(sharedServed(row.id.slice(7)))}})) : [])];
+  let again = 0;
   await inTurn(wanted.map(({row, setup, from}) => async () => {
-    const sig = (await sha(`${setup.uuid}/${setup.shape?.[`${from.type}/${from.id}`] ?? `v${setup.v}`}`)).slice(0, 16), had = before.get(row.id);
+    const print = setup.shape?.[`${from.type}/${from.id}`];
+    if (setup.shape && !print) return;
+    const sig = (await sha(`${setup.uuid}/${print ?? `v${setup.v}`}`)).slice(0, 16), had = before.get(row.id);
     if (had?.sig === sig && time - had.at < PREVIEW_KEEP) {out[row.id] = had.posters; return;}
+    // (A setup saved twice in a second is numbered a second on, so `v` may run a little ahead of the clock: never more than the wait.)
+    const settling = Math.min(settle, settle - (time - setup.v));
+    if (had?.sig !== sig && settling > 0) {if (had) out[row.id] = had.posters; again = Math.max(again, Math.ceil(settling)); return;}
     const answer = await fetch(`${setup.at ?? env.AIOM_ORIGIN}/stremio/${setup.uuid}/catalog/${from.type}/${from.id}.json`, {headers: {accept: 'application/json', 'user-agent': 'AIOHub/1.0'}, signal: AbortSignal.timeout(PREVIEW_WAIT)}).catch(() => null);
     const metas = answer?.status === 200 ? ((await answer.json().catch(() => null)) as {metas?: {poster?: string}[]} | null)?.metas ?? [] : [];
     const posters = metas.map(meta => meta.poster).filter((poster): poster is string => typeof poster === 'string' && poster.startsWith('https://')).slice(0, 20);
@@ -1104,7 +1123,7 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
     // Rows no longer shown are let go after a day.
     env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind >= ? AND kind < ? AND at < ?').bind(hub.id, who, PREVIEW, PREVIEW_TO, time - 86400),
   ]);
-  return {rows: out, ...shownNow};
+  return {rows: out, ...(again ? {again} : {}), ...shownNow};
 }
 
 /* One piece of work on a hub's setups at a time. Two at once can each make or save the same setup and leave the hub holding

@@ -621,7 +621,7 @@ const standIn = async (request, answer) => {
   if (request.url.startsWith('/api/config/')) {
     const home = fake.homes.get(request.url.split('/').pop()); if (!home || (home.server ?? 'one') !== on || home.password !== body.password) return send(401, {});
     if (request.url.includes('/load/')) return send(200, {success: true, config: {...home.config, keptByTheServer: true}});
-    if (request.url.includes('/update/')) {if (body.baseVersion !== home.config.configVersion) return send(409, {}); home.config = {...body.config, configVersion: home.config.configVersion + 1}; return send(200, {success: true});}
+    if (request.url.includes('/update/')) {if (body.baseVersion !== home.config.configVersion) return send(409, {}); home.before = home.config; home.savedAt = Date.now(); home.config = {...body.config, configVersion: home.config.configVersion + 1}; return send(200, {success: true});}
     if (request.url.includes('/delete-user/')) {fake.homes.delete(request.url.split('/').pop()); return send(200, {success: true});}
   }
   // What the hub asks of AIOStreams for someone's streams (worker/streams.ts), each ask kept whole (`streamAsks`: which server, the path as
@@ -636,9 +636,16 @@ const standIn = async (request, answer) => {
     if (how?.status) {answer.writeHead(how.status, {'content-type': 'application/json'}); return answer.end(typeof how.body === 'string' ? how.body : JSON.stringify(how.body ?? {}));}
     return send(200, streamed[1] === '/manifest.json' ? {id: 'com.aiostreams', resources: ['stream', 'subtitles'], server: on} : {streams: [{name: `from ${on}`, url: `https://files.example/${on}.mkv`}]});
   }
-  // A row's titles, told apart by setup, so whose answer came back shows.
+  // A row's titles, told apart by setup, so whose answer came back shows. A TMDB search the setup does not hold is answered as AIOMetadata
+  // answers one (4.2.3, getCatalog.ts): TMDB's search with nothing asked, the most popular titles. `lag` (ms): for that long after a
+  // save the setup is read as it was before it, as one of AIOMetadata's running copies may still hold it (lib/configCache.ts).
   const row = /^\/stremio\/([^/]+)\/catalog\/([^/]+)\/([^/]+)\.json$/.exec(request.url);
-  if (row) {fake.catalogs.push(`${row[1]}/${row[2]}/${row[3]}`); return send(200, {metas: [1, 2].map(n => ({poster: `https://img.test/${row[1]}/${row[3]}/${n}.jpg`}))});}
+  if (row) {
+    fake.catalogs.push(`${row[1]}/${row[2]}/${row[3]}`);
+    const home = fake.homes.get(row[1]), config = home && fake.lag && Date.now() - (home.savedAt ?? 0) < fake.lag ? home.before ?? home.config : home?.config;
+    const unheld = row[3].startsWith('tmdb.discover.') && config && !config.catalogs?.some(item => item.id === row[3] && item.type === row[2]);
+    return send(200, {metas: [1, 2].map(n => ({poster: `https://img.test/${row[1]}/${unheld ? 'popular' : row[3]}/${n}.jpg`}))});
+  }
   // AIOStreams' own manifest, with no setup: what a server standing by is asked (worker/check.ts, light).
   if (request.url === '/stremio/manifest.json') return send(200, {id: 'com.aiostreams', server: on});
   if (request.url.startsWith('/stremio/')) return send(200, {metas: []});
@@ -4909,6 +4916,35 @@ test('a save brings a few setups in step at once, and nobody waits on rows that 
   const again = await look('/api/previews?person=dee');
   assert.notEqual(playerOf('Dee')[0], oldAt); assert.ok(again.asked.length > 0); assert.notEqual(again.rows['trending-movies'][0], old);
   assert.equal((await owner('DELETE', '/api/people/dee')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+});
+/* 29 Dec (learned:L-AM-09): a row of a country's films, just added to someone's Home, showed on the site as Spider-Man, Interstellar and
+   Home Alone, while their apps had the country's films. The site asked their setup for the row about two seconds after the save that
+   added it; AIOMetadata, still reading the setup as it was before (`fake.lag`), answered a TMDB search it did not hold with TMDB's most
+   popular films, and the hub kept that as the row's posters for an hour. */
+test('a row just added is pictured by what their setup holds, never by what AIOMetadata answers before the save reaches it', async () => {
+  const NG = 'country.ng.movies', CATALOG = 'tmdb.discover.movie.country-ng-movies.aiohub', kept = () => sql(`SELECT kind FROM rows_cache WHERE person = 'lou' AND kind = 'preview:${NG}'`);
+  const blank = {rows: null, settings: {}, can: {arrange: true, add: true, playback: false}, trakt: false, lists: false};
+  assert.equal((await owner('PUT', '/api/people/lou', {...blank, name: 'Lou', groupId: 'mein'})).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
+  const look = async (headers = {}) => {fake.catalogs = []; const body = (await owner('GET', '/api/previews?person=lou', undefined, headers)).body; return {...body, asked: fake.catalogs.splice(0).filter(one => one.endsWith(`/${CATALOG}`))};};
+  assert.equal((await look()).again, undefined, 'nothing waits on a setup saved before');
+  const state = (await owner('GET', '/api/state')).body.hub, me = state.people.find(item => item.id === 'lou');
+  assert.equal((await owner('PUT', '/api/people/lou', {...blank, name: me.name, groupId: me.groupId, rows: [{id: NG, title: 'Movies from Nigeria', kind: 'Movies', source: 'TMDB', origin: 'own', on: true}, ...state.rows], v: me.v})).status, 200);
+  // Saved here, not yet sent to her setup: not asked, as her setup does not hold it.
+  const early = await look(); assert.deepEqual(early.asked, []); assert.equal(early.rows[NG], undefined);
+  // Sent, and AIOMetadata still answering from the setup as it was: not asked yet, the page told when to look.
+  fake.lag = 60000; assert.deepEqual(await syncAll(), {state: 'ok'});
+  assert.ok(catalogsOf('Lou').some(item => item.id === CATALOG && item.metadata.discover.params.with_origin_country === 'NG'));
+  const settle = {'x-test-settle': '60000'}, soon = await look(settle);
+  assert.deepEqual(soon.asked, []); assert.equal(soon.rows[NG], undefined); assert.ok(soon.again >= 55 && soon.again <= 60, String(soon.again)); assert.deepEqual(kept(), []);
+  // What the hub did before: asked at once, and shown (and kept) the most popular films.
+  const before = await look(); assert.deepEqual(before.asked.length, 1); assert.match(before.rows[NG][0], /\/popular\//);
+  sql(`DELETE FROM rows_cache WHERE person = 'lou' AND kind = 'preview:${NG}'`);
+  // Settled: asked once, her row's own titles, kept.
+  fake.lag = 0;
+  const later = await look({...settle, 'x-test-later': '61000'});
+  assert.equal(later.asked.length, 1); assert.equal(later.again, undefined); assert.ok(later.rows[NG].every(poster => poster.includes(`/${CATALOG}/`)), JSON.stringify(later.rows[NG]));
+  assert.deepEqual(kept().length, 1); assert.deepEqual((await look()).rows[NG], later.rows[NG]);
+  assert.equal((await owner('DELETE', '/api/people/lou')).status, 200); assert.deepEqual(await syncAll(), {state: 'ok'});
 });
 // Under load the Pick back up test lost a pick this way (kept logs of 4 Dec): the push after an account change read the picks, a
 // cron run picked and flagged within that second, and the push, done, let go of every flag up to the second it began.

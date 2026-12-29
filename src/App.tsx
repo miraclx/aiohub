@@ -100,8 +100,10 @@ function Hubbed() {
         if (!asWho()) managed.set(false); saved.current = null; forgetReal(); seenAs.current = ''; show(null); setPhase('out'); setOpen(await call<{signup: boolean; code: boolean; hub?: string; proof?: string}>('GET', '/api/open').catch(() => null));
       }
     };
-    // What each Home row really holds, fetched beside the page and drawn when it arrives.
-    const look = () => void call<{rows: Record<string, string[]>} & Going>('GET', '/api/previews').then(found => {showReal(found.rows); showGoing('', found); if (shown.current) show(structuredClone(shown.current));}, () => {});
+    // What each Home row really holds, fetched beside the page and drawn when it arrives; looked at again when the hub says a row
+    // just saved can be asked for (`again`, seconds: worker/native.ts, SETTLE).
+    let lookAgain: number | undefined;
+    const look = () => void call<{rows: Record<string, string[]>; again?: number} & Going>('GET', '/api/previews').then(found => {showReal(found.rows); showGoing('', found); if (shown.current) show(structuredClone(shown.current)); clearTimeout(lookAgain); if (found.again) lookAgain = window.setTimeout(look, found.again * 1000);}, () => {});
     /* Bringing the player apps in step runs beside the page, one run at a time. Asking while a run is under way asks for one more
        run after it, so whatever was saved meanwhile is sent too. `loud` runs (after a save) say how it went; the one on opening the
        site speaks only if something is wrong, and a problem it already mentioned is not repeated. */

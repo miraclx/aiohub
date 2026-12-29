@@ -68,7 +68,9 @@ import {FINISHED_AT, NEAR_END} from '../src/data';
    of a list asked for in hundreds, 500 at most of all films and shows). COPIES, EACH_PERSON: the most one person may have kept, in copies
    and bytes, seen to as each is written; less when a hub has many people using it: SITE (siteOf) shared out among those who did something in
    the last AGE (kept_people). SITE is also the most the whole site keeps, seen to once an hour (prune): the database holds 500 MB. WAIT: how long a
-   request waits to hear of a copy. */
+   request waits to hear of a copy. SETTLE: how long AIOMetadata may still answer from a person's setup as it was before a change
+   (each running copy of it keeps a setup half a minute: learned:L-AM-09), doubled; the site's previews of their rows wait the same
+   (native.ts, previews). */
 export const RECIPE = 2, FRESH = 5 * 60_000, AGE = 3 * 86_400_000, SETTLE = 60_000, PATIENCE = 20_000, MOST = 1_800_000, WAIT = 1000;
 const BASE = '{{aiohub:base}}', PERSON = '{{aiohub:person}}', LIVES = 60_000, COPIES = 150, EACH_PERSON = 8_000_000, GONE = 3 * 3_600_000, DEAD = 600_000, RECENT = 15 * 60_000;
 /* Pages past Home (see the top): REFRESH, how long an answer that did not change goes without being written again; FOUND, how long

@@ -21,6 +21,11 @@ Newest first. Dates are the commit dates on `main`.
   from it. Nigeria had four lists of its own as well; they’re gone from the choices. Any of them already on a Home stays there, in
   its place, as a row added by link. To keep a list for your hub, add it by its link on the hub’s Home, and everyone gets it.
   **Shape Home** says how to give everyone a row, and how people share their own lists. learned:D-RW-5.
+- **A row you just added shows its own posters.** On the site, a row added a moment ago could show the wrong films, like Spider-Man,
+  Interstellar and Home Alone on a row of a country’s films, and keep them for an hour, while your apps had the right ones. Right
+  after a save, AIOMetadata can answer for a few seconds as if the row weren’t there yet, and then it sends its most popular films. Now
+  the site waits a minute before showing a new or changed row’s posters, as your apps’ saved Homes already did, then shows them by
+  itself. learned:L-AM-09.
 
 ## 2026-12-29
 

@@ -3025,7 +3025,8 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     if (first === 'previews' && method === 'GET') {
       // A group's Home as someone in it starts with comes from the group's own setup (see homes in native.ts), for its manager.
       const group = !who.person ? url.searchParams.get('group') || undefined : undefined;
-      return reply(await previews(env, who.hub, who.person ?? (group ? undefined : url.searchParams.get('person') || undefined), group));
+      const test = TESTING(env) ? {later: Number(request.headers.get('x-test-later')) || 0, settle: Number(request.headers.get('x-test-settle')) || 0} : undefined;
+      return reply(await previews(env, who.hub, who.person ?? (group ? undefined : url.searchParams.get('person') || undefined), group, test));
     }
     // The rows the player puts first on a person's Home (Continue Watching, Next Up, Upcoming), as their own server has them now (approws.ts; learned:D-HM-4): a person's
     // own, or, for the manager, anyone's in this hub. Read only when one is opened on the site; nothing is kept.

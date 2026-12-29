@@ -652,6 +652,45 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `worker/turn.ts`, `tests/aiom.test.mjs`, `docs/dev/graph.md`, `docs/dev/flows.md`
 - Re-check: after an AIOMetadata update (the override chain in cacheWrapCatalog), or when a row's inputs move off or onto a clock.
 
+### L-AM-09 For half a minute after a change AIOMetadata may answer from the setup as it was, and a search it doesn't hold comes back as the most popular titles
+- Tags: aiom, rows, site, kept
+- Seen: first on 4 Dec, building the kept copies (kept.ts, `saved`, commit 1b858709): after a person's setup was saved, or a
+  tracker's change made, AIOMetadata could answer by the setup as it was for about half a minute. Noted then in kept.ts alone, never
+  here; the copies their apps are answered from keep nothing for SETTLE (60 seconds) after either. Seen again on prod, 29 Dec: a
+  member added a country's films row (a TMDB search) to their Home; on the site it showed Spider-Man, Interstellar and Home Alone (its
+  kept preview: 20 posters, the same titles as TMDB's popular films that week), while their apps had that country's films. The
+  Worker's log: the save, its sync (the setup written, AIOMetadata answering 200), then the site's preview about one to three
+  seconds later. The same steps for the country's shows row a few seconds on came back right. The preview had no such wait, and the
+  row's fingerprint was already the new one, so the wrong answer was kept as the row's for its hour (D-HM-5). Their apps were not in
+  that window (their Apple TV opened Home about eight minutes on); no other kept preview of the hub's 267 held that list.
+- Evidence: AIOMetadata 4.3.2, the version the hub's server reports (its /health; source at tag v4.3.2, commit f321aa7, kept
+  privately):
+  - addon/lib/getCatalog.ts:1089-1112: a `tmdb.discover.*` catalog is looked up in the setup by id and type (1092); with none found its
+    parameters are empty (1108-1112), so TMDB's discover answers with its defaults, the most popular titles, as a 200. The catalog route
+    (addon/index.ts:5097-5140) has no 404 for a catalog the setup lacks, and catalog answers carry no ETag (index.ts:534-538), so
+    nothing in an answer says which setup made it.
+  - addon/lib/configCache.ts:21: each running copy keeps a setup it read in memory for 30 seconds (CONFIG_MEMORY_TTL_SEC), over a
+    shared copy of 300 (line 19). A save (addon/lib/configApi.js:859-862) writes the shared copy and its own memory only; nothing tells
+    the others. And a read already under way when the save lands can write the old setup back (getOrLoad: `set` leaves it in flight),
+    into the shared copy too, for up to 300 seconds.
+- Confidence: the wrong answer, its timing and the code are seen; which of the two paths gave it is not (how many copies that server
+  runs is not known from outside: its answers say nothing of it). The server is a public one the hub does not run.
+- Rule (mine, 30 Dec, not the owner's): one wait for everything that reads what a person's setup says, kept.ts's SETTLE. The site's
+  preview asks for a row only once the hub's copy of the setup holds it (its fingerprint), and not within SETTLE of a save that made
+  it new or changed it: its last look stays meanwhile, and the answer says when to look again (`again`), which the page does.
+- Root, not the hub's to fix: in AIOMetadata, a catalog a setup does not hold should answer empty, and a save should reach every
+  running copy. Drafted as an issue for cedya77/aiometadata (kept privately); not sent: it waits for the owner's OK. With the first,
+  a stale read gives nothing, which the hub never keeps (kept.ts; previews keep only a real answer), so apps would be safe too: today an
+  app's own ask in that window gets whatever AIOMetadata answers. An app learns its rows from the setup itself, so a new row mostly
+  shows nothing yet rather than the wrong titles; the preview, asking for the row by its id, met the fallback head on.
+- Led to (30 Dec): holding the preview to the setup's fingerprints showed one more way it asked for a row the setup lacks: a person's
+  old `trakt` flag (from when AIOMetadata's own Trakt was read) made it ask AIOMetadata's Trakt rows (trakt.watchlist and the like)
+  where their setup has the hub's. Their Trakt is now the hub's connection alone in the preview too, as in the sync.
+- Code: `worker/kept.ts` (SETTLE, saved), `worker/native.ts` (previews), `worker/api.ts` (previews route), `src/App.tsx`,
+  `src/pages.tsx` (PersonPage, GroupView), `tests/aiom.test.mjs`
+- Re-check: after an AIOMetadata update (its config cache, or how a catalog it doesn't hold is answered), or if the hub's setups move
+  to a server whose cache is set longer.
+
 ### D-AM-1 Everybody's rows are the hub's, with a stand-in each
 - Decided: by the owner (step 3 of docs/dev/graph.md, approved); built 8 Dec.
 - Reason: Trending, Top Rated, Popular and the Mixed Genre folders were each person's AIOMetadata setup's, on its own cache: nothing
@@ -3469,6 +3508,18 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 
 ## Home rows and shared lists
 
+
+### D-HM-5 A row's preview on the site is kept an hour, by hub, viewer and row, and asked again when the row changes
+- Decided: by a builder on 20 Nov (commit 3f9479ae, "saving says Saved at once"), not by the owner; written here 30 Dec.
+- Reason: every Home page opened asked AIOMetadata for each row's first posters, up to 16 at a time, and a save asked for all of them
+  again. Keeping each row's posters with the fingerprint of what that row was last sent as asks only for a row that changed; the hour
+  (PREVIEW_KEEP) bounds how far a row that changes by itself (Trending, a search by popularity) can drift from what the apps show.
+- Rule: kept in rows_cache by hub, person (the hub's own page as the hub, a group's as the group) and row; only a real answer is kept
+  (an empty or failed one is asked again next time); let go a day after the row is last shown; a row that changed is asked again at
+  once, except within SETTLE of the save that changed it (learned:L-AM-09). What is kept is AIOMetadata's answer as it came: the hub
+  cannot check it against the row (nothing in a catalog answer says which setup made it).
+- Code: `worker/native.ts` (previews, PREVIEW_KEEP), `src/ui.tsx` (addReal, showReal)
+- Re-check: if a page's asks of AIOMetadata become a cost to watch, or the hour is seen to show rows staler than the apps.
 
 ### D-RW-1 Up Next is offered only where the app's own Next Up can't cover it
 - Decided: 8 Dec, by the owner.

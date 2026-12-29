@@ -287,7 +287,7 @@ flowchart LR
 about 4 seconds for a sync under way, then goes ahead. After an update the cron resends one hub every other run. Refresh call:
 at once after each resend that wrote a setup (one made while an app waits, by the next cron run), 5 seconds, one retry at the next turn.
 
-**Kept:** settings, and each setup's id, password (encrypted) and fingerprint, by hub, group or person, until removed; row previews 1 hour by hub, viewer and row.
+**Kept:** settings, and each setup's id, password (encrypted) and fingerprint, by hub, group or person, until removed; row previews 1 hour by hub, viewer and row (a row is asked only once its setup holds it, and a row just saved a minute on: learned:L-AM-09, D-HM-5).
 A setup left behind: its server, id and password (encrypted), 30 days; then only its server and since when, 30 days more.
 
 ## 8. The day

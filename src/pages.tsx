@@ -1632,12 +1632,13 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
   // Their own rows (Trakt, lists, a Home of their own) get real posters too, from the setup they are on.
   const [, redraw] = useState(0);
   useEffect(() => {
-    let on = true;
-    const look = () => void live.call<{rows: Record<string, string[]>}>('GET', `/api/previews?person=${encodeURIComponent(id)}`).then(found => {if (on) {addReal(found.rows, id); redraw(count => count + 1);}}, () => {});
+    let on = true, again: number | undefined;
+    // (A row just saved is pictured once it can be asked for: `again`, worker/native.ts, SETTLE.)
+    const look = () => void live.call<{rows: Record<string, string[]>; again?: number}>('GET', `/api/previews?person=${encodeURIComponent(id)}`).then(found => {if (on) {addReal(found.rows, id); redraw(count => count + 1); clearTimeout(again); if (found.again) again = window.setTimeout(look, found.again * 1000);}}, () => {});
     addReal({}, id); look();
     // Once the apps are brought in step, their setup may hold something else: looked at again.
     window.addEventListener('aiohub-synced', look);
-    return () => {on = false; window.removeEventListener('aiohub-synced', look);};
+    return () => {on = false; clearTimeout(again); window.removeEventListener('aiohub-synced', look);};
   }, [id, person?.v]);
   // (An address that is no one's: mistyped, or someone removed.)
   if (!person) return <p className="empty">No one in the hub has this address. <a className="link" href="#/">Back to people</a></p>;
@@ -1712,10 +1713,10 @@ function GroupView(page: PageProps & {id: string; tab: string; group: Group; mem
   // Its Home with the posters someone in it starts with (see /api/previews): kept apart from any person's own posters.
   const [, redraw] = useState(0), key = `#g:${id}`;
   useEffect(() => {
-    let on = true;
-    const look = () => void live.call<{rows: Record<string, string[]>} & Going>('GET', `/api/previews?group=${encodeURIComponent(id)}`).then(found => {if (on) {addReal(found.rows, key); showGoing(key, found); redraw(count => count + 1);}}, () => {});
+    let on = true, again: number | undefined;
+    const look = () => void live.call<{rows: Record<string, string[]>; again?: number} & Going>('GET', `/api/previews?group=${encodeURIComponent(id)}`).then(found => {if (on) {addReal(found.rows, key); showGoing(key, found); redraw(count => count + 1); clearTimeout(again); if (found.again) again = window.setTimeout(look, found.again * 1000);}}, () => {});
     look(); window.addEventListener('aiohub-synced', look);
-    return () => {on = false; window.removeEventListener('aiohub-synced', look);};
+    return () => {on = false; clearTimeout(again); window.removeEventListener('aiohub-synced', look);};
   }, [id, group.v]);
   return <>
     <a className="back" href="#/">← People</a>
