@@ -2059,7 +2059,7 @@ export function leadSaid(lead: Lead, time: number, whose: 'their' | 'your') {
   return whose === 'your' ? `${app} ${state}. ${busy ? 'Leave that screen or close the app' : 'Leave the player'} to save your limit, which ${when}.`
     : `${app} ${state}. ${busy ? 'Leaving that screen or closing the app' : 'Leaving the player'} saves their limit, which ${when}.`;
 }
-/* Where the stretch goes, for a screen reader beside the share used: "about 100% by the end of Attack on Titan", or by the reset. */
+/* Where the stretch goes, for a screen reader beside the share used: "about 100% by the end of The Long Night", or by the reset. */
 export const leadTo = (lead: Lead) => lead.kind === 'playing' && lead.title ? `by the end of ${lead.title}` : lead.kind === 'playing' ? 'by the end of this play' : 'by the time it starts again';
 
 /* The hub's database past 70% of today's reads (worker/reads.ts): on Needs a look and told once a day, `when` the day starts again
