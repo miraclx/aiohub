@@ -1688,14 +1688,14 @@ await sheet.getByRole('button', {name: 'Close'}).click();
   for (const size of SIZES) await looked(guest, '5h-own-daily-limit', ...size);
   // Her own bar for today under it, a share of her own limit only, and, when her count is headed past it, the line in her words: never a
   // count and never the hub's budget (learned:D-CO-5).
-  await own.getByRole('progressbar', {name: 'Today: 0% of your daily limit used', exact: true}).waitFor(); assert.equal(await own.locator('.lead-line').count(), 0);
+  const ownToday = guest.locator('.own-today'); await ownToday.getByRole('progressbar', {name: 'Today: 0% of your daily limit used', exact: true}).waitFor(); assert.equal(await ownToday.locator('.lead-line').count(), 0);
   {
     const now = Math.round(await guest.evaluate(() => Date.now()) / 1000);
     const busy = async route => {const got = await route.fetch(), body = await got.json(); body.hub.ownToday = {used: 40, lead: {kind: 'busy', until: now + 6 * 3600, out: now + 3 * 3600 + 60, devices: ['Nuvio · Mac'], ends: 100}}; await route.fulfill({response: got, json: body});};
     await guest.route('**/api/state', busy); await guest.reload();
-    await own.getByRole('progressbar', {name: 'Today: 40% of your daily limit used, about 100% by the time it starts again', exact: true}).waitFor();
-    await own.locator('.lead-line').getByText('Nuvio on your Mac is busy while nothing plays. Leave that screen or close the app to save your limit, which runs out in about 3 hours at this pace.', {exact: true}).waitFor();
-    assert.equal(await own.getByText(/budget|%|\d,\d{3}/).count(), 0, 'no counts and no budget, said or shown');
+    await ownToday.getByRole('progressbar', {name: 'Today: 40% of your daily limit used, about 100% by the time it starts again', exact: true}).waitFor();
+    await ownToday.locator('.lead-line').getByText('Nuvio on your Mac is busy while nothing plays. Leave that screen or close the app to save your limit, which runs out in about 3 hours at this pace.', {exact: true}).waitFor();
+    assert.equal(await ownToday.getByText(/budget|%|\d,\d{3}/).count(), 0, 'no counts and no budget, said or shown');
     for (const size of SIZES) await looked(guest, '5h-own-today-lead', ...size);
     await guest.unroute('**/api/state', busy);
   }
