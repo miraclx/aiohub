@@ -23,6 +23,19 @@ const shownNow = () => SHIFT ? Date.now() : 0;
 const open = async () => {const context = await newContext({viewport: {width: 390, height: 844}, colorScheme: 'dark'}), page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); return page;};
 const shot = async (page, name) => {if (shots) await page.screenshot({path: `${shots}/real-${name}.png`, fullPage: true});};
 const toast = page => page.locator('.toast span');
+/* Drags by its grip a row of a list to just under the top of `to`, as a person would: the grip pressed where it is once the list holds
+   still (rows still drawing their pictures move under a pointer aimed at where the grip was), the drag seen begun (the row marked
+   `dragging`) before the pointer moves, and let go only once the page has drawn the pointer's last place (dnd-kit sorts the list on the
+   frames after a move: let go before one, on a loaded machine, the row stays where it was and nothing is saved; browser, Order saved,
+   30 Dec). */
+const dragTo = async (page, grip, to) => {
+  let from = await grip.boundingBox();
+  for (let n = 0; n < 40; n++) {await page.waitForTimeout(50); const now = await grip.boundingBox(); if (now.x === from.x && now.y === from.y) break; from = now;}
+  const target = await to.boundingBox(), x = from.x + from.width / 2, frames = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.mouse.move(x, from.y + from.height / 2); await page.mouse.down(); await page.locator('li.dragging').first().waitFor({state: 'attached'});
+  for (let step = 1; step <= 12; step++) {await page.mouse.move(x, from.y + (target.y + 4 - from.y) * step / 12); await page.waitForTimeout(30);}
+  await frames(); await page.mouse.up();
+};
 /* What the page puts on the clipboard, from now until it is next loaded: a stand-in for the clipboard that keeps each value written
    (`copiedOn`), read back with `copied`. The page's own Copy buttons write through navigator.clipboard as on any device. */
 const copiedOn = page => page.evaluate(() => {const seen = []; window.copiedSeen = seen; Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: async text => {seen.push(text);}}});});
@@ -85,6 +98,10 @@ const stateOf = async page => asRead((await page.evaluate(async () => (await fet
 const RESET = '{reset}', inAbout = seconds => seconds < 3600 ? 'in under an hour' : (hours => hours === 1 ? 'in about an hour' : `in about ${hours} hours`)(Math.round(seconds / 3600));
 const resetPattern = (line, words, whole) => {const pattern = line.split(RESET).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(`(?:${words})`); return new RegExp(whole ? `^${pattern}$` : pattern);};
 const resetSaid = (line, whole = true, at = Date.now()) => {const now = at / 1000; return resetPattern(line, [...new Set([-60, 0, 60].map(by => inAbout(86400 - (now + by) % 86400)))].join('|'), whole);};
+// `pageNow`: a page's own clock. The manager's pages run about three minutes ahead of this process from the Health checks on (Background
+// work's page on a clock moved on: a page's clock is its context's, so every page of the manager's moved with it), so a line drawn by
+// them is read by theirs (failed within three minutes of a half hour: "in under an hour" where this process still said "about an hour").
+const pageNow = page => page.evaluate(() => Date.now());
 const resetShown = async (scope, line, whole = true) => {
   const found = scope.getByText(resetPattern(line, 'in under an hour|in about an hour|in about \\d+ hours', whole)).first(); await found.waitFor();
   // (By the page's own clock: a page whose context had its clock installed and moved on, as the live checks do, is ahead of this one.)
@@ -628,17 +645,17 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   await budget.fill('10000'); await budget.press('Enter'); await budgetReset.waitFor(); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 0, undefined, undefined]);
   // 40% for everyone: 4,000 requests a day each, about 10 hours at 400 an hour. Nothing is saved while it moves.
   await slider.waitFor(); assert.ok(await slider.isEnabled()); assert.equal(await hint(), none('each person on this hub'));
-  await slider.fill('40'); assert.match(await hint(), resetSaid(`40% · about 10 hours of watching a day. A share of the hub’s daily budget for each person on this hub, counted on their own. ${after}`));
+  await slider.fill('40'); assert.match(await hint(), resetSaid(`40% · about 10 hours of watching a day. A share of the hub’s daily budget for each person on this hub, counted on their own. ${after}`, true, await pageNow(owner)));
   await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 0, undefined, undefined], 'nothing saved while it moves');
   await slider.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor(); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, undefined]); assert.equal(await row.getByRole('button', {name: 'Reset Daily limit to default'}).count(), 0, 'back at the default, nothing to reset');
   await owner.reload(); await openToday(); await slider.waitFor(); assert.equal(await slider.inputValue(), '40'); assert.equal(await row.locator('output').innerText(), '40%');
   // A group follows the hub's, said as the hub's.
   await owner.goto(BASE + `/#/group/${familyId}/settings`); await slider.waitFor(); assert.equal(await slider.inputValue(), '40'); assert.deepEqual(await owner.locator('.settings').first().locator('h3').evaluateAll(all => all.map(one => one.firstChild.textContent)), ['Name', 'Pause playing', 'Daily limit', 'Make a copy']);
-  assert.match(await hint(), resetSaid(`40% · about 10 hours of watching a day. A share of the hub’s daily budget for each person on the hub, counted on their own. ${after}`)); await row.locator('.from').getByText('Everyone', {exact: true}).waitFor();
+  assert.match(await hint(), resetSaid(`40% · about 10 hours of watching a day. A share of the hub’s daily budget for each person on the hub, counted on their own. ${after}`, true, await pageNow(owner))); await row.locator('.from').getByText('Everyone', {exact: true}).waitFor();
   // A person's own: theirs alone, here moved with the keyboard (each key a step of 5%). No limit is the far left, on purpose, and
   // reset follows the group again.
   await owner.goto(BASE + '/#/person/ada/settings'); await slider.waitFor(); assert.match(await row.evaluate(one => one.previousElementSibling.textContent), /^Pause playing/); await slider.fill('5'); await slider.blur(); await toast(owner).filter({hasText: 'Daily limit saved'}).waitFor();
-  assert.match(await hint(), resetSaid(`5% · about 1 hour of watching a day. A share of the hub’s daily budget for this person, counted on their own. ${after}`)); await row.getByRole('button', {name: 'Reset Daily limit to Family'}).waitFor(); await shot(owner, '5f-daily-limit');
+  assert.match(await hint(), resetSaid(`5% · about 1 hour of watching a day. A share of the hub’s daily budget for this person, counted on their own. ${after}`, true, await pageNow(owner))); await row.getByRole('button', {name: 'Reset Daily limit to Family'}).waitFor(); await shot(owner, '5f-daily-limit');
   await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, 5]);
   await slider.focus(); await owner.keyboard.press('ArrowRight'); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, 10]);
   for (const size of SIZES) await looked(owner, '5f-daily-limit', ...size);
@@ -661,7 +678,7 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   assert.equal(await more.innerText(), 'Show everyone, apps and the budget'); assert.equal(await more.getAttribute('aria-expanded'), 'false'); assert.equal(await budget.count(), 0, 'the settings are behind it too');
   for (const size of SIZES) await looked(owner, '5g-today-near', ...size, today.locator('xpath=..'));
   await more.click(); assert.equal(await more.innerText(), 'Show less'); assert.equal(await more.getAttribute('aria-expanded'), 'true'); assert.deepEqual(await heads(), ['By person', 'By app']); await budget.waitFor(); await slider.waitFor();
-  assert.match(await owner.locator('.today-about').innerText(), resetSaid(`The most this hub uses in a day. Once it’s reached, nothing new plays until the day starts again, ${RESET}; browsing still works. A daily limit is a person’s share of it.`));
+  assert.match(await owner.locator('.today-about').innerText(), resetSaid(`The most this hub uses in a day. Once it’s reached, nothing new plays until the day starts again, ${RESET}; browsing still works. A daily limit is a person’s share of it.`, true, await pageNow(owner)));
   assert.equal(await today.locator('ul').last().locator('li', {hasText: 'Other'}).locator('p').innerText(), 'Posters and the like, asked for by apps that don’t say which they are.'); assert.equal((await today.locator('ul').first().locator('li').last().innerText()).trim(), 'Others: too few to count yet');
   for (const size of SIZES) await looked(owner, '5g-today', ...size, today.locator('xpath=..'));
   await owner.unroute('**/api/state', another);
@@ -698,13 +715,13 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   assert.equal(await owner.locator('.card.needs > ul > li').first().evaluate(el => el.classList.contains('with-action')), true, 'on top'); await shot(owner, '5h-needs-hub-near');
   sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 10000)`);
   await owner.goto(BASE + '/#/'); await owner.reload(); await nearing.waitFor({state: 'detached'}); const capped = owner.locator('.card.needs > ul > li.with-action', {hasText: 'The hub reached today’s budget.'}); await capped.waitFor();
-  assert.match(await capped.getByRole('link').innerText(), resetSaid(`The hub reached today’s budget. Plays start again ${RESET}.`)); assert.equal(await capped.getByRole('link').getAttribute('href'), '#/hub/status');
+  assert.match(await capped.getByRole('link').innerText(), resetSaid(`The hub reached today’s budget. Plays start again ${RESET}.`, true, await pageNow(owner))); assert.equal(await capped.getByRole('link').getAttribute('href'), '#/hub/status');
   assert.equal(await owner.locator('.card.needs > ul > li').first().evaluate(el => el.classList.contains('with-action')), true, 'on top'); await shot(owner, '5h-needs-hub');
   await owner.goto(BASE + '/#/hub/status'); await capped.waitFor(); assert.equal(await owner.locator('.card.needs').count(), 1, 'one Needs a look on Health');
   // At its budget (as near it, 80%), Today shows everything by itself: everyone, the apps and the settings.
   assert.equal(await more.getAttribute('aria-expanded'), 'true', 'open by itself'); assert.deepEqual(await heads(), ['By person', 'By app']); await budget.waitFor();
   for (const size of SIZES) await looked(owner, '5g-today-open', ...size, today.locator('xpath=..'));
-  assert.match(await owner.locator('.card.needs > ul > li').first().getByRole('link').innerText(), resetSaid(`The hub reached today’s budget. Plays start again ${RESET}.`), 'on top on Health');
+  assert.match(await owner.locator('.card.needs > ul > li').first().getByRole('link').innerText(), resetSaid(`The hub reached today’s budget. Plays start again ${RESET}.`, true, await pageNow(owner)), 'on top on Health');
   await capped.getByRole('button', {name: 'Add 10% today for the hub'}).click(); const hubGiven = owner.locator('.card.needs > ul > li.with-action', {hasText: 'to today’s budget'});
   await hubGiven.getByText('Added 1,000 to today’s budget: 10,000 of 11,000 used', {exact: true}).waitFor(); await capped.waitFor({state: 'detached'});
   await today.getByRole('heading', {name: 'About 10,000 of 11,000 used today', exact: true}).waitFor(); await resetShown(today, `1,000 added today. Starts again ${RESET}.`);
@@ -1072,10 +1089,8 @@ await owner.setViewportSize({width: 390, height: 844}); await shot(owner, '5c-hu
     // Dragging one row places that row alone: right after the row now before it; nothing else moves or changes.
     const shownBefore = await owner.locator('.rows > li h3').allTextContents();
     await owner.setViewportSize({width: 390, height: 2000}); await owner.locator('.rows').evaluate(list => window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - 450));
-    {const [from, to] = [await groupRow('James Bond').getByRole('button', {name: 'Move James Bond'}).boundingBox(), await owner.locator('.rows .row:not(.fixed)').first().boundingBox()];
-      await owner.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await owner.mouse.down();
-      for (let step = 1; step <= 12; step++) {await owner.mouse.move(from.x + from.width / 2, from.y + (to.y + 4 - from.y) * step / 12); await owner.waitForTimeout(30);}
-      await owner.mouse.up(); await toast(owner).filter({hasText: 'Order saved'}).waitFor(); await owner.setViewportSize({width: 390, height: 844});}
+    await dragTo(owner, groupRow('James Bond').getByRole('button', {name: 'Move James Bond'}), owner.locator('.rows .row:not(.fixed)').first());
+    await toast(owner).filter({hasText: 'Order saved'}).waitFor(); await owner.setViewportSize({width: 390, height: 844});
     const moved = await familySaved(group => group.home?.some(change => change.id === 'sg.bond'), 'one row placed');
     assert.deepEqual(moved.home.map(change => change.id), ['top-movies', 'trending-series', 'sg.bond']); const placed = moved.home.find(change => change.id === 'sg.bond');
     assert.deepEqual(Object.keys(placed), ['id', 'after']);
@@ -1558,10 +1573,7 @@ await guest.getByRole('switch', {name: 'Show Recently Watched on Home'}).click()
 const changed = await savedMe(me => me.rows, 'her own'); assert.equal(changed.rows.find(row => row.id === 'recently-watched').on, false); assert.deepEqual(changed.home, [{id: 'recently-watched', on: false}]); await shot(guest, '13d-recently-watched-off');
 // Dragged to the top, a row lands under the fixed first one, and the rows that are off keep their places.
 await guest.setViewportSize({width: 390, height: 2000}); await guest.locator('.rows').evaluate(list => window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - 450));
-{const [from, to] = [await guest.getByRole('button', {name: 'Move Recommended Shows'}).boundingBox(), await guest.locator('.rows .row:not(.fixed)').first().boundingBox()];
-  await guest.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await guest.mouse.down();
-  for (let step = 1; step <= 12; step++) {await guest.mouse.move(from.x + from.width / 2, from.y + (to.y + 4 - from.y) * step / 12); await guest.waitForTimeout(30);}
-  await guest.mouse.up(); await toast(guest).filter({hasText: 'Order saved'}).waitFor();}
+await dragTo(guest, guest.getByRole('button', {name: 'Move Recommended Shows'}), guest.locator('.rows .row:not(.fixed)').first()); await toast(guest).filter({hasText: 'Order saved'}).waitFor();
 const dragged = await savedMe(me => me.rows[0].id === 'recommended-series', 'dragged to the top'); assert.equal(dragged.rows.findIndex(row => row.id === 'recently-watched'), changed.rows.findIndex(row => row.id === 'recently-watched'));
 // Only the row dragged is placed (first); every other row keeps following her group's order.
 assert.deepEqual(dragged.home, [{id: 'recently-watched', on: false}, {id: 'recommended-series', after: null}]);
@@ -3522,10 +3534,7 @@ await guest.getByText('Downloads shape your daily rows, but are never marked wat
 const kinds = card().locator('ol.kinds');
 await guest.setViewportSize({width: 390, height: 2400}); await kinds.evaluate(list => window.scrollTo(0, list.getBoundingClientRect().top + window.scrollY - 450));
 const grip = kinds.getByRole('button', {name: 'Move More from a director'}), top = kinds.locator('li').first();
-const [from, to] = [await grip.boundingBox(), await top.boundingBox()];
-await guest.mouse.move(from.x + from.width / 2, from.y + from.height / 2); await guest.mouse.down();
-for (let step = 1; step <= 12; step++) {await guest.mouse.move(from.x + from.width / 2, from.y + (to.y + 4 - from.y) * step / 12); await guest.waitForTimeout(30);}
-await guest.mouse.up(); await guest.setViewportSize({width: 390, height: 844});
+await dragTo(guest, grip, top); await guest.setViewportSize({width: 390, height: 844});
 await saved(got => JSON.stringify(got.forYouPlaces) === JSON.stringify([{id: 'because', after: 'series'}, {id: 'crew', after: null}]), 'dragged to the top: that kind alone placed');
 const marks = async () => Object.fromEntries((await lines()).filter(line => line[3]).map(line => [line[0], line[3]]));
 assert.deepEqual(await marks(), DRAGGED);
