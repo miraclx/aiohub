@@ -486,9 +486,12 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   const [earlier, setEarlier] = useState<{to: number; plays: Play[]}[]>([]), [next, setNext] = useState<{older?: number; oldest?: number}>({}), [loading, setLoading] = useState(false);
   const busy = useRef(false), sentinel = useRef<HTMLDivElement>(null), scopeNow = useRef(scopeOf);
   scopeNow.current = scopeOf;
+  // "Up to date" answers a press of Refresh alone (`refreshed`): the feed read again after Not me or Watched with says nothing, so the
+  // toast that says what was done ("Asked Wren", "Removed from your history") stays its 2.6 s instead of giving way to it at once.
+  const refreshed = useRef(false);
   useEffect(() => {
     let on = true;
-    void live.call<Found>('GET', asked()).then(found => {if (on) {setNoted(found); setReal(linesOf(found, hub.code)); setEarlier([]); setNext({older: found.older, oldest: found.oldest}); if (turn) toast('Up to date');}}, (error: Error) => toast(error.message, true));
+    void live.call<Found>('GET', asked()).then(found => {if (on) {setNoted(found); setReal(linesOf(found, hub.code)); setEarlier([]); setNext({older: found.older, oldest: found.oldest}); if (refreshed.current) {refreshed.current = false; toast('Up to date');}}}, (error: Error) => toast(error.message, true));
     return () => {on = false;};
   }, [live, turn, scopeOf]);
   // The week before what is shown, once the reader reaches the end (the observer, below) or presses Show earlier: a week at a time,
@@ -583,7 +586,7 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   const face = (play: typeof plays[number]) => {const several = !!play.people && play.people.length > 1, tile = <Avatar name={several ? '' : name(play.personId)} avatar={several ? undefined : faceOf(play.personId)} size={30}/>; return alone || several ? tile : <Face id={play.personId}>{tile}</Face>;};
   const head = <div className="activity-bar">
     {pick && hub.people.length > 1 ? <ShowPick hub={hub} picked={picked} onChange={choose}/> : <span/>}
-    <button type="button" className="ghost small" onClick={() => setTurn(turn + 1)}>Refresh</button>
+    <button type="button" className="ghost small" onClick={() => {refreshed.current = true; setTurn(turn + 1);}}>Refresh</button>
   </div>;
   // One line of the feed, this week's or an earlier one's.
   const entry = (play: Play) => <li key={play.id}>

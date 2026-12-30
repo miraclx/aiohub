@@ -2313,8 +2313,9 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   assert.equal((await mine.locator('.device-more').innerText()).replace(/\s+/g, ' ').trim(), 'Lagos, NG · Example Fibre · Not me');
   await mine.getByRole('button', {name: 'Not me'}).click();
   const sure = guest.getByRole('dialog', {name: 'Not you?'}); await sure.getByText('Shared Evening comes off your history here, and off your Trakt if it went there. Nothing else changes.', {exact: true}).waitFor();
-  // (Its toast is soon followed by the feed's own "Up to date" as it reloads: the line going is what is waited for.)
-  await sure.getByRole('button', {name: 'Remove'}).click(); await mine.waitFor({state: 'detached'});
+  // Its toast stays as the feed is read again: "Up to date" answers Refresh alone (src/activity.tsx, refreshed).
+  await sure.getByRole('button', {name: 'Remove'}).click(); await toast(guest).filter({hasText: 'Removed from your history'}).waitFor(); await mine.waitFor({state: 'detached'});
+  assert.equal(await toast(guest).filter({hasText: 'Up to date'}).count(), 0, 'not said over it');
   assert.deepEqual(sqlLocal("SELECT person FROM sittings WHERE item = 'tg-m'")[0].results, [{person: 'wren'}]);
   sqlLocal(`DELETE FROM together WHERE hub = '${hubId}'; DELETE FROM together_people WHERE hub = '${hubId}'; DELETE FROM together_plays WHERE hub = '${hubId}'; DELETE FROM sittings WHERE item = 'tg-m'; DELETE FROM plays WHERE item = 'tg-m'; UPDATE people SET findable = 0 WHERE hub = '${hubId}'`);
   await owner.goto(BASE + '/#/activity'); await owner.locator('.show-open').waitFor();
@@ -2350,6 +2351,9 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   await keep(sheet, 'watched-with-sheet-phone');
   await sheet.getByRole('button', {name: 'Ask'}).click(); await toast(guest).filter({hasText: 'Asked Wren'}).waitFor(); await sheet.waitFor({state: 'detached'});
   await line.locator('.on-device').getByText(/· waiting on Wren/).waitFor(); assert.match(await line.locator('.on-device').innerText(), /^Odin · Living room · waiting on Wren/);
+  // (The feed read again after it says nothing over "Asked Wren"; Refresh, pressed, says it is up to date.)
+  assert.equal(await toast(guest).filter({hasText: 'Up to date'}).count(), 0, 'not said over it');
+  await guest.locator('.activity-bar').getByRole('button', {name: 'Refresh'}).click(); await toast(guest).filter({hasText: 'Up to date'}).waitFor();
   assert.deepEqual(sqlLocal("SELECT person FROM sittings WHERE item = 'ww-m' AND undone = 0")[0].results, [{person: 'ada'}], 'nothing for Wren until she says yes');
   await keep(line, 'watched-with-waiting-phone');
   // Asked herself: on her page, with Yes, I did and No, I didn't; yes, and it is hers.
