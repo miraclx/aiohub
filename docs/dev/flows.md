@@ -399,13 +399,13 @@ back, counts by hub and day, 14 days.
 
 ## 11. The daily budget
 
-1. Each request to the hub or its API is counted after it is answered: one in 20, as 20.
+1. Each request to the hub or its API is counted after it is answered, one by one. A running copy writes its counts a row at a time: at 20, at the hour's end, and 25 seconds after its last request.
 2. The **budget** is `DAILY_REQUESTS` or the hub's own number, whichever is smaller.
 3. A **limit** is a share of it, from the nearest level; 0 is none. It is measured against that person's count.
 4. Past it, browsing works; each title offers one 8-second clip, named with when the limit ends. Downloads are refused. A paused person gets the same clip.
 
-**Rules:** 5% to 100%, in steps of 5. Under 2,000 it is counted to the request until reached. A copy re-reads a person's count
-every 20 seconds. The manager is warned once a day past 80% of the budget with what was added for today (src/data.ts, hubNear). Days are UTC.
+**Rules:** 5% to 100%, in steps of 5. Counted to the request, whatever the size. A copy re-reads a person's count every 20 seconds,
+and adds what it holds unwritten. The manager is warned once a day past 80% of the budget with what was added for today (src/data.ts, hubNear). Days are UTC.
 
 A poster asked for without a sign-in counts to the app its user agent names, among the apps signed in to the hub; else to Other.
 

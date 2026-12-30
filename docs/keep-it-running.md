@@ -14,7 +14,7 @@ and Sam, who runs the hub, reads **Switched Servers** on their phone and puts it
 | Nothing plays, for anyone | Every Stream server is failing, or the debrid account is, or the hub reached today’s budget. | **Needs a look** says when it’s the servers or the budget. When it says neither, check the debrid account under **Hub → Sources**. [Needs a look](#needs-a-look) |
 | “Their apps can’t sign in. Check their debrid account and their setup.” | One person’s apps have failed to sign in for half an hour. | Check their debrid account under **Hub → Sources**, then their setup under **Hub → General → Advanced**. [Advanced](#advanced) |
 | “Reached today’s limit.” beside someone | They used their daily limit for today. | **Add 10% today**, beside the line. [Needs a look](#needs-a-look) |
-| “The hub has used about 32,000 of today’s 40,000, with about 7,600 left.” | The hub passed 80% of its daily budget. | Nothing, if the day is nearly over. Otherwise **Add 10% today** for the whole hub, or raise the **Daily budget**, before it runs out. [Background work and Today](#background-work-and-today) |
+| “The hub has used 32,417 of today’s 40,000, with 7,583 left.” | The hub passed 80% of its daily budget. | Nothing, if the day is nearly over. Otherwise **Add 10% today** for the whole hub, or raise the **Daily budget**, before it runs out. [Background work and Today](#background-work-and-today) |
 | “The hub reached today’s budget.” | Nothing new plays for anyone until the day starts again. | **Add 10% today** for the whole hub, or raise the **Daily budget**. [Background work and Today](#background-work-and-today) |
 | A stream source says “Not finding streams since 2:10 AM” | It stopped answering, or stopped finding streams it found before, two checks in a row. | Nothing, if it comes back: the line goes by itself once it works two checks in a row. Or switch it off under **Hub → Sources**. [Needs a look](#needs-a-look) |
 | **Background work** says “Falling behind” | The hub’s jobs are waiting longer than they should to run. | Turn on `RUN_EVERY_MINUTE`. [Background work and Today](#background-work-and-today) |
@@ -107,7 +107,7 @@ below, keeps what the hub sent you in the last 30 days, and says when one reache
 jobs on time”, and **Show jobs** lists each job with when it ran and runs next. If it says it’s falling behind, turn on
 `RUN_EVERY_MINUTE` ([Site settings](configuration.md)).
 
-<img src="images/today.png" width="640" alt="Today: about 1,300 of the hub’s 20,000 used so far, and by each person: Theo at their limit with Add 10% today, then Nora, Jonah and Priya">
+<img src="images/today.png" width="640" alt="Today: 1,342 of the hub’s 20,000 used so far, and by each person: Theo at their limit with Add 10% today, then Nora, Jonah and Priya">
 
 **Today** shows what the hub has used so far today, by app and by person. When the day looks set to run past the budget, it says
 so early: “At today’s pace, it runs out in about 5 hours.” Its **Daily budget** is the most the hub may use in a day, 20,000

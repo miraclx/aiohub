@@ -262,9 +262,9 @@ time: learned:D-CO-2), with
 Add 10% today for the hub: a tenth of the budget more, for today only, as often as pressed, kept on the hub's own row for the day so
 it goes by itself at midnight UTC; a notification says it once, and again if the hub reaches the new whole too (learned:D-NT-9). Today offers the same button under the hub's count, by the rule Needs
 a look goes by (past 80% of the budget, or at it). With no budget, there is no cap. The count is the one under Today:
-a budget under 2,000 holds to the request (every request of a signed-in app counted, as a small limit is); above that it is the one
-in twenty, so the cap holds to within about 3% at 20,000 and 1.4% at 100,000 (one standard deviation either way), and each running
-copy sees the others' requests within twenty seconds. The count goes on past the budget by what browsing and plays already going add,
+every request, one by one, whatever the budget (learned:D-CO-9), so the cap holds to the request on the running copy that counts it,
+and each running copy sees the others' requests within twenty seconds, less the few each still holds (under 20 a row: How the count
+is written, below). The count goes on past the budget by what browsing and plays already going add,
 so on a busy evening the day ends a little over it. With no budget at all, the slider cannot be moved,
 it says "Set a daily budget for the hub first", and nothing is limited. Past a limit, browsing still works, but each
 film or episode offers one version, "Today's limit is reached. Back in about 2 hours." (how long until the reset, the
@@ -275,8 +275,8 @@ latest sitting of the title, on by the one meaning (learned:D-ON-1) or stopped w
 hour, in the version it plays. The next episode, another title or device, a download, the same title reopened later, and a pause of
 over half an hour carried on meet the gate. The hub at its budget lets one finish the same way, and so does Pause playing (learned:D-CO-8), whose gate says its own words and
 plays its own clip. Every request an app makes counts
-on the person it is for, the clip's own reads too (its link carries who it was sent to, sealed) and posters (learned:D-CO-6). A limit under 2,000 requests is
-counted to the request until it is reached; a larger one is estimated from one request in twenty. People shows who is past theirs,
+on the person it is for, the clip's own reads too (its link carries who it was sent to, sealed) and posters (learned:D-CO-6). A limit of
+any size is counted to the request. People shows who is past theirs,
 and Needs a look has a line for each, with Add 10% today: a tenth of that person's limit more, for today only (kept on their row for
 the day, so it goes by itself at midnight UTC), as often as pressed; Today offers it too beside anyone at 80% of theirs. It reaches
 their apps within twenty seconds. Their notifications and the manager's start again for the new whole: warned past 80% of it (at once,
@@ -285,9 +285,27 @@ watching a day it buys ("40% · about 4 hours of watching a day"), at the hub's 
 hour of watching, on days with both), or at 400 requests an hour until three hours have been watched.
 
 Under the budget, a card says how much of it is used today and how long until the count starts again, then the hub's requests by app and by
-person. The counts are estimates, so it says "about" and rounds them; someone whose apps made only a few requests may have
-no count yet. A poster fetched with a sign-in counts on that person and their app, as their other requests do; one fetched
-without counts to the app its user agent names, if that is one signed in to the hub, and the rest is under Other.
+person. The counts are every request, so it says them as they are ("8,612 of 10,000 used today"); someone whose apps asked nothing
+today has no count, and the list says "Everyone else: nothing yet today". A poster fetched with a sign-in counts on that person and
+their app, as their other requests do; one fetched without counts to the app its user agent names, if that is one signed in to the
+hub, and the rest is under Other.
+
+### How the count is written
+
+Writing a row for every request would be two rows written a request (the app's and the person's): about 112,000 on 29 December's
+55,888 requests, past the Free plan's 100,000 rows written a day before anything else writes. The one in twenty it replaces wrote
+about 5,600 that day, with a spread of about ±760 at a limit of 30,400. So each running copy of the Worker holds what it counted, by
+the UTC hour, hub and app or person, and writes a row's worth in one statement: once a row holds 20, once its hour is over, and once
+the copy has had no request for 25 seconds (its last request waits that long after its answer, then writes whatever is left). The
+gate adds what its own copy holds to the rows it reads. A copy stopped while it holds some loses them, so the count can only come out
+low, by under 20 a row a copy (learned:D-CO-9).
+
+Replayed over 29 December's 55,888 requests from the Workers logs (each app on a device and where it was taken as one running copy,
+and every request as a person's too, so the most it could write): about 6,900 rows written with each device's requests on one copy,
+about 10,400 with them spread at random over two copies and about 14,500 over three, against about 5,600 for the one in twenty. That
+day wrote 41,363 rows in all, so the count adds 1,300 to 8,900 rows, leaving at least 46,000 of the 100,000. Writing a row once it
+is 30 seconds old instead of when the copy goes quiet writes more (about 9,700 on one copy, 12,700 on two) and leaves the last of a
+burst unwritten until the copy's next request.
 
 When daily limits were numbers of requests, a hub that had any got a daily budget of the largest of them, and each number
 became its share of that budget, rounded to 5% (at least 5%).

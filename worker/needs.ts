@@ -2,8 +2,8 @@
    shows, read as the manager's page reads it: api.ts, needsNow) is sent once to the manager's notifications (failover.ts, send): the
    person's name and the line ("Ada: Reached today's limit.", "Jonah: Looks like they're watching on Strand on Mac, but it isn't sending their progress ..."), a line
    that names them itself as it is ("Ada left the hub.": api.ts, leave), or the hub's
-   own line alone ("The hub reached today's budget. Plays start again in about 2 hours.", or before it, "The hub has used about 32,000 of today's
-   40,000, with about 7,600 left. It resets in about 6 hours."; old setups still there past 30 days, no backup in BACKUP_EVERY
+   own line alone ("The hub reached today's budget. Plays start again in about 2 hours.", or before it, "The hub has used 32,417 of today's
+   40,000, with 7,583 left. It resets in about 6 hours."; old setups still there past 30 days, no backup in BACKUP_EVERY
    (7 days), the database past 70% of today's reads, by the day too, Trakt refusing the hub's own app: api.ts, needsNow; src/data.ts, hubNear, hubNeedsOf), never what anyone watched.
    A line is new when it was not there at the hub's
    last look, or not within a day: each line still there has its time kept (by hub, rows_cache '#hub', NEEDS, `told`, by person and what it

@@ -2,39 +2,37 @@
    set in Settings (for a person or a group; under General for the whole hub) can hold.
    The site's allowance is whatever its plan answers in a day, every hub on this copy together, said by whoever runs it
    (DAILY_REQUESTS, util.ts; Cloudflare's Free plan: 100,000, starting again at 00:00 UTC). Unset, nobody is limited by it (no
-   budget, no limit). The Worker cannot read its plan or its own count (docs/dev/limits.md), so it keeps its own estimate:
-   - Per app: one request in twenty, picked at random, adds twenty to a row for the UTC day, the hub and the app that asked
-     (migrations/0042_requests.sql), and as much to that row's column for the UTC hour (migrations/0118_request_hours.sql: the day's
-     shape, for Today's pace, paceOf). A request no hub is known
-     for (a sign-in page before anyone signs in) goes on a row with no hub, in the copy's total only; AIOMetadata reading a
+   budget, no limit). The Worker cannot read its plan or its own count (docs/dev/limits.md), so it counts every request itself, one by one
+   (owner, 30 Dec: learned:D-CO-9):
+   - Per app: each request adds one to a row for the UTC day, the hub and the app that asked (migrations/0042_requests.sql), and to that
+     row's column for the UTC hour (migrations/0118_request_hours.sql: the day's shape, for Today's pace, paceOf). A request no hub is
+     known for (a sign-in page before anyone signs in) goes on a row with no hub, in the copy's total only; AIOMetadata reading a
      person's rows is its hub's, under AIOMetadata (api.ts). One that comes without a sign-in (a poster) is the app's its user
      agent names, by the names of the apps signed in to that hub (devices: the one list of app names there is); one that names none
      of them (a library or a browser: okhttp, Mozilla) stays 'other'. Nothing of the user agent is kept.
-   - Per person (migrations/0044_requests_people.sql): a request from a signed-in person's app adds to their row for the day too,
-     which their daily limit is measured against. Every request an app makes is its person's (learned:D-CO-6): a read of the gate's
-     clip by its link (clipLink), and a poster asked with a sign-in this copy does not remember, found after the answer (later).
-     While that limit is small (under EXACT_UNDER) and not yet reached, every request is written, as one, so a limit of a few hundred
-     holds to the request; otherwise their row is estimated with the same one in twenty.
+   - Per person (migrations/0044_requests_people.sql): a request from a signed-in person's app adds one to their row for the day too, and
+     to its hour (migrations/0129_person_hours.sql), which their daily limit is measured against. Every request an app makes is its
+     person's (learned:D-CO-6): a read of the gate's clip by its link (clipLink), and a poster asked with a sign-in this copy does not
+     remember, found after the answer (later).
    - Per hub (the cap, learned:D-CO-1): the hub's daily budget (budgetOf) is the most it uses in a day. Its total is the per-app rows' for the hub
      (the Today card's), so a hub's apps meet the same gate as a person past their limit once it reaches the budget plus what the manager added
-     for today (Add 10% today for the hub: `extra` on the hub's own row in requests_people, person HUB, as a person's is on theirs). While the
-     budget is small (under EXACT_UNDER) and not reached, a signed-in app's every request goes on it, as one (`whole`), so it holds to the
-     request; above that it is the one in twenty, whose estimate is within about sqrt(19 x budget) either way (one standard deviation:
-     about 3% of 20,000, 1.4% of 100,000). Counting exactly only near the cap would not narrow that: the error is in what was counted before.
-     Each running copy reads the total at most every TRUST ms and adds what it counts itself, so other copies' requests reach it within that.
-     Browsing still answers past it, so the count goes on past the budget by what browsing and plays under way add.
-   The writes go after the answer (waitUntil), and nothing about them can slow or fail one. Counts only: never what was asked for or
-   anything watched. At 11,000 requests a day that is about 550 sampled writes, at 60,000 about 3,000; a small limit
-   adds at most its own size a day for each person it covers, and a small hub budget its own size for the hub. */
+     for today (Add 10% today for the hub: `extra` on the hub's own row in requests_people, person HUB, as a person's is on theirs).
+   Written as counted, every request would be two rows written, about 110,000 on a 56,000-request day: past the Free plan's 100,000 rows
+   written a day with nothing else. So each running copy keeps what it counted and has not yet written (`unsaved`: by table, UTC hour, hub
+   and app or person) and writes one row's worth in one statement, adding what it holds: once that row holds SAVE_AT, once its hour is
+   over (a later request's hour, or day, is another row's or column's), and once the copy has been QUIET since its last request (`hold`:
+   the last request waits that long after its answer, then writes whatever is held). A busy row is written every SAVE_AT requests, as the
+   one in twenty it replaces was; a quiet one once its burst is over. The gate reads the rows (used, hubUsed: at most every TRUST ms) and
+   adds what this copy holds, so it closes at the limit to the request on one copy and within what other copies hold (under SAVE_AT a row
+   each) across them. A copy stopped with some held loses it: the count can only come out low, by at most SAVE_AT - 1 a row a copy.
+   The writes go after the answer (waitUntil), and nothing about them can slow or fail one; one that fails is held again for the next.
+   Counts only: never what was asked for or anything watched. */
 import type {Env} from './util';
 import {TESTING, allowance, seal, unseal} from './util';
 
-export const EXACT_UNDER = 2000;
-/* One request in EVERY is counted, as EVERY. The test run counts every one, as one, unless a test says otherwise: x-test-every for
-   how many, and x-test-toss for the coin (0 to 1; under 1/every is counted), so a test can count exactly. */
-const EVERY = 20;
-const every = (env: Env, request: Request) => TESTING(env) ? Number(request.headers.get('x-test-every')) || 1 : EVERY;
-const toss = (env: Env, request: Request) => TESTING(env) && request.headers.has('x-test-toss') ? Number(request.headers.get('x-test-toss')) : Math.random();
+/* SAVE_AT: a held row is written once it holds this many. QUIET: how long after a copy's last request what it holds is written (under the
+   30 seconds a request's work after its answer may run). */
+export const SAVE_AT = 20, QUIET = 25_000;
 
 /* A person's daily limit is a share of the hub's daily budget, in whole percent (5 to 100, in steps of 5), inherited like every other
    setting: the nearest level with a value (their own, else their group's, else the hub's) gives the share. The limit it makes is
@@ -51,53 +49,46 @@ export const budgetOf = (env: Env, own: unknown) => {
 };
 /* A share of a budget as a number of requests a day: at least one, 0 (no limit) without a share or a budget. */
 export const limitOf = (share: number, budget: number) => share > 0 && budget > 0 ? Math.max(1, Math.round(share * budget / 100)) : 0;
-/* Who a request is charged to, for their limit: the hub and the person, and whether it is counted exactly. */
-interface Charge {hub: string; person: string; exact: boolean}
-/* Who a request was for, filled in as it is answered: by front.ts (the hub, the app of the signed-in device, and the person) and
-   api.ts (the hub of whoever is signed in; the app is this site). `sampled`: picked as one of the one in twenty. */
-interface Slot {hub: string; app: string; agent: string; sampled: boolean; weight: number; charge?: Charge; whole?: boolean; later?: () => Promise<void>}
+/* Who a request was for, filled in as it is answered: by front.ts (the hub, the app of the signed-in device, and the person: `charge`)
+   and api.ts (the hub of whoever is signed in; the app is this site). `at`: when it came (in the test run, x-test-at when sent, so a
+   test can count across an hour or a day). */
+interface Slot {hub: string; app: string; agent: string; at: number; charge?: {hub: string; person: string}; later?: () => Promise<void>}
 const slots = new WeakMap<Request, Slot>();
-export const counting = (request: Request) => !!slots.get(request)?.sampled;
 export function countAs(request: Request, hub: string, app?: string) {
   const slot = slots.get(request); if (!slot) return;
   slot.hub = hub; if (app !== undefined) slot.app = app.slice(0, 60) || 'other';
 }
-/* The request is a person's: it goes on their row, every one while their limit is small and not reached (`exact`). */
-export function charge(request: Request, hub: string, person: string, exact: boolean) {
-  const slot = slots.get(request); if (slot) slot.charge = {hub, person, exact};
+/* The request is a person's: it goes on their row too. */
+export function charge(request: Request, hub: string, person: string) {
+  const slot = slots.get(request); if (slot) slot.charge = {hub, person};
 }
-export const exact = (limit: number, over: boolean) => limit > 0 && limit < EXACT_UNDER && !over;
-/* The request goes on its hub's total as one, whatever the coin says: the hub's budget is small and not reached (`exact`). */
-export function whole(request: Request, yes: boolean) {const slot = slots.get(request); if (slot) slot.whole = yes;}
-/* Who a request was for, found after it is answered (`work`, which says it with countAs, charge and whole): a request answered before its
-   sign-in is looked up (front.ts: a poster), or a read of the gate's clip (clipCharge). Run before the count is written, only when nothing
-   charged the request meanwhile; undefined takes it back. (learned:D-CO-6: every request an app makes counts, on whoever it was for.) */
+/* Who a request was for, found after it is answered (`work`, which says it with countAs and charge): a request answered before its
+   sign-in is looked up (front.ts: a poster), or a read of the gate's clip (clipCharge). Run before the count, only when nothing charged
+   the request meanwhile; undefined takes it back. (learned:D-CO-6: every request an app makes counts, on whoever it was for.) */
 export function later(request: Request, work: (() => Promise<void>) | undefined) {const slot = slots.get(request); if (slot) slot.later = work;}
 /* The gate's clip (front.ts: gateFor, gateClip) is read by the app from a link of its own, without the sign-in: the link carries who it
    was sent to, sealed (util.ts, seal: encrypted and tied to this use, so nobody can read the hub or person in it, or make one that says
-   someone else), and each read of it counts on that hub and person, under their app, as the gate's other answers do. `exactly` and
-   `wholly`: whether their limit and the hub's budget were counted exactly when it was sent (exact). A link that cannot be sealed (no
-   vault key) is the clip's plain one, counted as nobody's. */
+   someone else), and each read of it counts on that hub and person, under their app, as the gate's other answers do. A link that cannot
+   be sealed (no vault key) is the clip's plain one, counted as nobody's. (A link from before carries two flags more, read past.) */
 const CLIP_FOR = 'clip-for';
-export async function clipLink(env: Env, path: string, hub: string, person: string, app: string, exactly: boolean, wholly: boolean) {
-  const sealed = await seal(env, CLIP_FOR, [hub, person, app, exactly ? 1 : 0, wholly ? 1 : 0]).catch(() => '');
+export async function clipLink(env: Env, path: string, hub: string, person: string, app: string) {
+  const sealed = await seal(env, CLIP_FOR, [hub, person, app]).catch(() => '');
   return sealed ? `${path}?for=${encodeURIComponent(sealed)}` : path;
 }
 export function clipCharge(env: Env, request: Request, sealed: string | null) {
   if (sealed) later(request, async () => {
     const got = await unseal<unknown[]>(env, CLIP_FOR, sealed);
     if (!Array.isArray(got) || typeof got[0] !== 'string' || typeof got[1] !== 'string' || !got[0] || !got[1]) return;
-    countAs(request, got[0], typeof got[2] === 'string' ? got[2] : undefined); charge(request, got[0], got[1], got[3] === 1); whole(request, got[4] === 1);
+    countAs(request, got[0], typeof got[2] === 'string' ? got[2] : undefined); charge(request, got[0], got[1]);
   });
 }
 export const today = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
 // The days of counts kept (the last week's shape reads them all: shapeAsk); older ones go once a day (forget.ts).
 export const REQUESTS_KEEP = 7;
-/* Every request gets a slot; whether it is one of the one in twenty is a coin toss, nothing more. `app`: what it counts as until
-   told otherwise. */
+/* Every request that reaches the Worker gets a slot. `app`: what it counts as until told otherwise. */
 export function pick(env: Env, request: Request, app: string) {
-  const weight = every(env, request);
-  slots.set(request, {hub: '', app, agent: app === 'other' ? request.headers.get('user-agent') ?? '' : '', sampled: toss(env, request) * weight < 1, weight});
+  const sent = TESTING(env) ? Number(request.headers.get('x-test-at')) : 0;
+  slots.set(request, {hub: '', app, agent: app === 'other' ? request.headers.get('user-agent') ?? '' : '', at: sent > 0 ? sent : Date.now()});
 }
 
 /* The app a user agent names: the longest of a hub's app names it begins with, as a word or the first of a run-on name
@@ -107,10 +98,11 @@ export function agentApp(agent: string, apps: string[]) {
   return apps.filter(app => app.length > 1 && name.toLowerCase().startsWith(app.toLowerCase()) && !/^[a-z]/.test(name.slice(app.length))).sort((a, b) => b.length - a.length)[0] ?? '';
 }
 
-/* A person's count today, as this running copy knows it: read from the database at most once every TRUST ms, and added to as this
-   copy counts, so requests that come one after another through one copy are held to the request. Another copy's count shows here
-   within TRUST. The higher of the two is kept, so a write still on its way is never lost. Kept by hub and person. With it, what the
-   manager added to their limit for today (`extra`: Add 10% today, api.ts), read the same way, so it reaches their apps within TRUST. */
+/* A person's count today, as this running copy knows it: their row, read from the database at most once every TRUST ms, with what this copy
+   holds of theirs not yet written (heldFor), and added to as this copy counts, so requests that come one after another through one copy
+   are held to the request. Another copy's count shows here within TRUST, less what it still holds. The higher of the two is kept, so a
+   write still on its way is never lost. Kept by hub and person. With it, what the manager added to their limit for today (`extra`: Add
+   10% today, api.ts), read the same way, so it reaches their apps within TRUST. */
 const TRUST = 20_000, tallies = new Map<string, {day: string; count: number; extra: number; read: number}>();
 const tallyKey = (hub: string, person: string) => `${hub}/${person}`;
 export async function used(env: Env, hub: string, person: string): Promise<{count: number; extra: number}> {
@@ -119,13 +111,11 @@ export async function used(env: Env, hub: string, person: string): Promise<{coun
   // A read that fails holds nobody back: the count kept so far stands, and it is asked again next time.
   const read = await env.DB.prepare('SELECT count AS n, extra FROM requests_people WHERE day = ? AND hub = ? AND person = ?').bind(day, hub, person).first<{n: number; extra: number}>().catch(() => null);
   if (tallies.size > 5000) tallies.clear();
-  const now_ = {day, count: Math.max(had?.count ?? 0, read?.n ?? 0), extra: Math.max(had?.extra ?? 0, read?.extra ?? 0), read: read ? Date.now() : 0}; tallies.set(key, now_); return now_;
+  const now_ = {day, count: Math.max(had?.count ?? 0, (read?.n ?? 0) + heldFor(PEOPLE, day, hub, person)), extra: Math.max(had?.extra ?? 0, read?.extra ?? 0), read: read ? Date.now() : 0}; tallies.set(key, now_); return now_;
 }
 /* Whether a person is past the limit that applies to them today, with what was added to it for today. No limit: no, without asking
    anything. */
 export const past = async (env: Env, hub: string, person: string, limit: number) => {if (!(limit > 0)) return false; const got = await used(env, hub, person); return got.count >= limit + got.extra;};
-/* Whether this copy knows a person to be past their limit, without asking: for a request answered before their sign-in is looked up. */
-export const known = (hub: string, person: string, limit: number) => {const kept = tallies.get(tallyKey(hub, person)); return limit > 0 && kept?.day === today() && kept.count >= limit + kept.extra;};
 /* More for today, added by the manager (api.ts): this copy holds them to it at once. */
 export const added = (hub: string, person: string, extra: number) => {const kept = tallies.get(tallyKey(hub, person)); if (kept?.day === today()) kept.extra = Math.max(kept.extra, extra);};
 /* A tenth of their limit, at least one: what Add 10% today adds each time it is pressed. */
@@ -134,7 +124,7 @@ export const tenth = (limit: number) => Math.max(1, Math.round(limit / 10));
    is the per-app rows', requests). Never a person's id: theirs are slugs (api.ts, cleanId), as HUB_OWNER is for their kept rows. */
 export const HUB = '#hub';
 /* The hub's total today and what was added to its budget for today, as this running copy knows them: read at most every TRUST ms, as a
-   person's is (used), and added to as this copy counts (count). */
+   person's is (used), with what this copy holds of the hub's, and added to as this copy counts (count). */
 const hubTallies = new Map<string, {day: string; count: number; extra: number; read: number}>();
 export async function hubUsed(env: Env, hub: string): Promise<{count: number; extra: number}> {
   const day = today(), kept = hubTallies.get(hub), had = kept?.day === day ? kept : null;
@@ -142,19 +132,18 @@ export async function hubUsed(env: Env, hub: string): Promise<{count: number; ex
   // A read that fails holds nobody back, as for a person.
   const read = await env.DB.prepare('SELECT (SELECT coalesce(sum(count), 0) FROM requests WHERE day = ?1 AND hub = ?2) AS n, (SELECT extra FROM requests_people WHERE day = ?1 AND hub = ?2 AND person = ?3) AS extra').bind(day, hub, HUB).first<{n: number; extra: number | null}>().catch(() => null);
   if (hubTallies.size > 500) hubTallies.clear();
-  const now_ = {day, count: Math.max(had?.count ?? 0, read?.n ?? 0), extra: Math.max(had?.extra ?? 0, read?.extra ?? 0), read: read ? Date.now() : 0}; hubTallies.set(hub, now_); return now_;
+  const now_ = {day, count: Math.max(had?.count ?? 0, (read?.n ?? 0) + heldFor(APPS, day, hub)), extra: Math.max(had?.extra ?? 0, read?.extra ?? 0), read: read ? Date.now() : 0}; hubTallies.set(hub, now_); return now_;
 }
 /* Whether the hub reached its budget today (`cap`: budgetOf, 0 for none), with what was added to it for today. No budget: no. */
 export const hubPast = async (env: Env, hub: string, cap: number) => {if (!(cap > 0)) return false; const got = await hubUsed(env, hub); return got.count >= cap + got.extra;};
-/* Whether this copy knows the hub to be at its budget, without asking: for a request answered before its sign-in is looked up. */
-export const hubKnown = (hub: string, cap: number) => {const kept = hubTallies.get(hub); return cap > 0 && kept?.day === today() && kept.count >= cap + kept.extra;};
 /* More for the hub today, added by the manager (api.ts): this copy lets plays through at once. */
 export const hubAdded = (hub: string, extra: number) => {const kept = hubTallies.get(hub); if (kept?.day === today()) kept.extra = Math.max(kept.extra, extra);};
 /* The hub's total today and what was added for today, from the rows the manager's page reads (countsQuery): the same numbers the gate goes by. */
 export function hubToday(rows: CountRow[], hub: string) {
   return {count: rows.filter(row => !row.person && row.hub === hub).reduce((sum, row) => sum + row.count, 0), extra: rows.find(row => row.person === HUB)?.extra ?? 0};
 }
-/* The tests change the database behind the Worker's back (tests/entry.ts): what this copy kept is read again. */
+/* The tests change the database behind the Worker's back (tests/entry.ts): what this copy read is read again. (What it holds stays: it
+   was counted.) */
 export const forgetTallies = () => {tallies.clear(); hubTallies.clear();};
 
 /* A hub's app names (devices), kept ten minutes by each running copy, so a page of posters asks once. Read again each time in the
@@ -165,30 +154,72 @@ async function appsOf(env: Env, hub: string) {
   const apps = (await env.DB.prepare("SELECT DISTINCT app FROM devices WHERE hub = ? AND app != ''").bind(hub).all<{app: string}>()).results.map(row => row.app);
   if (appNames.size > 500) appNames.clear(); appNames.set(hub, {apps, at: Date.now()}); return apps;
 }
-/* The count, after the answer: one upsert for each table it goes in (days past REQUESTS_KEEP go once a day: forget.ts). What it adds to a person's total
-   is added to this copy's tallies at once, before anything is written, so the next request already sees it. */
+
+/* What this copy counted and has not yet written (above): a row's worth for each table, UTC hour (`hours` since 1970), hub and app or
+   person, with how many. `writing`: taken out to be written, until the database has them, so the gate still counts them meanwhile.
+   `heard`: how many requests this copy has counted, so the last one's wait knows whether another came after it (hold). */
+const APPS = 'requests', PEOPLE = 'requests_people';
+type Held = {table: typeof APPS | typeof PEOPLE; hours: number; hub: string; who: string; n: number};
+const unsaved = new Map<string, Held>(), writing = new Map<string, Held>();
+let heard = 0;
+function add(table: Held['table'], at: number, hub: string, who: string) {
+  const hours = Math.floor(at / 3_600_000), key = `${table}\n${hours}\n${hub}\n${who}`, had = unsaved.get(key);
+  if (had) had.n++; else unsaved.set(key, {table, hours, hub, who, n: 1});
+}
+/* How many this copy holds for a day's row: a person's (`who`), or every app's of the hub. */
+function heldFor(table: Held['table'], day: string, hub: string, who?: string) {
+  let sum = 0;
+  for (const one of [...unsaved.values(), ...writing.values()]) if (one.table === table && one.hub === hub && (who === undefined || one.who === who) && today(one.hours * 3_600_000) === day) sum += one.n;
+  return sum;
+}
+/* The held rows due by `at`: a row at SAVE_AT, or of an hour before `at`'s (a day before is an hour before). */
+const due = (at: number) => {const hours = Math.floor(at / 3_600_000); return [...unsaved].filter(([, one]) => one.n >= SAVE_AT || one.hours < hours).map(([key]) => key);};
+/* The rows `keys` written: one upsert each, adding to the day's count and the hour's column, all in one batch. Taken out of `unsaved`
+   first, so a request counted meanwhile starts the row again and nothing is written twice; one that fails is held again, for the next. */
+async function save(env: Env, keys: string[]) {
+  const taken = keys.flatMap(key => {const one = unsaved.get(key); return one ? [[key, one] as const] : [];});
+  if (!taken.length) return;
+  for (const [key, one] of taken) {unsaved.delete(key); writing.set(key, one);}
+  try {
+    await env.DB.batch(taken.map(([, one]) => {
+      const at = one.hours * 3_600_000, hour = HOURS[new Date(at).getUTCHours()], by = one.table === APPS ? 'app' : 'person';
+      return env.DB.prepare(`INSERT INTO ${one.table} (day, hub, ${by}, count, ${hour}) VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT (day, hub, ${by}) DO UPDATE SET count = ${one.table}.count + excluded.count, ${hour} = ${one.table}.${hour} + excluded.${hour}`).bind(today(at), one.hub, one.who, one.n);
+    }));
+  } catch (error) {
+    for (const [key, one] of taken) {const now_ = unsaved.get(key); if (now_) now_.n += one.n; else unsaved.set(key, {...one});}
+    throw error;
+  } finally {for (const [key, one] of taken) if (writing.get(key) === one) writing.delete(key);}
+}
+/* The test run writes each count at once, as it is made, unless a test holds them as a real copy does (tests/entry.ts, /api/__test/counts):
+   `quiet`, how long the last request waits in ms, 0 for not at all, so a test can see a row written at SAVE_AT alone. */
+let testing = {hold: false, quiet: 0};
+export const testCounts = (set?: {hold?: boolean; quiet?: number}) => {if (set) testing = {hold: !!set.hold, quiet: Math.max(0, Number(set.quiet) || 0)}; return [...unsaved.values()].map(one => ({...one}));};
+/* What is held, written as of `at` (the test run's: the rows due then, or all of them). */
+export const settle = (env: Env, at: number, all = false) => save(env, all ? [...unsaved.keys()] : due(at));
+
+/* The count, after the answer: one more on the request's hub and app, and on its person when it is someone's; added to this copy's
+   tallies at once, before anything is written, so the next request already sees it. Then the rows that are due are written. */
 export async function count(env: Env, request: Request) {
   const slot = slots.get(request); if (!slot) return;
   // (Who it was for, when that is found only now: later. One that fails leaves it as it was.)
   if (slot.later && !slot.charge) await slot.later().catch(() => null);
   slots.delete(request);
-  const to = slot.charge, add = to ? (to.exact ? 1 : slot.sampled ? slot.weight : 0) : 0, app = slot.hub && slot.whole ? 1 : slot.sampled ? slot.weight : 0;
-  if (!app && !add) return;
-  const at = Date.now(), day = today(at), statements: D1PreparedStatement[] = [];
-  if (app && slot.hub && slot.app === 'other' && slot.agent) slot.app = agentApp(slot.agent, await appsOf(env, slot.hub)).slice(0, 60) || 'other';
-  if (app) {
-    const kept = slot.hub ? hubTallies.get(slot.hub) : undefined; if (kept?.day === day) kept.count += app;
-    // The UTC hour's column gets the same, in the same statement (migrations/0118_request_hours.sql: the day's shape, for Today's pace).
-    const hour = HOURS[new Date(at).getUTCHours()];
-    statements.push(env.DB.prepare(`INSERT INTO requests (day, hub, app, count, ${hour}) VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT (day, hub, app) DO UPDATE SET count = requests.count + excluded.count, ${hour} = requests.${hour} + excluded.${hour}`).bind(day, slot.hub, slot.app, app));
-  }
-  if (to && add) {
-    const kept = tallies.get(tallyKey(to.hub, to.person)); if (kept?.day === day) kept.count += add;
-    // Their UTC hour's column too, in the same statement (migrations/0129_person_hours.sql: their pace now, for their lead: src/data.ts, leadOf).
-    const hour = HOURS[new Date(at).getUTCHours()];
-    statements.push(env.DB.prepare(`INSERT INTO requests_people (day, hub, person, count, ${hour}) VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT (day, hub, person) DO UPDATE SET count = requests_people.count + excluded.count, ${hour} = requests_people.${hour} + excluded.${hour}`).bind(day, to.hub, to.person, add));
-  }
-  await env.DB.batch(statements);
+  if (slot.hub && slot.app === 'other' && slot.agent) slot.app = agentApp(slot.agent, await appsOf(env, slot.hub).catch(() => [])).slice(0, 60) || 'other';
+  const day = today(slot.at), to = slot.charge;
+  const hubKept = slot.hub ? hubTallies.get(slot.hub) : undefined; if (hubKept?.day === day) hubKept.count++;
+  add(APPS, slot.at, slot.hub, slot.app);
+  if (to) {const kept = tallies.get(tallyKey(to.hub, to.person)); if (kept?.day === day) kept.count++; add(PEOPLE, slot.at, to.hub, to.person);}
+  heard++;
+  await save(env, TESTING(env) && !testing.hold ? [...unsaved.keys()] : due(slot.at));
+}
+/* After the count (index.ts, in the same request's work after its answer): what this copy still holds is written once it has heard no
+   request for QUIET, by the last request it heard, so a burst's tail is in the rows within seconds of its end. A request that came later
+   waits in its place. Each waits within its own request, as work after an answer must. */
+export async function hold(env: Env) {
+  const quiet = TESTING(env) ? (testing.hold ? testing.quiet : 0) : QUIET, mine = heard;
+  if (!unsaved.size || !quiet) return;
+  await new Promise(done => setTimeout(done, quiet));
+  if (heard === mine) await save(env, [...unsaved.keys()]);
 }
 
 /* A person's count in this UTC hour (`hn`), the one before (`hp`) and the one before that (`hq`), as columns of their row today (0 for an
@@ -200,7 +231,7 @@ export const countsQuery = (env: Env, hub: string, ms = Date.now()) => env.DB.pr
 export type CountRow = {hub: string; app: string; count: number; person: string; extra?: number; hn?: number; hp?: number; hq?: number};
 /* Today on this hub so far, for the manager's Today card (Hub, Status), from the same rows: the hub's own
    requests by app (one line for each app name, however many rows it came in) and by person (only people still on the hub), each
-   with its count, most first, with 'other' (an app not known) last. Estimates, as counted: one in twenty above a small limit. Each
+   with its count, most first, with 'other' (an app not known) last. As written: each request, less what copies still hold. Each
    person's with their last three hours (`hours`: this one, the one before, the one before that), when any has some, for their lead. */
 export function todayOf(rows: CountRow[], hub: string, people: Set<string>) {
   const apps = new Map<string, number>(), persons = new Map<string, number>(), extras = new Map<string, number>(), hours = new Map<string, [number, number, number]>();

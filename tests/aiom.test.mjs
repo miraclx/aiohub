@@ -12803,9 +12803,9 @@ test('Needs a look told: the hub at its daily budget is one line of its own, nam
     assert.deepEqual(gave, {added: 10, extra: 10, budget: 100}); assert.ok(used >= counted && counted >= 100, `used ${used} of ${counted}`);
     // (Odin's count set so the hub's whole is 100 again, the manager's own page requests with it.)
     const total = n => {const others = sql(`SELECT coalesce(sum(count), 0) AS n FROM requests WHERE day = '${day}' AND hub = '${id}' AND app != 'Odin'`)[0].n; sql(`UPDATE requests SET count = ${n - others} WHERE day = '${day}' AND hub = '${id}' AND app = 'Odin'`);};
-    const near = () => notified.calls.map(call => call.body).filter(line => line.startsWith('The hub has used about'));
+    const near = () => notified.calls.map(call => call.body).filter(line => line.startsWith('The hub has used '));
     total(100); notified.calls = []; at += 900_000; await look(at); assert.deepEqual(lines(), []);
-    assert.deepEqual(near().map(line => line.replace(/It resets .*$/, '')), ['The hub has used about 100 of today’s 110, with about 10 left. ']);
+    assert.deepEqual(near().map(line => line.replace(/It resets .*$/, '')), ['The hub has used 100 of today’s 110, with 10 left. ']);
     total(105); at += 900_000; await look(at); assert.equal(near().length, 1, 'once for that whole');
     // At the new whole: reached again, told again, saying what was added; then not again without another raise.
     total(110); at += 900_000; await look(at); assert.equal(lines().length, 1); assert.match(lines()[0], /^The hub reached today’s budget, with what was added today\. Plays start again in (under an hour|about an hour|about \d+ hours)\.$/);
@@ -12822,7 +12822,7 @@ test('Needs a look told: the hub near its daily budget once for each day and who
   const [{id}] = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`), before = sql(`SELECT data FROM hubs WHERE id = '${id}'`)[0].data, day = new Date().toISOString().slice(0, 10);
   // (The manager's own page requests are counted too, as 'site': Odin's set so the hub's whole is the number asked for, just before a look.)
   const total = n => {const others = sql(`SELECT coalesce(sum(count), 0) AS n FROM requests WHERE day = '${day}' AND hub = '${id}' AND app != 'Odin'`)[0].n; sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', ${n - others}) ON CONFLICT (day, hub, app) DO UPDATE SET count = excluded.count`);};
-  const NEAR = /^The hub has used about ([\d,]+) of today’s ([\d,]+), with about ([\d,]+) left\. It resets in (under an hour|about an hour|about \d+ hours)\.$/, near = () => notified.calls.map(call => call.body).filter(line => NEAR.test(line));
+  const NEAR = /^The hub has used ([\d,]+) of today’s ([\d,]+), with ([\d,]+) left\. It resets in (under an hour|about an hour|about \d+ hours)\.$/, near = () => notified.calls.map(call => call.body).filter(line => NEAR.test(line));
   const reached = () => notified.calls.map(call => call.body).filter(line => line.startsWith('The hub reached today’s budget.'));
   sql(`DELETE FROM rows_cache WHERE kind = 'needs'; DELETE FROM requests WHERE hub = '${id}'; DELETE FROM requests_people WHERE hub = '${id}'`); assert.equal((await owner('DELETE', '/api/host/notify')).status, 200);
   let at = Date.now();

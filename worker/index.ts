@@ -3,7 +3,7 @@ import {api} from './api';
 import {front} from './front';
 import {failover} from './failover';
 import {STEPS} from './steps';
-import {clipCharge, count, countAs, pick} from './requests';
+import {clipCharge, count, countAs, hold, pick} from './requests';
 import {READS, flush, tracked} from './reads';
 import {streams} from './streams';
 import type {Env} from './util';
@@ -35,7 +35,8 @@ export default {
       if (url.pathname.startsWith('/api/')) return await api(request, env, url, ctx);
       return await env.ASSETS.fetch(request);
     } finally {
-      ctx.waitUntil(logged('count', count(env, request)).then(() => logged('reads', flush(env))));
+      // (Then what this copy still holds of the counts is written once it has been quiet a while, by its last request: requests.ts, hold.)
+      ctx.waitUntil(logged('count', count(env, request)).then(() => logged('reads', flush(env))).then(() => logged('count', hold(env))));
     }
   },
   // Every five minutes, or every minute with RUN_EVERY_MINUTE on (util.ts, runEvery; the schedule is every minute either way, and with

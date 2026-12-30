@@ -671,14 +671,15 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   sqlLocal(`INSERT INTO requests_people (day, hub, person, count) VALUES ('${day}', '${id}', 'ada', 1000)`);
   await owner.goto(BASE + '/#/'); await owner.reload(); const ada = owner.locator('ul.people li', {hasText: 'Ada'}); await ada.getByText('Past today’s limit', {exact: true}).waitFor(); assert.equal(await owner.locator('.card.needs li', {hasText: 'The hub '}).count(), 0);
   // Today, on Status: what is used of the budget today, when it starts again, then by person against their own limit, and this hub's
-  // requests so far by app, each with its part of the whole. Estimates, said as about and rounded. 'site' is this site; an app not known
-  // is last, as Other, with what it is; people with no count yet are not left out without a word. Quiet when fine (learned:D-ST-1):
+  // requests so far by app, each with its part of the whole. Every request, said as counted (learned:D-CO-9: the site's own count grows by
+  // this page's requests, so the totals here are read to the hundred). 'site' is this site; an app not known is last, as Other, with what
+  // it is; people with no count yet are not left out without a word. Quiet when fine (learned:D-ST-1):
   // with the hub well within its budget, only those near their limit (80%) or past it, the rest behind Show everyone, apps and the budget.
   sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 1800), ('${day}', '${id}', 'other', 100), ('${day}', '${id}', 'site', 500), ('${day}', '', 'site', 900)`);
-  // (Someone else on the hub, whose apps have made too few requests yet to be counted.)
+  // (Someone else on the hub, whose apps have asked nothing yet today.)
   const another = async route => {const got = await route.fetch(), body = await got.json(); body.hub.people.push({...body.hub.people.find(person => person.id === 'ada'), id: 'zed', name: 'Zed'}); await route.fulfill({response: got, json: body});};
   await owner.route('**/api/state', another);
-  await owner.goto(BASE + '/#/hub/status'); await owner.reload(); const today = owner.locator('section', {has: owner.getByRole('heading', {name: 'Today', exact: true})}).locator('.today'); assert.equal(await work.locator('.today').count(), 0); await today.getByRole('heading', {name: 'About 2,400 of 10,000 used today', exact: true}).waitFor();
+  await owner.goto(BASE + '/#/hub/status'); await owner.reload(); const today = owner.locator('section', {has: owner.getByRole('heading', {name: 'Today', exact: true})}).locator('.today'); assert.equal(await work.locator('.today').count(), 0); await today.getByRole('heading', {name: /^2,4\d\d of 10,000 used today$/}).waitFor();
   await today.getByRole('progressbar', {name: '24% of today’s budget used'}).waitFor(); await resetShown(today, `Starts again ${RESET}.`); assert.equal(await owner.getByText('requests of 10,000').count(), 0, 'said once');
   const more = today.locator('.today-toggle'), heads = () => today.locator('h4').allTextContents();
   // Ada is at her limit: listed, with Add 10% today; nobody else, no apps and no settings until asked.
@@ -687,12 +688,12 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   for (const size of SIZES) await looked(owner, '5g-today-near', ...size, today.locator('xpath=..'));
   await more.click(); assert.equal(await more.innerText(), 'Show less'); assert.equal(await more.getAttribute('aria-expanded'), 'true'); assert.deepEqual(await heads(), ['By person', 'By app']); await budget.waitFor(); await slider.waitFor();
   assert.match(await owner.locator('.today-about').innerText(), resetSaid(`The most this hub uses in a day. Once it’s reached, nothing new plays until the day starts again, ${RESET}; browsing still works. A daily limit is a person’s share of it.`, true, await pageNow(owner)));
-  assert.equal(await today.locator('ul').last().locator('li', {hasText: 'Other'}).locator('p').innerText(), 'Posters and the like, asked for by apps that don’t say which they are.'); assert.equal((await today.locator('ul').first().locator('li').last().innerText()).trim(), 'Others: too few to count yet');
+  assert.equal(await today.locator('ul').last().locator('li', {hasText: 'Other'}).locator('p').innerText(), 'Posters and the like, asked for by apps that don’t say which they are.'); assert.equal((await today.locator('ul').first().locator('li').last().innerText()).trim(), 'Everyone else: nothing yet today');
   for (const size of SIZES) await looked(owner, '5g-today', ...size, today.locator('xpath=..'));
   await owner.unroute('**/api/state', another);
   const names = await today.locator('li .level-head > span:first-child').allInnerTexts(), counts = await today.locator('li .level-head > span:last-child').allInnerTexts();
   assert.deepEqual(names, ['Ada', 'Odin', 'This site', 'Other'], 'people first, then apps');
-  assert.match(counts[1], /^about 1,800 · 7[45]%$/); assert.equal(counts[0], 'about 1,000 of 1,000', 'a person against their own limit (10% of 10,000)'); await today.getByRole('progressbar', {name: 'Ada: 100% of their daily limit'}).waitFor();
+  assert.match(counts[1], /^1,800 · 7[45]%$/); assert.equal(counts[0], '1,000 of 1,000', 'a person against their own limit (10% of 10,000)'); await today.getByRole('progressbar', {name: 'Ada: 100% of their daily limit'}).waitFor();
   assert.equal(await today.getByRole('progressbar', {name: 'Odin: 75%'}).count() + await today.getByRole('progressbar', {name: 'Odin: 74%'}).count(), 1);
   assert.equal(await today.getByRole('link', {name: 'Ada', exact: true}).getAttribute('href'), '#/person/ada');
   assert.ok(!/—|cloudflare/i.test(await today.innerText())); await shot(owner, '5g-today');
@@ -706,19 +707,19 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   await added.getByRole('button', {name: 'Add 10% more for Ada'}).waitFor(); for (const size of SIZES) await looked(owner, '5h-needs-limit-added', ...size);
   await owner.locator('ul.people li', {hasText: 'Ada'}).getByText('Past today’s limit', {exact: true}).waitFor({state: 'detached'});
   assert.equal(await owner.locator('.card.needs a', {hasText: 'Reached today’s limit.'}).count(), 0, 'under her limit: the Reached line is gone');
-  await owner.goto(BASE + '/#/hub/status'); const adaToday = today.locator('li', {hasText: 'Ada'}); await adaToday.getByText('about 1,000 of 1,100, 100 added today', {exact: true}).waitFor();
-  await adaToday.getByRole('button', {name: 'Add 10% today for Ada'}).click(); await adaToday.getByText('about 1,000 of 1,200, 200 added today', {exact: true}).waitFor();
+  await owner.goto(BASE + '/#/hub/status'); const adaToday = today.locator('li', {hasText: 'Ada'}); await adaToday.getByText('1,000 of 1,100, 100 added today', {exact: true}).waitFor();
+  await adaToday.getByRole('button', {name: 'Add 10% today for Ada'}).click(); await adaToday.getByText('1,000 of 1,200, 200 added today', {exact: true}).waitFor();
   await adaToday.getByText('Added 100 for today: 1,000 of 1,200 used', {exact: true}).waitFor(); await adaToday.getByRole('button', {name: 'Add 10% more for Ada'}).waitFor(); await shot(owner, '5g-today-added');
   sqlLocal(`UPDATE requests_people SET extra = 0`);
   // The hub at its daily budget (worker/requests.ts, the cap): a line of its own on top of Needs a look, on People and in Health's one card
   // with the servers' lines, saying when plays come back in this browser's time, linked to the budget, with Add 10% today for the hub;
   // pressed, a tenth of the budget more for today, said in place as a person's is, the Reached line gone, the button then Add 10% more,
   // and Today counts against the budget with it.
-  // Before it, past 80% of it (learned:D-CO-1, 29 Dec): the same place, saying how much of it is used and left (about, as Today says it) and when the
+  // Before it, past 80% of it (learned:D-CO-1, 29 Dec): the same place, saying how much of it is used and left (as Today says it) and when the
   // count starts again, with Add 10% today for the hub; the reached line takes its place once at it.
   sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 8500)`);
-  await owner.goto(BASE + '/#/'); await owner.reload(); const nearing = owner.locator('.card.needs > ul > li.with-action', {hasText: 'The hub has used about'}); await nearing.waitFor();
-  assert.match(await nearing.getByRole('link').innerText(), /^The hub has used about 8,[56]00 of today’s 10,000, with about 1,[45]00 left\. It resets in (under an hour|about an hour|about \d+ hours)\.$/);
+  await owner.goto(BASE + '/#/'); await owner.reload(); const nearing = owner.locator('.card.needs > ul > li.with-action', {hasText: 'The hub has used'}); await nearing.waitFor();
+  assert.match(await nearing.getByRole('link').innerText(), /^The hub has used 8,5\d\d of today’s 10,000, with 1,[45]\d\d left\. It resets in (under an hour|about an hour|about \d+ hours)\.$/);
   assert.equal(await nearing.getByRole('link').getAttribute('href'), '#/hub/status'); await nearing.getByRole('button', {name: 'Add 10% today for the hub'}).waitFor();
   assert.equal(await owner.locator('.card.needs > ul > li').first().evaluate(el => el.classList.contains('with-action')), true, 'on top'); await shot(owner, '5h-needs-hub-near');
   sqlLocal(`DELETE FROM requests; INSERT INTO requests (day, hub, app, count) VALUES ('${day}', '${id}', 'Odin', 10000)`);
@@ -731,24 +732,24 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
   for (const size of SIZES) await looked(owner, '5g-today-open', ...size, today.locator('xpath=..'));
   assert.match(await owner.locator('.card.needs > ul > li').first().getByRole('link').innerText(), resetSaid(`The hub reached today’s budget. Plays start again ${RESET}.`, true, await pageNow(owner)), 'on top on Health');
   await capped.getByRole('button', {name: 'Add 10% today for the hub'}).click(); const hubGiven = owner.locator('.card.needs > ul > li.with-action', {hasText: 'to today’s budget'});
-  await hubGiven.getByText('Added 1,000 to today’s budget: 10,000 of 11,000 used', {exact: true}).waitFor(); await capped.waitFor({state: 'detached'});
-  await today.getByRole('heading', {name: 'About 10,000 of 11,000 used today', exact: true}).waitFor(); await resetShown(today, `1,000 added today. Starts again ${RESET}.`);
-  await hubGiven.getByRole('button', {name: 'Add 10% more for the hub'}).click(); await hubGiven.getByText('Added 1,000 to today’s budget: 10,000 of 12,000 used', {exact: true}).waitFor();
-  await today.getByRole('heading', {name: 'About 10,000 of 12,000 used today', exact: true}).waitFor(); await shot(owner, '5h-needs-hub-added');
+  await hubGiven.getByText(/^Added 1,000 to today’s budget: 10,0\d\d of 11,000 used$/).waitFor(); await capped.waitFor({state: 'detached'});
+  await today.getByRole('heading', {name: /^10,0\d\d of 11,000 used today$/}).waitFor(); await resetShown(today, `1,000 added today. Starts again ${RESET}.`);
+  await hubGiven.getByRole('button', {name: 'Add 10% more for the hub'}).click(); await hubGiven.getByText(/^Added 1,000 to today’s budget: 10,0\d\d of 12,000 used$/).waitFor();
+  await today.getByRole('heading', {name: /^10,0\d\d of 12,000 used today$/}).waitFor(); await shot(owner, '5h-needs-hub-added');
   // Today offers the same, under the hub's own count (owner, 29 Dec; learned:D-CO-1): near its budget (80%) or at it, the same action
   // and words, said in place there once pressed.
   const hubToday = today.locator(':scope > .today-more'); await hubToday.getByRole('button', {name: 'Add 10% today for the hub'}).click();
-  await hubToday.getByText('Added 1,000 to today’s budget: 10,000 of 13,000 used', {exact: true}).waitFor(); await hubToday.getByRole('button', {name: 'Add 10% more for the hub'}).waitFor();
-  await today.getByRole('heading', {name: 'About 10,000 of 13,000 used today', exact: true}).waitFor(); await shot(owner, '5g-today-hub-added');
+  await hubToday.getByText(/^Added 1,000 to today’s budget: 10,0\d\d of 13,000 used$/).waitFor(); await hubToday.getByRole('button', {name: 'Add 10% more for the hub'}).waitFor();
+  await today.getByRole('heading', {name: /^10,0\d\d of 13,000 used today$/}).waitFor(); await shot(owner, '5g-today-hub-added');
   sqlLocal(`DELETE FROM requests_people WHERE person = '#hub'; DELETE FROM requests WHERE hub = '${id}'`);
   // Nobody near their limit and the hub well within its budget: the headline alone, with the button; a tap shows the rest and the
   // settings, another folds them (a keyboard's Enter the same).
   const calm = async route => {const got = await route.fetch(), body = await got.json(); body.hub.today = {apps: [{app: 'Odin', count: 500}], people: [{id: 'ada', count: 100}]}; delete body.hub.reached; await route.fulfill({response: got, json: body});};
-  await owner.route('**/api/state', calm); await owner.reload(); await today.getByRole('heading', {name: 'About 500 of 10,000 used today', exact: true}).waitFor();
+  await owner.route('**/api/state', calm); await owner.reload(); await today.getByRole('heading', {name: '500 of 10,000 used today', exact: true}).waitFor();
   assert.deepEqual(await heads(), []); assert.equal(await today.locator('li').count(), 0); assert.equal(await more.getAttribute('aria-expanded'), 'false'); assert.equal(await budget.count(), 0);
   assert.equal(await today.locator(':scope > .today-more').count(), 0, 'well within its budget: no Add 10% today for the hub');
   for (const size of SIZES) await looked(owner, '5g-today-quiet', ...size, today.locator('xpath=..'));
-  await more.focus(); await owner.keyboard.press('Enter'); await budget.waitFor(); assert.deepEqual(await heads(), ['By person', 'By app']); assert.equal(await today.locator('li', {hasText: 'Ada'}).locator('.level-head > span:last-child').innerText(), 'about 100 of 1,000');
+  await more.focus(); await owner.keyboard.press('Enter'); await budget.waitFor(); assert.deepEqual(await heads(), ['By person', 'By app']); assert.equal(await today.locator('li', {hasText: 'Ada'}).locator('.level-head > span:last-child').innerText(), '100 of 1,000');
   await owner.keyboard.press('Enter'); await budget.waitFor({state: 'detached'}); assert.deepEqual(await heads(), []);
   await owner.unroute('**/api/state', calm);
   // Today's pace (worker/requests.ts, paceOf; learned:D-CO-4): a faint stretch of the bar to where the day ends at today's pace, said to a
@@ -764,7 +765,7 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
       assert.ok(!/—/.test(await today.innerText())); for (const size of SIZES) await looked(owner, '5g-today-pace', ...size, today.locator('xpath=..'));}],
     [null, async () => {await today.getByRole('progressbar', {name: '30% of today’s budget used', exact: true}).waitFor(); assert.deepEqual([await stretch.count(), await paceLine.count()], [0, 0]);}],
   ]) {
-    const route = pacing(pace); await owner.route('**/api/state', route); await owner.reload(); await today.getByRole('heading', {name: 'About 3,000 of 10,000 used today', exact: true}).waitFor();
+    const route = pacing(pace); await owner.route('**/api/state', route); await owner.reload(); await today.getByRole('heading', {name: '3,000 of 10,000 used today', exact: true}).waitFor();
     await check(); await owner.unroute('**/api/state', route);
   }
   // A person's lead (src/data.ts, leadOf; learned:D-CO-7): a faint stretch of their bar to where their count is headed, and, when that
@@ -797,11 +798,11 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
         assert.equal(await adaLi.getByRole('button', {name: 'Add 10% today for Ada'}).count(), 0, 'more for today only feeds an app left busy');
         assert.equal(await owner.locator('.card.needs li', {hasText: 'Last play today'}).count(), 0);}],
       ['none', {sittings: []}, async () => {
-        await today.getByRole('heading', {name: 'About 3,000 of 10,000 used today', exact: true}).waitFor(); await owner.waitForTimeout(300);
+        await today.getByRole('heading', {name: '3,000 of 10,000 used today', exact: true}).waitFor(); await owner.waitForTimeout(300);
         assert.equal(await adaLi.count(), 0, 'under 80% and nothing headed past it: folded away'); assert.equal(await owner.locator('.card.needs li', {hasText: 'Last play today'}).count(), 0);}],
     ]) {
       const route = leading(fixture); await owner.route('**/api/state', route); await owner.route('**/api/activity', route); await owner.reload();
-      await today.getByRole('heading', {name: 'About 3,000 of 10,000 used today', exact: true}).waitFor(); await check();
+      await today.getByRole('heading', {name: '3,000 of 10,000 used today', exact: true}).waitFor(); await check();
       await owner.unroute('**/api/state', route); await owner.unroute('**/api/activity', route); void name;
     }
   }

@@ -91,10 +91,10 @@ export function linesOf(person: Facts, time: number): Line[] {
 }
 /* - last: a play starting that may use up the rest of their daily limit (owner, 30 Dec, "let a play already under way finish past the
      limit": yes; learned:D-CO-7), told as it starts (front.ts, note: the report that opens a sitting), once a play, opening You. Its need
-     is LEAD_RATE reports a minute for what is left of the title, to the reset at most; with one request counted in twenty (a limit of
-     EXACT_UNDER or more) it may add about sqrt(19 x need) more than that, so that much is added. Every app alike: a play under way runs
+     is LEAD_RATE reports a minute for what is left of the title, to the reset at most, against what is left as counted (every request,
+     one by one: learned:D-CO-9), with nothing added for a count's error. Every app alike: a play under way runs
      to its end, so it is their last of the day. No limit, or past it already: nothing (the gate says so then). */
-export const lastPlay = (need: number, left: number, sampled: boolean) => left > 0 && need + (sampled ? Math.sqrt(19 * need) : 0) >= left;
+export const lastPlay = (need: number, left: number) => left > 0 && need >= left;
 export const lastPlayNote = (title: string) => ({title: 'Daily Limit', body: `${title || 'This'} is likely your last play today. Your daily limit runs out while it plays, and it still plays to the end.`, open: '#/me/you'});
 /* What is kept between looks, by person and key (`told`) and by person and kind (`last`). */
 export interface Told {told: Record<string, number>; last: Record<string, number>}

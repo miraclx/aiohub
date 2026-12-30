@@ -1119,7 +1119,10 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Amended 29 Dec, by the owner: Today offers Add 10% today for the hub too, as it does for a person near their limit (asked whether
   it should, they asked why it needed their call at all). Under the hub's own count on Today, by the rule Needs a look goes by
   (hubNear, or reached), the same action and words, said in place once pressed (AddHubToday, shared by both).
-- Code: `worker/requests.ts` (hubPast, hubUsed, whole, HUB, countsQuery), `worker/front.ts` (hubSpent), `worker/api.ts` (hubExtra, needsNow),
+- Amended 30 Dec, by the owner ("do whatever is ideal": D-CO-9): how close it holds is now to the request, at any budget: every request
+  counted, the exact-under-2,000 switch and the one in twenty gone; the near line says the count as it is ("The hub has used 32,417 of
+  today’s 40,000, with 7,583 left.").
+- Code: `worker/requests.ts` (hubPast, hubUsed, HUB, countsQuery), `worker/front.ts` (hubSpent), `worker/api.ts` (hubExtra, needsNow),
   `worker/needs.ts`, `src/data.ts` (hubReached, hubNear, hubNearSaid), `src/pages.tsx` (HubBudget, AddHubToday, NeedsLook, Today)
 
 ### D-CO-2 When the day starts again is said as a length of time, everywhere
@@ -1255,6 +1258,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   one read and the next page none; the read is the one the app's next other request would have made, and like it can make their sign-in
   at their server when none is kept. A circle device that switched profile counts its posters on the profile before until its next other
   request here, at most ten minutes. An exact count, written in batches by each copy, was weighed and is the owner's to decide.
+- Amended 30 Dec (D-CO-9): the owner decided it; every request is counted one by one. A clip link carries the hub, the person and their
+  app alone; the two flags of before (counted exactly or not) are read past on a link made before.
 - Code: `worker/requests.ts` (later, clipLink, clipCharge, count), `worker/front.ts` (front, whoseIs, forgetSeats, gateSource,
   gateFor), `worker/index.ts`, `tests/api.test.mjs`, `tests/aiom.test.mjs`
 
@@ -1292,7 +1297,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     left before the reset; or 2 hours busy with nothing left to save), "Leave that screen or close the app" (Fable change 8); and
     `last`, as a play starts (the report that opens a sitting) that likely uses up the rest: "Severance is likely your last play today.
     Your daily limit runs out while it plays, and it still plays to the end." Need is 6 a minute for the rest of the title (to the reset
-    at most), with sqrt(19 x need) added above a small limit (one counted in twenty). Every app alike; the resume-after-30-minutes rule
+    at most), with sqrt(19 x need) added above a small limit (one counted in twenty; gone 30 Dec with the sampling, D-CO-9: need
+    against what is left, as counted). Every app alike; the resume-after-30-minutes rule
     is gone (Fable change 5). For the manager, a Needs a look line with Add 10% today, on the page alone: no push and no renamed switch
     until it has come up for real a few times (Fable change 6).
   - Mine (agent's own choices): the left case starts at 10 minutes paused for the stretch (the push keeps its 30); the busy push is once
@@ -1338,6 +1344,38 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   request of a paused person that names a title (D-CO-5's cost, now for paused people too).
 - Code: `worker/front.ts` (finishing, front), `src/pages.tsx`, `tests/api.test.mjs`, `tests/aiom.test.mjs`
 - Home: [limits.md](../limits.md), Pause playing.
+
+### D-CO-9 Every request is counted, one by one, and written a row's worth at a time
+- Decided: 30 Dec, by the owner. Asked "Exact counting: should I build it, so limits cut off at the real number (within a few tens)
+  instead of a 1-in-20 estimate that can be about ±760 off near a limit of 30,400?", and told it meant about one day in six cut off
+  760 or more requests early and one in six that many late (about ±310 at 5,000), the owner said "do whatever is ideal".
+- Reason: the one in twenty was unbiased (D-CO-6) but its spread, sqrt(19 x limit), is a limit's own: at 30,400 one standard deviation
+  is 760 requests, about two hours of a play. A limit is the owner's number; the gate should close on it, not near it.
+- Rule: every request that reaches the Worker counts as one, on its hub and app and, when it is someone's, on them, and in its UTC
+  hour's column (D-CO-4, D-CO-7). Every charge point stays: the gate's clip reads and posters (D-CO-6). The sampling is gone, and with it
+  the exact-under-2,000 switch, the clip link's two flags, the test run's coin, and the last-play margin (D-CO-7's sqrt(19 x need)).
+  Today, the hub-near line and Add 10% today say the counts as they are, no longer "about" to two figures.
+- Mine (labelled; the owner's words are only "do whatever is ideal"):
+  - Held, then written: each running copy holds what it counted by table, UTC hour, hub and app or person, and writes a row's worth in
+    one upsert once it holds 20, once its hour is over, and once the copy has heard no request for 25 seconds (the last request waits
+    that long after its answer, then writes the rest: requests.ts, hold). Writing each request would be two rows a request, about
+    112,000 on 29 Dec, past the Free plan's 100,000 rows written a day.
+  - Quiet rather than age: the brief proposed writing a row 30 seconds after it began, checked on each request. Replayed over 29 Dec's
+    55,888 requests (Workers logs; each app on a device and where it was as one copy, every request as a person's too): quiet writes
+    about 6,900 rows, 10,400 if each device's requests spread over two copies at random, 14,500 over three; age writes about 9,700 and
+    12,700, and leaves a burst's last requests unwritten until the copy's next one. The one in twenty wrote about 5,600. The day's
+    whole was 41,363, so this adds 1,300 to 8,900.
+  - The gate reads the rows (every 20 seconds at most, as before) and adds what its own copy holds, so it closes at the limit to the
+    request on one copy; across copies it trails by what the others hold, under 20 a row each: the "within a few tens" the question offered.
+  - A copy stopped while it holds some loses them: the count only ever comes out low, by under 20 a row a copy. A write that fails is
+    held again for the next, as the database's own count is (reads.ts). In the test run each count is written as made, unless a test
+    holds them as a real copy does (/api/__test/counts).
+  - Weighed and left: a Durable Object per hub would see every copy's count at once, but costs a call for every request (about 56,000
+    a day of the Free plan's 100,000 Durable Object requests) and its wall time while busy, for the few tens across copies this leaves.
+- Code: `worker/requests.ts` (count, hold, save, due, heldFor, used, hubUsed, clipLink, SAVE_AT, QUIET), `worker/index.ts`, `worker/front.ts`,
+  `worker/members.ts` (lastPlay), `src/pages.tsx` (Today, AddToday, AddHubToday), `src/data.ts` (hubNearSaid), `tests/entry.ts`,
+  `tests/api.test.mjs`
+- Home: [limits.md](limits.md), How the count is written.
 
 ## Failover
 

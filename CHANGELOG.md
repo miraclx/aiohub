@@ -9,6 +9,10 @@ Newest first. Dates are the commit dates on `main`.
   rows, and stop steering For you and Recommended. It applies to what’s already there, too: 8 of the last fortnight’s 11 downloads
   were these and now leave Activity. A download from Strand, and any app’s download through the download address (Streamyfin’s, for one),
   still shows. A command-line tool’s requests still count toward the person’s daily limit. learned:D-DL-3.
+- **Limits stop at the number you set.** The hub now counts every request one by one. Before, it counted one in twenty and
+  multiplied, which could put a limit of 30,400 about 760 requests early or late, about two hours of a film. Now a limit closes at
+  its number, and **Today** shows the real count: “8,612 of 10,000 used today”. Each copy of the hub writes its counts every 20
+  requests and a few seconds after its last one, a few thousand rows a day, well inside the Free plan’s 100,000. learned:D-CO-9.
 - **A pause lets what’s playing finish.** Pause someone, or their group, in the middle of a film or an episode, and it now plays on
   to its end on that device, and it still counts, the way it does at a daily limit. Before, Strand and Nuvio were cut off mid-scene
   and showed the pause’s clip, while the setting already said it would play on. Anything new waits: the next episode, another title,

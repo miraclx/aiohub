@@ -424,7 +424,7 @@ export interface Hub {
   budget?: number; allowance?: number;
   /* Manager only: today's requests on this hub so far (worker/requests.ts, todayOf), by app as stored ('site' for this site,
      'other' for an app not known, last) and by person, most first, with what was added to their limit for today (`extra`), and what was
-     added to the hub's budget for today (`extra` beside them). Estimates. With them, today's pace (`pace`: worker/requests.ts, paceOf;
+     added to the hub's budget for today (`extra` beside them). Every request, one by one, as written. With them, today's pace (`pace`: worker/requests.ts, paceOf;
      learned:D-CO-4): about where today's count ends (`end`), and when it would reach the budget with what was added (`out`, unix seconds)
      when it ends past it; null without a budget or before enough of the day is done. Each person's last three UTC hours (`hours`: this
      one, the one before, the one before that), as of `at` (unix seconds), for their lead (leadOf; learned:D-CO-7). */
@@ -2001,9 +2001,8 @@ export const leadRate = (play: {started: number; updated: number; sent?: number}
    seconds to `hours.at`, they asked at BUSY_PACE a minute or more by their hour counts (each hour taken as even within itself), with no
    report of a play of theirs in that time (any sitting heard from: `updated`), and steadily: this hour at that pace once it is ten
    minutes in (before then the whole last hour), and each whole hour the span covers too. Nothing before the day is `span` old: the
-   hours before 00:00 UTC are another day's. Strict on purpose (Fable, 30 Dec): the hour after an Odin play holds a play's worth, a
-   few minutes of browsing in the day's first hour would read as a day's runaway, and one request counted in twenty early in an hour
-   reads as twenty. */
+   hours before 00:00 UTC are another day's. Strict on purpose (Fable, 30 Dec): the hour after an Odin play holds a play's worth, and a
+   few minutes of browsing in the day's first hour would read as a day's runaway. */
 export function busyOf(hours: LeadHours | undefined, plays: {updated: number; undone?: number | boolean | null}[], span = BUSY_FOR): number {
   if (!hours) return 0;
   const into = ((hours.at % 3600) + 3600) % 3600, sinceDay = ((hours.at % 86400) + 86400) % 86400;
@@ -2084,11 +2083,11 @@ export const hubReached = (when: string, added = false) => `The hub reached toda
    added for today) and not at it, so they hear before plays stop. A line of its own in the reached line's place, with Add 10% today
    beside it (src/pages.tsx, NeedsLook), told once for each day and whole (`near <day> <whole>`: worker/api.ts, needsNow; learned:D-NT-9),
    to the devices with the budget's switch on (hubKindOf): Add 10% today that leaves the hub past 80% of its new whole tells it at once,
-   with what is left. It goes once the reached line takes over, or the day starts again. The count is an estimate, so it and what is left
-   are said as about, to two figures (roughly), as Today says it; `when`: when the count starts again (inAbout). */
+   with what is left. It goes once the reached line takes over, or the day starts again. The count is every request, so it and what is
+   left are said as they are, as Today says them; `when`: when the count starts again (inAbout). */
 export const HUB_NEAR = 0.8;
 export const hubNear = (count: number, whole: number) => whole > 0 && count >= whole * HUB_NEAR && count < whole;
-export const hubNearSaid = (count: number, whole: number, when: string) => `The hub has used about ${roughly(count)} of today’s ${whole.toLocaleString('en-US')}, with about ${roughly(whole - count)} left. It resets ${when}.`;
+export const hubNearSaid = (count: number, whole: number, when: string) => `The hub has used ${count.toLocaleString('en-US')} of today’s ${whole.toLocaleString('en-US')}, with ${(whole - count).toLocaleString('en-US')} left. It resets ${when}.`;
 /* The paused players still using up requests, from Activity's sittings (worker/api.ts, sittingsOf: `used` on those): only those still on. */
 export const leftOf = <T extends Heard & {used?: number; since?: number | null}>(sittings: T[], now: number): Left[] =>
   sittings.filter(play => heardNow(play, now)).flatMap(play => play.used && play.since ? [{person: play.person, device: play.device, since: play.since, used: play.used, now}] : []);

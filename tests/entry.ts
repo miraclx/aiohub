@@ -2,7 +2,7 @@
 // /api/__test/sql reads and changes the local database directly, /api/__test/idle answers once the work the Worker carries on
 // with after its answers (waitUntil) is over, and /api/__test/vars sets a few of the Worker's settings (its vars) for the tests that
 // follow, over what the run started it with: so one Worker can be tried with a setting and without it; /api/__test/tally says how many
-// kept answers it has read (worker/source.ts); /api/__test/reads what every statement since the last look read (worker/reads.ts); /api/__test/plans how the database would run each distinct statement sent so far (tests/plans.mjs); /api/__test/graph the source graph as declared (src/graph.ts); /api/__test/errors the errors it logged since the last look; /api/__test/heard whether sittings are on, by the site's rule (src/data.ts, heardNow); /api/__test/step runs one step of the background work alone (`streams`, `homes`, `leaving`, `failover`, `needs`, `addons`, `nightly`, `year`, `year told` or `credits`), so
+// kept answers it has read (worker/source.ts); /api/__test/reads what every statement since the last look read (worker/reads.ts); /api/__test/counts the request counts a copy holds unwritten, held as a real copy holds them for a test that asks (worker/requests.ts); /api/__test/plans how the database would run each distinct statement sent so far (tests/plans.mjs); /api/__test/graph the source graph as declared (src/graph.ts); /api/__test/errors the errors it logged since the last look; /api/__test/heard whether sittings are on, by the site's rule (src/data.ts, heardNow); /api/__test/step runs one step of the background work alone (`streams`, `homes`, `leaving`, `failover`, `needs`, `addons`, `nightly`, `year`, `year told` or `credits`), so
 // a test of it starts no picks or syncs a later test does not expect. Only tests/run.sh starts this file (`wrangler dev tests/entry.ts`). A deploy never
 // carries the routes: wrangler.jsonc's main is worker/index.ts, and nothing else names this file. Even run by mistake, they answer
 // only with TEST_WHERE on (the local test run's switch, worker/util.ts) and only on this machine's own address. (They sit under
@@ -11,7 +11,7 @@ import worker from '../worker/index';
 import {available} from '../worker/available';
 import {nightly} from '../worker/ahead';
 import type {Env} from '../worker/util';
-import {forgetTallies} from '../worker/requests';
+import {forgetTallies, settle, testCounts} from '../worker/requests';
 import {forgetTrackCounts, forgetTracks} from '../worker/forget';
 import {keepLinks} from '../worker/linkrows';
 import {forgetKept} from '../worker/kept';
@@ -115,6 +115,14 @@ export default {
         catch (error) {out.push({sql, calls, most, error: (error as Error).message});}
       }
       return Response.json(out);
+    }
+    // The request counts this copy holds and has not yet written (worker/requests.ts), each row's worth: with `hold`, held as a real copy
+    // holds them (else each is written at once, as counted), the last request waiting `quiet` ms before it writes what is left (0: never);
+    // with `settle` (ms), what is due then written (its hour over, or SAVE_AT), or with `all`, everything.
+    if (url.pathname === '/api/__test/counts' && request.method === 'POST') {
+      const asked = await request.json() as {hold?: boolean; quiet?: number; settle?: number; all?: boolean};
+      if (asked.settle !== undefined || asked.all) await settle(tracked(named({...env, ...vars})), Number(asked.settle) || Date.now(), !!asked.all);
+      return Response.json(testCounts('hold' in asked ? asked : undefined));
     }
     // What the Worker counted, written to the day's row now (as it is every 2,000 rows or 5 minutes).
     if (url.pathname === '/api/__test/reads' && request.method === 'POST') {await flushReads(env, true); return Response.json({flushed: true});}

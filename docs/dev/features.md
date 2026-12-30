@@ -807,7 +807,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   servers named and people counted. And one line for each new line under Needs a look, naming the person ("Nora: Reached today's
   limit."), or the hub's own ("The hub reached today's budget. Plays start again in about 2 hours."), sent once: not again while it stays, nor within a day of going.
   Before that, the hub past 80% of its budget as the manager sees it (with what was added for today) and not at it ("The hub
-  has used about 32,000 of today's 40,000, with about 7,600 left. It resets in about 6 hours.", learned:D-CO-1), on top of Needs a look with Add 10% today, under
+  has used 32,417 of today's 40,000, with 7,583 left. It resets in about 6 hours.", learned:D-CO-1), on top of Needs a look with Add 10% today, under
   the budget's switch; it goes once the reached line takes over, or the day starts again. Someone's reached line and the hub's near and
   reached lines are told once for each day and whole (the limit or budget with what was added today): after Add 10% today, reaching
   the new whole is told again ("Nora: Reached today's limit, with what was added today."), and the hub past 80% of its new whole hears
@@ -912,8 +912,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   its owner's name, at most 18 characters; the full name on hover). Where it was and which version played ("Lagos · 1080p ·
   12.4 GB · Torrentio") sit behind one quiet ⋯ at the end of the line, which stays one line: hovered, they show in a small card over the page,
   moving nothing; pressed (or tapped), they unfold on their own line under it, and pressed again they fold.
-- **Today**, under Hub, Status: "What the hub has used today, and the most it may use." On top, "About 4,200 of 30,000 used today"
-  (without a budget, "About 4,200 today") with its bar and "Starts again in about 2 hours."; once enough of the day is done, the bar has a
+- **Today**, under Hub, Status: "What the hub has used today, and the most it may use." On top, "4,212 of 30,000 used today"
+  (without a budget, "4,212 used today"), every request as counted (learned:D-CO-9), with its bar and "Starts again in about 2 hours."; once enough of the day is done, the bar has a
   faint stretch to where the day ends at today's pace, by the hub's own last week hour by hour, and when that is past the budget (with what
   was added today), one line more: "At today’s pace, it runs out in about 5 hours." (learned:D-CO-4); near its budget (80%) or at it,
   Add 10% today for the hub under that, as Needs a look offers it (said in place once pressed); then by person, each against their own limit (Add 10% today

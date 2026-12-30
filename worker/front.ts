@@ -25,7 +25,7 @@ import {HUB_OWNER, SOURCE_SAID} from './native';
 import {TMDB_OWNER, limitOf as contentLimitOf, unfinished} from './foryou';
 import {marks, spread} from './graph';
 import {where as whereKey} from './places';
-import {EXACT_UNDER, agentApp, budgetOf, charge, clipLink, countAs, counting, exact, hubKnown, hubPast, known as knownCount, later as whoseLater, limitOf, past, shareOf, today, used, whole} from './requests';
+import {agentApp, budgetOf, charge, clipLink, countAs, hubPast, later as whoseLater, limitOf, past, shareOf, today, used} from './requests';
 import type {Facts, Kin, Listed, Pair, Source} from './versions';
 import {airedYears, arranged, canonical, episodeFacts, exchanged, itemFacts, reportedId, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
@@ -542,7 +542,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
 async function lastPlayed(env: Env, hub: string, seat: Seat, item: string, title: string, length: number, position: number, started: number, when: number) {
   if (!(length > 0)) return;
   const got = await used(env, hub, seat.person), left = seat.limit + got.extra - got.count, need = LEAD_RATE * Math.min(Math.max(0, length - position), untilReset(Math.floor(when / 1000))) / 60;
-  if (!lastPlay(need, left, seat.limit >= EXACT_UNDER)) return;
+  if (!lastPlay(need, left)) return;
   await pushTo(env, hub, seat.person, {...lastPlayNote(title), ttl: 3600, urgency: 'normal'}, undefined, 'last', {key: `last ${item} ${started}`});
 }
 /* The last screen you used wins (learned:D-PB-1, owner 14 Dec). Where someone is in a title is the last thing they did with it, so the
@@ -2864,15 +2864,15 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const hub = found.id, env: Env = {...site, UP_ORIGIN: found.up};
   // A request counted for the hub's daily budget (requests.ts) is this hub's; its app is the signed-in device's, once known (below).
   // A poster answered before the sign-in is looked up takes the app of a sign-in this copy of the Worker remembers, if it does, and
-  // goes on that person's count for their daily limit as this copy last knew it (below, once the sign-in is looked up).
+  // goes on that person's count for their daily limit (below, once the sign-in is looked up).
   const token = tokenOf(request, url), id = token ? await sha(token) : '', remembered = id ? seats.get(id) : undefined, held = remembered?.hub === hub ? remembered : undefined;
-  if (counting(request)) countAs(request, hub, held?.app);
-  if (held) {charge(request, hub, held.person, exact(held.limit, knownCount(hub, held.person, held.limit))); whole(request, exact(held.cap, hubKnown(hub, held.cap)));}
+  countAs(request, hub, held?.app);
+  if (held) charge(request, hub, held.person);
   // A sign-in this copy does not remember, on a request answered before it is looked up (a poster, an avatar): whose it is is found after
   // the answer, and it counts on them as the rest do (whoseIs). Taken back where the path looks it up itself, or finds a circle's gate.
   if (token && !held) whoseLater(request, async () => {
     const seat = await whoseIs(env, hub, id); if (!seat || seat.hub !== hub) return;
-    countAs(request, hub, seat.app); charge(request, hub, seat.person, exact(seat.limit, knownCount(hub, seat.person, seat.limit))); whole(request, exact(seat.cap, hubKnown(hub, seat.cap)));
+    countAs(request, hub, seat.app); charge(request, hub, seat.person);
   });
   const lower = path.toLowerCase(), base = `${url.origin}/h/${code}`, started = Date.now(), reading = request.method === 'GET' || request.method === 'HEAD';
   // What this request's work after the answer logs says which kind of request it came with (util.ts, routeOf).
@@ -2943,7 +2943,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // Past today's limit (requests.ts): browsing goes on, playing meets the gate (below) in words of its own. A pause comes first. The hub
   // at its daily budget (the cap: requests.ts, hubPast) gates everyone on it the same way, whatever is left of their own.
   const ownSpent = !!seat && !seat.paused && await past(env, hub, seat.person, seat.limit), hubSpent = !!seat && !seat.paused && await hubPast(env, hub, seat.cap), over = ownSpent || hubSpent;
-  if (seat) {countAs(request, hub, seat.app); charge(request, hub, seat.person, exact(seat.limit, ownSpent)); whole(request, exact(seat.cap, hubSpent));}
+  if (seat) {countAs(request, hub, seat.app); charge(request, hub, seat.person);}
   // A play already under way on this device when they were paused or got there goes on to its title's end, counted all the same
   // (finishing: learned:D-CO-5, D-CO-8).
   const holds = seat?.paused ? PAUSED : over ? spent() : null, says = holds && !await finishing(env, hub, seat!, request, url, lower, path) ? holds : null;
@@ -2954,7 +2954,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // live meets the gate too. `gateSays`: either gate, which the rest of this request answers alike.
   const byId = oneById(url, lower), elsewhere = seat && !says ? await apart(env, hub, seat, lower, byId, work => ctx.waitUntil(logged('together', work))) : null, gating = says ?? elsewhere;
   // The gate's clip for them, by a link of their own: each read of it counts on them (requests.ts, clipLink).
-  const linkFor = (path: string) => seat ? clipLink(env, path, hub, seat.person, seat.app, exact(seat.limit, ownSpent), exact(seat.cap, hubSpent)) : Promise.resolve(path);
+  const linkFor = (path: string) => seat ? clipLink(env, path, hub, seat.person, seat.app) : Promise.resolve(path);
   const gateSays = gating ? {...gating, link: await linkFor(gating.clip.path)} : null;
   // A play it refused (its versions or its file; never a title's page): they are told how to play something else (together.ts, refusedPlay).
   if (seat && elsewhere?.together && (GATE_ANSWER.test(lower) || FETCH.test(lower))) ctx.waitUntil(logged('together', refusedPlay(env, hub, seat.person, elsewhere.lines)));
