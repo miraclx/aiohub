@@ -9,6 +9,18 @@ Newest first. Dates are the commit dates on `main`.
   the limit’s clip, because they read the file through the hub as they go. Anything new still waits: the next episode, another
   title, another device, the same title opened again later, or carrying on after a pause of more than half an hour.
   learned:D-CO-5.
+- **See a limit coming.** Each person’s bar on **Hub → Status → Today** now has a faint stretch to where their count is headed:
+  to the end of what they’re watching, at that play’s own pace, or to when the day starts again for an app left paused or busy with
+  nothing playing. When that passes their limit, a line under the bar says so. While they watch: “At this pace, their limit runs out
+  before The Long Night ends.”, with **Add 10% today** beside it, and a line on **Needs a look**. For an app left on, the app comes
+  first, with what stops it: “Nuvio on their Mac is busy while nothing plays. Leaving that screen or closing the app saves their
+  limit, which runs out in about 6 hours at this pace.” learned:D-CO-5.
+- **Your own day, under You.** Members see their own bar for today under **You → Daily limit**, as a share of their own limit, with
+  the same line in their words. No counts, and never the hub’s budget.
+- **Told in time.** A member is now told as a play starts that it’s likely their last today, and their limit runs out while it
+  plays. **An app left paused** is now **An app left paused or busy**: it also tells them when an app is busy with nothing playing,
+  such as an app’s title page that keeps reloading, and says to leave that screen or close the app. And reaching their limit is told
+  again when it was raised today and they reach the new one. learned:D-CO-5.
 - **Switching streams counts.** When someone starts a stream and switches to another partway, the hub now keeps every stream they
   started, in order. Activity says them in the details, such as “1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library”, and
   **Hub → Sources** says in amber how often each source’s streams were left for another, and how many of those before they played:

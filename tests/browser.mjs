@@ -767,6 +767,44 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
     const route = pacing(pace); await owner.route('**/api/state', route); await owner.reload(); await today.getByRole('heading', {name: 'About 3,000 of 10,000 used today', exact: true}).waitFor();
     await check(); await owner.unroute('**/api/state', route);
   }
+  // A person's lead (src/data.ts, leadOf; learned:D-CO-5): a faint stretch of their bar to where their count is headed, and, when that
+  // passes their limit, one line. Playing: before the title ends, at the play's own rate, with Add 10% today beside it (under 80% too)
+  // and a line on Needs a look; an app busy while nothing plays (30 minutes at 10 a minute or more by the hour counts): the app and what
+  // stops it, without Add 10%; nothing on: neither, and Ada folded away under 80%. Ada's limit here is 1,000 (10% of 10,000).
+  {
+    const now = Math.round(await owner.evaluate(() => Date.now()) / 1000), early = now % 86_400 < 1800;
+    const leading = ({hours, sittings, devices}) => async route => {
+      const got = await route.fetch(), body = await got.json();
+      if (route.request().url().endsWith('/api/activity')) {body.now = now; body.sittings = sittings; return route.fulfill({response: got, json: body});}
+      body.hub.today = {apps: [{app: 'Odin', count: 3000}], people: [{id: 'ada', count: 700, ...(hours ? {hours} : {})}], at: now}; delete body.hub.reached;
+      const ada = body.hub.people.find(person => person.id === 'ada'); ada.devices = devices ?? []; await route.fulfill({response: got, json: body});
+    };
+    const play = {person: 'ada', item: 'tt0000001', title: 'The Long Night', detail: '', device: 'Strand · Mac', started: now - 600, updated: now - 5, playing: 1, position: 600, duration: 7200, sent: 600};
+    const adaLi = today.locator('li', {hasText: 'Ada'}), line = adaLi.locator('.lead-line'), lean = adaLi.locator('.bar .pace');
+    for (const [name, fixture, check] of [
+      ['playing', {sittings: [play]}, async () => {
+        // 60 a minute (600 reports in its 10 minutes) from 700: the rest of her 1,000 in 5 minutes, well before the film's last 1 h 50 min.
+        await line.getByText('At this pace, their limit runs out before The Long Night ends.', {exact: true}).waitFor(); assert.equal(await lean.evaluate(el => el.style.width), '100%');
+        await adaLi.getByRole('progressbar', {name: 'Ada: 70% of their daily limit used, about 100% by the end of The Long Night', exact: true}).waitFor();
+        await adaLi.getByRole('button', {name: 'Add 10% today for Ada'}).waitFor();
+        const last = owner.locator('.card.needs li', {hasText: 'Last play today, likely'}); await last.getByText('Last play today, likely: their limit runs out before The Long Night ends.').waitFor();
+        await last.getByRole('button', {name: 'Add 10% today for Ada'}).waitFor(); assert.ok(!/—/.test(await today.innerText()));
+        for (const size of SIZES) await looked(owner, '5g-today-lead', ...size, today.locator('xpath=..'));}],
+      ['busy', {hours: [10_000, 10_000, 10_000], sittings: [], devices: [{id: 'nuvio-mac', app: 'Nuvio', name: 'Mac', seen: 'now', used: now - 60}]}, async () => {
+        if (early) return; // The day's first half hour: never busy (Fable's false alarms; tests/api.test.mjs).
+        await line.getByText(/^Nuvio on their Mac is busy while nothing plays\. Leaving that screen or closing the app saves their limit, which runs out in (under an hour|about an hour|about \d{1,2} hours) at this pace\.$/).waitFor();
+        await adaLi.getByRole('progressbar', {name: 'Ada: 70% of their daily limit used, about 100% by the time it starts again', exact: true}).waitFor();
+        assert.equal(await adaLi.getByRole('button', {name: 'Add 10% today for Ada'}).count(), 0, 'more for today only feeds an app left busy');
+        assert.equal(await owner.locator('.card.needs li', {hasText: 'Last play today'}).count(), 0);}],
+      ['none', {sittings: []}, async () => {
+        await today.getByRole('heading', {name: 'About 3,000 of 10,000 used today', exact: true}).waitFor(); await owner.waitForTimeout(300);
+        assert.equal(await adaLi.count(), 0, 'under 80% and nothing headed past it: folded away'); assert.equal(await owner.locator('.card.needs li', {hasText: 'Last play today'}).count(), 0);}],
+    ]) {
+      const route = leading(fixture); await owner.route('**/api/state', route); await owner.route('**/api/activity', route); await owner.reload();
+      await today.getByRole('heading', {name: 'About 3,000 of 10,000 used today', exact: true}).waitFor(); await check();
+      await owner.unroute('**/api/state', route); await owner.unroute('**/api/activity', route); void name;
+    }
+  }
   // Back to no limit: Ada's own far left, then reset to the group's; the hub's far left; the budget emptied.
   await owner.goto(BASE + '/#/person/ada/settings'); await slider.waitFor(); await slider.fill('0'); await slider.blur(); await toast(owner).filter({hasText: 'No daily limit'}).waitFor();
   assert.equal(await hint(), none('this person')); await owner.waitForTimeout(1200); assert.deepEqual(await saved(), [10000, 40, undefined, 0]);
@@ -1648,6 +1686,19 @@ await sheet.getByRole('button', {name: 'Close'}).click();
   assert.equal(await nameInput.count(), 1); assert.equal(await nameInput.getAttribute('placeholder'), (await (await guest.request.get(BASE + '/api/state')).json()).hub.people[0].name);
   await nameInput.press('Escape'); await guest.locator('.you-profile').getByRole('button', {name: 'Edit display name'}).waitFor();
   for (const size of SIZES) await looked(guest, '5h-own-daily-limit', ...size);
+  // Her own bar for today under it, a share of her own limit only, and, when her count is headed past it, the line in her words: never a
+  // count and never the hub's budget (learned:D-CO-5).
+  await own.getByRole('progressbar', {name: 'Today: 0% of your daily limit used', exact: true}).waitFor(); assert.equal(await own.locator('.lead-line').count(), 0);
+  {
+    const now = Math.round(await guest.evaluate(() => Date.now()) / 1000);
+    const busy = async route => {const got = await route.fetch(), body = await got.json(); body.hub.ownToday = {used: 40, lead: {kind: 'busy', until: now + 6 * 3600, out: now + 3 * 3600 + 60, devices: ['Nuvio · Mac'], ends: 100}}; await route.fulfill({response: got, json: body});};
+    await guest.route('**/api/state', busy); await guest.reload();
+    await own.getByRole('progressbar', {name: 'Today: 40% of your daily limit used, about 100% by the time it starts again', exact: true}).waitFor();
+    await own.locator('.lead-line').getByText('Nuvio on your Mac is busy while nothing plays. Leave that screen or close the app to save your limit, which runs out in about 3 hours at this pace.', {exact: true}).waitFor();
+    assert.equal(await own.getByText(/budget|%|\d,\d{3}/).count(), 0, 'no counts and no budget, said or shown');
+    for (const size of SIZES) await looked(guest, '5h-own-today-lead', ...size);
+    await guest.unroute('**/api/state', busy);
+  }
   sqlLocal(`UPDATE hubs SET data = '${was.replace(/'/g, "''")}', version = version + 1`);
 }
 // Hers alone: the hub's Home, her group's and the manager's view of her own Home never list her lists.

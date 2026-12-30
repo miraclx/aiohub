@@ -629,6 +629,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Finish what's playing.** A play under way on a device when its person reaches their limit (or the hub its budget) goes on to the
   end of its title, its file reads and reports passing as before and each counted; the next episode, another title, another device,
   the same title reopened later and a pause of over half an hour carried on meet the gate (learned:D-CO-5).
+- **A person's lead.** Each person's bar under Today has a faint stretch to where their count is headed (learned:D-CO-5): to the end
+  of what they watch at that play's own rate (about 6 requests a minute until it has 5 minutes, then its own), or to the reset for
+  an app left paused 10 minutes or more, saying it plays from one spot, or busy while nothing plays. Past their limit, one line: "At
+  this pace, their limit runs out before The Long Night ends." with Add 10% today beside it and a line on Needs a look ("Last play
+  today, likely: ..."); for an app left or busy, the app and what stops it, without Add 10%. Members see their own bar and line under
+  You, Daily limit, as a share of their own limit only.
 - **The daily budget is a cap.** The most the hub uses in a day: once it is reached, nothing new plays for anyone until the reset,
   with the same version and clip as past a limit; browsing still works. Needs a look says "The hub reached today's budget. Plays start
   again in about 2 hours.", with Add 10% today for the hub (a tenth of the budget, for today only, as often as pressed, said in place as a
@@ -775,7 +781,12 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   the rest of their daily limit before it starts again or once it has been left 2 hours whatever their limit ("Strand on your Mac has
   been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.", "has been stopped at the same
   spot for" when it says it plays, "Leave the player if you’re done" with no limit left to save; its switch A player left paused; two
-  left at once each told; never a sleeping Mac waking now and then); their account and circles (learned:D-NT-4): a new app sign-in as them
+  left at once each told; never a sleeping Mac waking now and then); under the same switch, now An app left paused or busy, an app of
+  theirs busy while nothing of theirs plays (30 minutes at 10 requests a minute or more; learned:D-CO-5), once a day for each limit,
+  at the same two moments ("Nuvio on your Mac is busy while nothing plays. Leave that screen or close the app to save your daily
+  limit."); Your last play today, as a play starts that likely uses up the rest of their limit ("The Long Night is likely your last
+  play today. Your daily limit runs out while it plays, and it still plays to the end.", every app alike); reaching their limit told
+  again when it was raised today; their account and circles (learned:D-NT-4): a new app sign-in as them
   ("Odin on Living Room TV signed in as you at 9:40 PM. Not you? Rotate your app password under Connect.", in the hub's time zone),
   whoever runs the hub setting, changing or taking off their profile PIN, being taken out of a circle by someone else ("You’re no longer
   in Living Room. Ada removed you from the circle, so your profile isn’t offered on its devices any more."), and, for a circle's
