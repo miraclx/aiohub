@@ -2851,7 +2851,7 @@ test('a tick that ends a play with too little played to count is the app’s, ne
     await say('/Sessions/Playing/Stopped', {ItemId: E14, PositionTicks: 7e7});
     // (The same tick as a UserData saying Played, as some apps send it.)
     assert.equal((await say(`/Users/${jf}/Items/${E14}/UserData`, {Played: true})).status, 204);
-    await say('/Sessions/Playing', {ItemId: E15, PositionTicks: 0}); await pause(800);
+    await say('/Sessions/Playing', {ItemId: E15, PositionTicks: 0}); await idle();
     assert.ok(!ticked(E14), 'her server never had the tick'); assert.notEqual(HELD[E14].UserData.Played, true);
     assert.ok(!added(14) && !sql(`SELECT 1 FROM trakt_outbox WHERE item = '${E14}' AND kind = 'mark'`).length, 'nor Trakt'); assert.notEqual(sql(`SELECT scrobbled FROM plays WHERE item = '${E14}'`)[0].scrobbled, 'watched'); assert.ok(!trakt.calls.some(call => call.path === '/scrobble/stop' && call.body.episode?.number === 14), 'no stop Trakt would count');
     assert.ok(!sql(`SELECT parts FROM sittings WHERE item = '${E14}'`).some(row => row.parts.includes('marked')), 'no tick in the hub’s record');
@@ -2862,11 +2862,11 @@ test('a tick that ends a play with too little played to count is the app’s, ne
     assert.deepEqual(shown.filter(row => row.item === E14), []); assert.equal(shown.filter(row => row.item === E15).length, 1);
     // A tick with nothing playing (episode 16, from the list) goes on as always, once the wait for a next episode is over (leftTick): her
     // server and Trakt have it.
-    assert.equal((await say(`/Users/${jf}/PlayedItems/${E16}`, {})).status, 200); await pause(1500);
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${E16}`, {})).status, 200); await idle();
     assert.ok(ticked(E16)); assert.equal(HELD[E16].UserData.Played, true); assert.equal(sql(`SELECT scrobbled FROM plays WHERE item = '${E16}'`)[0].scrobbled, 'watched', 'and Trakt is told');
     // So does a tick of episode 14 from the list a while after that peek (the sitting last heard two minutes ago).
     sql(`UPDATE sittings SET started = started - 120, updated = updated - 120 WHERE item = '${E14}'`);
-    assert.equal((await say(`/Users/${jf}/PlayedItems/${E14}`, {})).status, 200); await pause(1500);
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${E14}`, {})).status, 200); await idle();
     assert.ok(ticked(E14)); assert.equal(HELD[E14].UserData.Played, true);
   } finally {
     for (const id of [SERIES, E13, E14, E15, E16]) delete HELD[id];
@@ -2905,34 +2905,34 @@ test('the tick of an episode an app leaves as it opens the next is judged by wha
     // the tick goes nowhere.
     const said = await say(`/Users/${jf}/PlayedItems/${E[0]}`, {});
     assert.equal(said.status, 200); assert.equal(JSON.parse(said.text).Played, true);
-    await say('/Sessions/Playing', {ItemId: E[1], PositionTicks: 0}); await pause(1200);
+    await say('/Sessions/Playing', {ItemId: E[1], PositionTicks: 0}); await idle();
     gone(E[0], 'nothing heard');
     await say('/Sessions/Playing/Stopped', {ItemId: E[1], PositionTicks: 30e7}); await pause(300);
     // Episode 3, heard for 77 seconds an hour ago: episode 4 opens first, then the tick (the other way round). Too little: nowhere.
     await played(E[2], 77, 3600);
     await say('/Sessions/Playing', {ItemId: E[3], PositionTicks: 0}); await pause(300);
-    assert.equal((await say(`/Users/${jf}/PlayedItems/${E[2]}`, {})).status, 200); await pause(1200);
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${E[2]}`, {})).status, 200); await idle();
     gone(E[2], 'too little heard');
     await say('/Sessions/Playing/Stopped', {ItemId: E[3], PositionTicks: 30e7}); await pause(300);
     // Episode 5, heard for 11 minutes two hours ago: ticked as episode 6 opens. A real play: it goes on.
     assert.equal((await say(`/Users/${jf}/PlayedItems/${E[4]}`, {})).status, 200);
-    await say('/Sessions/Playing', {ItemId: E[5], PositionTicks: 0}); await pause(1500);
+    await say('/Sessions/Playing', {ItemId: E[5], PositionTicks: 0}); await idle();
     assert.ok(ticked(E[4]), 'a real play heard: her server has it'); assert.equal(HELD[E[4]].UserData.Played, true);
     assert.ok(sql(`SELECT parts FROM sittings WHERE item = '${E[4]}'`).some(row => row.parts.includes('marked')), 'and the hub notes the tick');
     // Episode 7 ticked from the list while episode 6 has just opened: a later episode, so no leaving. It goes on.
-    assert.equal((await say(`/Users/${jf}/PlayedItems/${E[6]}`, {})).status, 200); await pause(1500);
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${E[6]}`, {})).status, 200); await idle();
     assert.ok(ticked(E[6]), 'a later episode: her server has it');
-    await say('/Sessions/Playing/Stopped', {ItemId: E[5], PositionTicks: 30e7}); await pause(1500);
+    await say('/Sessions/Playing/Stopped', {ItemId: E[5], PositionTicks: 30e7}); await idle();
     // Episode 8, never reported, its file read nine times over 20 minutes (a play the app did not report, as Activity has it): ticked as
     // episode 9 opens. That is a play heard: it goes on.
     const t = Math.floor(Date.now() / 1000);
     sql(`INSERT INTO fetches (hub, person, item, device, at, last, reads, asked, whole) SELECT hub, person, '${E[7].replace(/-/g, '')}', device, ${t - 1300}, ${t - 100}, 9, 0, 0 FROM sittings WHERE item = '${E[5]}' LIMIT 1`);
     assert.equal((await say(`/Users/${jf}/PlayedItems/${E[7]}`, {})).status, 200);
-    await say('/Sessions/Playing', {ItemId: E[8], PositionTicks: 0}); await pause(1500);
+    await say('/Sessions/Playing', {ItemId: E[8], PositionTicks: 0}); await idle();
     assert.ok(ticked(E[7]), 'its file played for 20 minutes: her server has it');
-    await say('/Sessions/Playing/Stopped', {ItemId: E[8], PositionTicks: 30e7}); await pause(1500);
+    await say('/Sessions/Playing/Stopped', {ItemId: E[8], PositionTicks: 30e7}); await idle();
     // Episode 1 ticked from the list, with nothing opened: the person's own tick. Her server has it once the wait is over.
-    assert.equal((await say(`/Users/${jf}/PlayedItems/${E[0]}`, {})).status, 200); await pause(1500);
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${E[0]}`, {})).status, 200); await idle();
     assert.ok(ticked(E[0]), 'a plain tick: her server has it'); assert.equal(HELD[E[0]].UserData.Played, true);
     assert.ok(sql(`SELECT parts FROM sittings WHERE item = '${E[0]}'`).some(row => row.parts.includes('marked')), 'and the hub notes it');
   } finally {
