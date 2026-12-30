@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-30
 
+- **What’s playing finishes.** When someone reaches their daily limit, or the hub its budget, in the middle of a film or an
+  episode, it now plays on to its end on that device, and it still counts. Before, Strand and Nuvio were cut off mid-scene and showed
+  the limit’s clip, because they read the file through the hub as they go. Anything new still waits: the next episode, another
+  title, another device, the same title opened again later, or carrying on after a pause of more than half an hour.
+  learned:D-CO-5.
 - **Switching streams counts.** When someone starts a stream and switches to another partway, the hub now keeps every stream they
   started, in order. Activity says them in the details, such as “1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library”, and
   **Hub → Sources** says in amber how often each source’s streams were left for another, and how many of those before they played:

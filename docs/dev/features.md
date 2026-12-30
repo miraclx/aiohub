@@ -620,6 +620,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   limit under Needs a look and beside anyone near it (80%) under Today: a tenth of their limit more, for today only, as often as
   pressed; it goes at the reset (00:00 UTC) and reaches their apps within twenty seconds. It is said in place ("Added 800 for today:
   8,460 of 8,800 used") and the button is then Add 10% more; the Reached line leaves Needs a look once they are under their limit, and is not there while they or their group are paused.
+- **Finish what's playing.** A play under way on a device when its person reaches their limit (or the hub its budget) goes on to the
+  end of its title, its file reads and reports passing as before and each counted; the next episode, another title, another device,
+  the same title reopened later and a pause of over half an hour carried on meet the gate (learned:D-CO-5).
 - **The daily budget is a cap.** The most the hub uses in a day: once it is reached, nothing new plays for anyone until the reset,
   with the same version and clip as past a limit; browsing still works. Needs a look says "The hub reached today's budget. Plays start
   again in about 2 hours.", with Add 10% today for the hub (a tenth of the budget, for today only, as often as pressed, said in place as a

@@ -118,7 +118,8 @@ it’s under **Playback**.
 
 A daily limit is shown under **You**, as hours of watching. With notifications on, you get one at 80% of it. Past it, you can still
 browse, and each title offers one stream that says “Today’s limit is reached.” and when you can play again, such as “Back in about 2
-hours”. Limits start again at midnight UTC. Only your manager can add to today.
+hours”. Whatever you’re watching when you reach it plays on to its end, on that device. The next episode, or anything opened later,
+waits. Limits start again at midnight UTC. Only your manager can add to today.
 
 A player left paused, or stuck on one spot, still counts towards a daily limit. Close it, and you pick up where you left off.
 

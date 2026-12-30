@@ -1047,6 +1047,38 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `worker/requests.ts` (count, shapeQuery, shapeOf, doneBy, paceOf, shapeAsk, shapedAs), `worker/api.ts` (state),
   `src/data.ts` (paceSaid), `src/pages.tsx` (Today), `migrations/0118_request_hours.sql`, `tests/api.test.mjs`, `tests/browser.mjs`
 
+### D-CO-5 A play under way when a limit is reached plays to the end of its title
+- Decided: 30 Dec, by the owner. Asked "Finish what's playing. For Strand and Nuvio, let a play that's already going finish when
+  someone reaches their limit; new plays would still be blocked. It costs at most the rest of one title, still counted.", they said
+  "Yes". Counting stays whole (owner, the same day, to leaving the clip's reads out of the count: "whatever they do, they did").
+- Reason: the gate cut a play mid-scene. Apps that read the file through the hub meet the gate at their next read of it: Strand
+  reconnects mid-file every 3 to 8 minutes (L-DL-04), Nuvio reads mid-file at each seek (L-DL-07). Odin, after its first 1 KB, and the
+  AIOStreams apps read the file straight from the stream's address, so they played on anyway, with their reports dropped.
+- Seen: on 29 Dec the owner's Strand, mid-episode at the limit, had its file read sent to the limit's clip; it read the clip about
+  1,700 times and later started the episode again from 0 (prod, the Workers logs and the database, read by the session that brought it
+  to the owner; kept privately under this id). On 8 Dec, the same: about 5 minutes of reads sent to the clip, and the play resumed
+  2 min 42 s in (L-MK-03).
+- Rule: past today's limit, a play under way on that device goes on to the end of its title: the title's file and the rest under
+  /Videos/<id>/ (subtitles too), its play reports, its versions, its intro and credits times and its page are asked of their server as
+  before, and noted as any play's. Each of those requests counts toward the limit as every request does. Everything else meets the
+  gate as before: another title (the next episode too), another device of theirs, a download, another version of the same title.
+  Under way: that device's (its sign-in's) latest sitting of the title is on, by D-ON-1's one meaning (heard playing in the last 3
+  minutes, or paused and heard in the last 45), or stopped within the last minute, and was heard playing in the last half hour.
+- Mine, beyond the owner's words:
+  - The hub at its daily budget (D-CO-1) lets a play under way finish the same way, as its gate is the same one; the page already
+    said "nothing new plays" of it. Pause playing is unchanged: it gates as it did.
+  - A pause longer than half an hour (APART, where a start after it is another sitting), then carried on, is a new play and meets the
+    gate. So is the title opened again after its stop, more than a minute on (CARRY_ON: a far seek in Strand is a stop and a start
+    again within 43 s, as watching together found), and the same title on another device, whose sitting is its own.
+  - A read or report naming a version is under way only as the version the sitting plays, so a switch meets the gate; one naming
+    none, or a sitting that does not know its version, goes on.
+  - Watching together: each person's own device is judged by its own sittings, and the session's rules (apart) still apply on top. A
+    play counted for someone in a session (shared) makes no requests of theirs, so there is nothing to gate.
+  - A raised limit (Add 10% today) lifts the gate for everything; reached again, the play then under way finishes the same way.
+- Cost: at most the rest of each title under way, in its requests: about 350 an hour of watching on Strand or Nuvio, about 620 on Odin (L-CO-01). One read by the sittings'
+  own index (sittings_title) for each request of a person the gate holds that names a title, and one more for a read naming a version.
+- Code: `worker/front.ts` (finishing, front), `tests/api.test.mjs`, `tests/aiom.test.mjs`
+
 ## Failover
 
 ### D-FO-1 Tiered readiness: the place on the list is the role

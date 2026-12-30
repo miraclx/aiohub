@@ -1,8 +1,8 @@
 # Limits
 
-Thursday, Theo, who is ten, reads “You’ve used 80% of today’s limit, with 20% left.” on their phone, and later the limit is reached with ten
-minutes of a film left. **Needs a look** says so to Sam, who runs the hub, with **Add 10% today** beside it, and Theo sees the
-ending.
+Thursday, Theo, who is ten, reads “You’ve used 80% of today’s limit, with 20% left.” on their phone, and later reaches the limit with
+ten minutes of a film left. The film plays on to its ending, and the next one waits. **Needs a look** tells Sam, who runs the hub,
+with **Add 10% today** beside it, in case Theo should have more today.
 
 ## Content limits
 
@@ -29,6 +29,9 @@ that share of their own, so shares may add up to more than 100%. A new hub gives
 
 - At 80% of it, they get a notification, if they turned them on, and another when they reach it.
 - Past it, they can still browse, and each title says how long until they can play again. The day starts again at midnight UTC.
+- Whatever they’re watching when they reach it plays on to the end of that film or episode, on that device, and still counts. Anything
+  else waits until the day starts again: the next episode, another title, another device, the same title opened again later, or
+  carrying on after a pause of more than half an hour.
 - **Needs a look** then says “Reached today’s limit.” beside their name. **Add 10% today** gives them a tenth more, for today only,
   and reaches their apps within 20 seconds. Pressed again, it’s **Add 10% more**. Past 80% of their new limit, they hear how much
   is left, and when they reach it, you both hear again.
@@ -38,8 +41,8 @@ Each person sees their own limit as hours of watching, never the hub’s budget.
 
 The daily budget, at the foot of **Hub → Status → Today**, is the most the whole hub may use in a day: 20,000 requests on a new hub.
 Past 80% of it, **Needs a look** says how much is used and offers **Add 10% today** for the hub, before plays stop. **Today**
-offers the same button under the hub’s count. Once it’s reached, nothing new plays for anyone until midnight UTC, and both offer it
-again.
+offers the same button under the hub’s count. Once it’s reached, nothing new plays for anyone until midnight UTC, whatever is playing then
+plays to its end, and both offer it again.
 [Background work and Today](keep-it-running.md#background-work-and-today) says how to read the day.
 
 ## Pause playing

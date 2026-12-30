@@ -1521,7 +1521,8 @@ async function withSkips(env: Env, ctx: ExecutionContext, id: string, url: URL, 
    limit (requests.ts) meets the same gate,
    in words of its own (spent, below), and a clip of its own (public/limit.mp4, at /api/limit.mp4), until the count starts again at 00:00
    UTC or the manager adds to their limit for today (requests.ts, `extra`); a pause, when both apply, says its own. The hub at its daily
-   budget (requests.ts, hubPast) gates everyone on it with the same words and clip, until the reset or the manager adds to the hub's. A download is still refused outright, so nobody keeps the clip as
+   budget (requests.ts, hubPast) gates everyone on it with the same words and clip, until the reset or the manager adds to the hub's. A play
+   already under way on that device when either is reached goes on to its title's end (finishing, learned:D-CO-5); a pause gates as it did. A download is still refused outright, so nobody keeps the clip as
    the title. A whole-file play (`static=true`) cannot be told from a download as it is asked for (see fetched), so it gets the
    clip like any play.
    The clips (gate.mp4, limit.mp4, together.mp4; 14 Dec 2026): each 6 s of one 1280x720 frame in the hub's dark theme, its icon above
@@ -1689,6 +1690,42 @@ function gateFor(url: URL, lower: string, says: Says): Response | null {
   // A player asks a title's intro and credits times as it opens it: there are none, and nothing is noted (see opened).
   if (SEGMENTS.test(lower)) return new Response(JSON.stringify({Items: [], TotalRecordCount: 0, StartIndex: 0}), {status: 200, headers: {'content-type': 'application/json', ...unchanging}});
   return null;
+}
+/* Finish what's playing (owner, 30 Dec; learned:D-CO-5): past today's limit, or with the hub at its budget, a play already under way on
+   that device goes on to the end of its title, and only it: the title's file and the rest under /Videos/<id>/ (subtitles too), its play
+   reports, its versions, its intro and credits times and its page are asked of their server as before, so Strand reconnecting mid-file
+   (learned:L-DL-04) or Nuvio seeking (learned:L-DL-07) reads the film on, never the clip. Every one of those requests is counted as any
+   is (charge, before this is asked): what they do, they did. A pause is not this (its own gate, as it was).
+   Under way: this device's (its sign-in, `screen`) latest sitting of the title, by the one meaning of on (learned:D-ON-1: heard playing
+   in the last PLAYING_HEARD, or paused and heard in the last PAUSED_HEARD), or stopped within CARRY_ON (Strand sends a far seek as a stop
+   and a start again, within 43 s on prod: together.ts), and heard playing (`played`) within APART: a pause longer than that half hour,
+   carried on, is a new play and meets the gate, as a start after it is another sitting (note). A file read or report naming a version
+   is under way only as the version the sitting plays (versionNamed, as the sitting keeps it), so a switch to another meets the gate; one
+   naming none, or a sitting that does not know its own, goes on. Another title, another device of theirs, the same title reopened
+   later, a download (Items/<id>/Download), and the gate's own version are not under way. Once the title ends, its stop is heard and the
+   next title (the next episode too) meets the gate. One read by the sitting's own index (sittings_title), only for a person the gate
+   holds and only for a request that names a title; one more when a version is named and the sitting knows its own. */
+const VIDEO = /^\/videos\/([\w-]{1,80})\//;
+async function finishing(env: Env, hub: string, seat: Seat, request: Request, url: URL, lower: string, path: string): Promise<boolean> {
+  const legacy = LEGACY.exec(path), video = VIDEO.exec(lower)?.[1] ?? '';
+  let item = video || (GATE_ANSWER.test(lower) ? /items\/([\w-]{1,80})\//.exec(lower)?.[1] ?? '' : '') || (SEGMENTS.exec(lower)?.[1] ?? ''), named = video ? MEDIASOURCEID(url) : '';
+  if (!item && (REPORTS[lower] || legacy) && request.method !== 'GET') {
+    const text = await request.clone().text().catch(() => ''), report = REPORTS[lower] ? text : legacyReport(request.method, legacy!, url, text)?.text;
+    if (!report || ofGate(report)) return false;
+    const {item: reported, source} = reportOf(report);
+    item = reported; named = typeof source === 'string' ? source : '';
+  }
+  if (!item && request.method === 'GET') {const details = DETAILS.exec(lower)?.[1] ?? oneById(url, lower); if (details && !LISTS.has(details)) item = details;}
+  if (!item || sameId(named, GATE_ID) || !sourceOf(item)) return false;
+  const time = Math.floor(whenOf(request, env) / 1000);
+  const row = await env.DB.prepare(`SELECT playing, paused, updated, played, version_id FROM sittings s WHERE s.hub = ?1 AND s.person = ?2 AND CAST(replace(lower(s.item), '-', '') AS TEXT) = CAST(?3 AS TEXT) AND s.screen = ?4 AND s.undone = 0 ORDER BY s.started DESC LIMIT 1`)
+    .bind(hub, seat.person, idOf(item), seat.screen).first<{playing: number; paused: number; updated: number; played: number; version_id: string | null}>().catch(() => null);
+  if (!row || !row.played || time - row.played > APART) return false;
+  const on = row.playing ? time - row.updated < (row.paused ? PAUSED_HEARD : PLAYING_HEARD) : time - row.updated <= CARRY_ON;
+  if (!on) return false;
+  if (!named || !row.version_id) return true;
+  const played = await versionNamed(env, seat, item, named, 'first').catch((): Played => ({id: '', known: null}));
+  return !played.id || played.id === row.version_id;
 }
 /* A report of a play of the gate's version, from someone no longer paused (the app may still be on it): dropped all the same. */
 function ofGate(body: string) {
@@ -2698,7 +2735,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // at its daily budget (the cap: requests.ts, hubPast) gates everyone on it the same way, whatever is left of their own.
   const ownSpent = !!seat && !seat.paused && await past(env, hub, seat.person, seat.limit), hubSpent = !!seat && !seat.paused && await hubPast(env, hub, seat.cap), over = ownSpent || hubSpent;
   if (seat) {countAs(request, hub, seat.app); charge(request, hub, seat.person, exact(seat.limit, ownSpent)); whole(request, exact(seat.cap, hubSpent));}
-  const says = seat?.paused ? PAUSED : over ? spent() : null;
+  // A play already under way on this device when they got there goes on to its title's end, counted all the same (finishing).
+  const says = seat?.paused ? PAUSED : over && !await finishing(env, hub, seat!, request, url, lower, path) ? spent() : null;
   // A title's page opened through their own AIOMetadata setup, noted behind the answer (shown.ts).
   const opening = seat?.kind === VIA && request.method === 'GET' ? DETAILS.exec(lower)?.[1] ?? oneById(url, lower) : '';
   if (seat && opening) ctx.waitUntil(logged('shown', noteOpen(env, seat, opening, whenOf(request, env))));
