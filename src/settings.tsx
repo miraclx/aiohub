@@ -4,8 +4,8 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {own, resetIn} from './live';
-import {FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, keyedFor, playingOf, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, REVIEW_KIND, addonTroubleSaid, addonWhen, failedSaid, foundWhen, playsBar, sourceSaid, shippedNote} from './data';
-import type {Addon, AudioMode, ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SourcesFound, SubtitleMode, Watched} from './data';
+import {COUNTRIES, countryName, resolve, FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, keyedFor, playingOf, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, REVIEW_KIND, addonTroubleSaid, addonWhen, failedSaid, foundWhen, playsBar, sourceSaid, shippedNote} from './data';
+import type {Addon, AudioMode, ForYouDetail, Hub, Label, Person, Reach, Resolved, Settings, Shown, SourcesFound, SubtitleMode, Watched} from './data';
 import {AddRow, Chips, Confirm, FromPill, Segments, Setting, Switch, hash, useInPlace} from './ui';
 import type {Scope, Toast} from './ui';
 import {Grip, atOf, moved} from './home';
@@ -112,6 +112,40 @@ function AudioMode({values, scope, mine, line, set}: Pick<EditorProps, 'scope' |
     : 'Whatever the file plays first.';
   return <Setting title="Audio" hint={`${hint} Subtitles then go by that audio. Some apps keep a choice of their own instead.`} {...line}>
     <select aria-label="Audio" value={mode} onChange={event => set('audioMode', event.target.value as AudioMode, 'Audio saved')}>{AUDIO_MODES.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></Setting>;
+}
+/* Where you watch (owner, 30 Dec: learned:D-RC-3): the country someone's Trending rows, daily Top 10 and New to stream rows and the age
+   ratings of a content limit go by (worker/limit.ts, countryOf). Automatic, the country worked out from where they play (worker/where.ts),
+   until a country is picked; picking Automatic goes back to it. On their own page under You, and on their manager's view of them under
+   Settings. Theirs to change, and the manager's for anyone; while a content limit applies to them, the manager's alone, shown to them
+   with why (worker/api.ts, setCountry, refuses it too). Under a limit their Trending rows are TMDB's rated search, the same everywhere,
+   so the hint leaves them out. */
+export function WhereYouWatch({hub, person, live, toast, mine}: {hub: Hub; person: Person; live: Live; toast: Toast; mine?: boolean}) {
+  const [busy, setBusy] = useState(false), group = hub.groups.find(item => item.id === person.groupId);
+  const limited = resolve(hub, group, person).values.limit !== 'all', you = mine ? 'you' : 'they', your = mine ? 'your' : 'their', Your = mine ? 'Your' : 'Their';
+  const found = person.countryFound ? countryName(person.countryFound) : '', chosen = person.country ? countryName(person.country) : '', now = chosen || found;
+  const auto = found ? `${found}, from where ${you} watch` : '';
+  const follows = limited ? `${Your} daily Top 10 and New to stream rows, and the age ratings of ${your} content limit, go by it.` : `${Your} Trending rows and ${your} daily Top 10 and New to stream rows follow it.`;
+  // (A country the streaming charts don't cover: their Trending rows are the world's, as their apps name them.)
+  const world = !limited && now && person.where === 'the world' ? ` There are no streaming Top 10s for ${now}, so Trending shows the world’s most watched.` : '';
+  const title = mine ? 'Where you watch' : 'Where they watch';
+  if (mine && limited) return <Setting title={title} hint="Set by the manager while you have a content limit: its age ratings go by where you watch, as do your daily Top 10 and New to stream rows.">
+    <span className="setting-value where-value">{chosen || auto || 'Not known yet'}</span></Setting>;
+  const hint = chosen ? `${follows}${world} Automatic is ${auto || `worked out from where ${you} watch, once ${you}’ve played something`}.`
+    : found ? `${auto}. ${follows}${world} Pick a country to go by instead, such as home while ${you}’re away.`
+    : `Worked out from where ${you} watch, once ${you}’ve played something.${limited ? '' : ` Until then ${your} Trending rows show the world’s most watched.`} Or pick one now.`;
+  const only = !mine && limited ? ` Only you can change it while ${person.name} has a content limit.` : '';
+  const pick = (code: string) => {
+    if (code === (person.country ?? '')) return;
+    setBusy(true);
+    void live.call('PUT', `/api/people/${encodeURIComponent(person.id)}/country`, {country: code || null})
+      .then(() => {toast(`Where ${mine ? 'you watch' : `${person.name} watches`}: ${code ? countryName(code) : `automatic${found ? `, ${found}` : ''}`}`); live.apps(); return live.reload();}, (error: Error) => toast(error.message, true))
+      .finally(() => setBusy(false));
+  };
+  return <Setting title={title} hint={`${hint}${only}`}>
+    <select aria-label={title} value={person.country ?? ''} disabled={busy} onChange={event => pick(event.target.value)}>
+      <option value="">{found ? `Automatic: ${found}` : 'Automatic'}</option>
+      {COUNTRIES.map(country => <option key={country.code} value={country.code}>{country.name}</option>)}
+    </select></Setting>;
 }
 /* The daily limit (worker/requests.ts): a share of the hub's daily budget, in steps of 5%; set on a group or the hub, each person
    in it gets that share, measured against their own count. With Pause playing in a person's and a group's Settings, under the

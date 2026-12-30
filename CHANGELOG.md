@@ -71,6 +71,11 @@ Newest first. Dates are the commit dates on `main`.
   When the hub heard under a couple of minutes of that episode, or none at all, the mark goes nowhere: your server, MDBList and Trakt
   keep the episode as it was, and the next one plays as usual. Watch most of an episode and press Next, and it counts. Marking an
   episode watched yourself, from a list or a title’s page, works as always. learned:D-MK-3.
+- **Where you watch.** Your Trending rows, your daily Top 10 and New to stream rows, and the age ratings of a content limit go by
+  one country. It’s still worked out from where most of your plays came from, and now **Where you watch**, under **You**, shows it
+  (“Automatic: Nigeria”) and lets you pick another: home’s charts while you live abroad, or the right ones behind a VPN. Pick
+  **Automatic** to go back. Managers can set it for anyone under **Where they watch**, on their **Settings**. While a content limit
+  applies to someone, only the manager can change theirs, since the ratings go by it; they see it with why. learned:D-RC-3.
 - **Switching streams counts.** When someone starts a stream and switches to another partway, the hub now keeps every stream they
   started, in order. Activity says them in the details, such as “1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library”, and
   **Hub → Sources** says in amber how often each source’s streams were left for another, and how many of those before they played:

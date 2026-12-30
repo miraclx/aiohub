@@ -30,6 +30,8 @@ To drop every change at one level at once, use the link at the top of its Home: 
 - A row added by a list’s link keeps that link. Tap the row: **Open** goes to the list, and **Copy link** copies it.
 - Trending Movies and Trending Shows fill by where each person watches: someone who plays mostly in Nigeria sees “Most watched
   movies in Nigeria”, from the Top 10s of the streaming services there. Under a content limit they stay Trending, picked for it.
+  To have someone follow another country, pick it under **Where they watch** on their **Settings**
+  ([Where each person watches](people.md#where-each-person-watches)).
 
 **+ Add a row**, above the rows, adds to the top:
 

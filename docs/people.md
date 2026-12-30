@@ -63,6 +63,17 @@ Each person’s **Settings** has **What they can change**:
 Theo may arrange their Home and nothing more. Where something is off for Theo, their page says so in place, with “Your manager can
 turn it on.” What a person does with what they may change is on [Your Home](your-home.md#your-own-rows).
 
+## Where each person watches
+
+Each person’s Trending rows, their daily Top 10 and New to stream rows, and the age ratings of a content limit go by one country:
+where they watch. Automatic is where most of their plays came from over the last 30 days, which suits most people with no setup.
+
+Priya lives in London and wants Nigeria’s charts. On Priya’s **Settings**, under **Watching**, **Where they watch** says
+“Automatic: United Kingdom”; pick Nigeria and their rows follow Nigeria from then on. Pick **Automatic** to go back. Priya can
+change it too, under **You**.
+
+Theo has the Kids limit, and its ratings go by where Theo watches, so only you can change Theo’s. Theo sees it, with why.
+
 ## Circles
 
 Under **Circles**, below the groups, is every circle in the hub: one app login for a screen several people share, such as Living

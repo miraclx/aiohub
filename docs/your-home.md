@@ -17,8 +17,8 @@ first: your apps add those themselves.
 - Watchlist, My lists and Lists I liked fill once you connect [Trakt or MDBList](trakt-and-mdblist.md).
 - Trending Movies and Trending Shows show what people around you watch most: “Most watched movies in Nigeria” puts together the
   Top 10s of the streaming services there, with a title on several of them first. The country is where most of your plays came
-  from over the last 30 days, so a weekend away changes nothing. With no country known yet, or one with no Top 10s, the rows show
-  the world’s, and say so. A row you renamed keeps your name.
+  from over the last 30 days, so a weekend away changes nothing, or the one you pick ([Where you watch](#where-you-watch)). With no
+  country known yet, or one with no Top 10s, the rows show the world’s, and say so. A row you renamed keeps your name.
 
 A row with nothing in it for you yet stays off your apps. Your page keeps it in its place, dimmed, and says what fills it:
 “Fills once you finish something in your apps”, “Needs Trakt or MDBList”, “Nothing in it now”. It comes onto your apps by itself
@@ -31,6 +31,19 @@ Home opens at once, even while a server behind your hub is down, because your hu
 on your page shows the next time your app opens Home; Nuvio shows it after it refreshes its libraries ([Nuvio](apps.md#nuvio)).
 
 <br clear="right">
+
+## Where you watch
+
+Priya moved to London in the autumn and still wants to see what’s big back in Lagos. Under **You**, **Where you watch** says
+“Automatic: United Kingdom”. Priya picks Nigeria, and their Trending rows become “Most watched movies in Nigeria” and “Most watched
+shows in Nigeria”, their daily Top 10 and New to stream rows follow Nigeria too, and their apps have it in a few minutes.
+
+Automatic is the country most of your plays came from over the last 30 days, and it’s right for most people without anyone
+touching it. Pick a country when it isn’t: you live abroad and want home’s charts, you watch through a VPN, or you’re away for a
+long stretch. Pick **Automatic** again to go back.
+
+With a content limit, its age ratings go by where you watch too, so only your manager can change it then. You still see it under
+**You**, with that reason.
 
 ## Daily rows, and why each is there
 

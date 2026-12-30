@@ -951,15 +951,19 @@ const logged = (env: Env, item: {hub: string; person: string; day: string}, pick
   ON CONFLICT (hub, person, day) DO UPDATE SET at = excluded.at, picks = excluded.picks, pool = excluded.pool`).bind(item.hub, item.person, item.day, now(), JSON.stringify(Object.fromEntries(Object.entries(picks).map(([place, pick]) => [place, logOf(pick)]))), JSON.stringify(all.map(logOf)));
 
 /* ---------- the daily step ---------- */
-interface PersonData extends DataKept {settings: Partial<Settings>}
+/* `country`: where they watch, when chosen for them (limit.ts, countryOf; learned:D-RC-3). */
+interface PersonData extends DataKept {settings: Partial<Settings>; country?: string}
 /* A person's For you places that are on, in Home order, and what their picks depend on. The order of the kinds counts only once
-   changed, so a sig kept from before it could be still matches. Last, how picks are scored (PICKS_VERSION): a new one re-picks everyone. */
+   changed, so a sig kept from before it could be still matches. Then the country chosen for where they watch, only when one is
+   (learned:D-RC-3), so a sig kept from before still matches, and a country chosen, changed or set back to automatic picks theirs
+   again at once: their Top 10 and New to stream are another country's (the one worked out each night counts from the day's pick:
+   where.ts). Last, how picks are scored (PICKS_VERSION): a new one re-picks everyone. */
 export function placesOf(own: PersonData, shared: Row[], settings: Settings) {
   const places = rowsOf(own, shared, {trakt: false, lists: false, watched: false, kids: settings.limit === 'kids'}).filter(row => row.on && isPlace(row.id)).map(row => row.id);
   // ('lately' stands where the retired forYouBecause was, so a sig kept from before still matches. The order only once changed, so
   // nobody who left it alone is picked for again when the kinds went into one order.)
   const order = orderOf(settings.forYouOrder), changed = order.join() !== PICK_ORDER.join();
-  return {places, sig: JSON.stringify([settings.limit, [...(settings.forYouOff ?? [])].sort(), places, ...(settings.forYouOn?.length ? [[...settings.forYouOn].sort().join()] : []), ...(changed ? [order, 'lately'] : []), ['picks', PICKS_VERSION]])};
+  return {places, sig: JSON.stringify([settings.limit, [...(settings.forYouOff ?? [])].sort(), places, ...(settings.forYouOn?.length ? [[...settings.forYouOn].sort().join()] : []), ...(changed ? [order, 'lately'] : []), ...(own.country ? [['country', own.country]] : []), ['picks', PICKS_VERSION]])};
 }
 // Only what fills the places counts: a score, a reason or a place kept changes nothing in the apps.
 const bare = (picks: Record<string, Pick>) => JSON.stringify(Object.entries(picks).map(([place, {score: _, parts: _p, why: _w, seed: _s, keep: _k, ...pick}]) => [place, pick]));
@@ -1364,8 +1368,8 @@ async function gathered(env: Env, item: Due, time: number, only?: string[]) {
     let ids: {show?: {ids?: {tmdb?: number}}} | null = null; try {ids = play.ids ? JSON.parse(play.ids) : null;} catch {ids = null;}
     return {item: ids?.show?.ids?.tmdb ? `tmdb:${ids.show.ids.tmdb}` : play.item, detail: play.detail, at: play.updated, place: play.place ?? ''};
   });
-  // Their country: where they watch (limit.ts, countryOf; worked out each night by where.ts; learned:D-RC-2). Until 29 Dec 2026, where
-  // they last played something, else where they last downloaded something.
+  // Their country: where they watch (limit.ts, countryOf: the one chosen for them, else worked out each night by where.ts; learned:D-RC-2,
+  // D-RC-3). Until 29 Dec 2026, where they last played something, else where they last downloaded something.
   const country = countryIn(where.results[0]);
   // The shows they dropped or hid from their progress on Trakt, with Trakt connected (kept a day: rows.ts, hiddenShows).
   const hidden = watching.trakt ? await hiddenShows(env, item.hub, item.person, ask.calls).catch(() => null) ?? undefined : undefined;

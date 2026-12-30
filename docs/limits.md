@@ -12,9 +12,13 @@ with **Add 10% today** beside it, in case Theo should have more today.
 - **Teens**: nothing rated above PG-13. A title rated nowhere is let in.
 - **Everything**: no limit.
 
-Rows, folders and search then show only what fits, in every app. A title’s rating is read from the person’s own country first, then
-the US, then where the title is from. Just after you set a limit, someone’s rows can look short for a while as ratings are
+Rows, folders and search then show only what fits, in every app. A title’s rating is read from where the person watches first,
+then the US, then where the title is from. Just after you set a limit, someone’s rows can look short for a while as ratings are
 looked up.
+
+Where someone watches is worked out from their plays, or picked under **Where they watch** on their **Settings**. While a content
+limit applies to them, only you can change it, since the ratings go by it; they see it under **You**, with why
+([Where each person watches](people.md#where-each-person-watches)).
 
 Theo’s Kids limit was set on Theo’s own **Playback**. Someone may change their own limit only with **Change their content limit**
 ([What each may change](people.md#what-each-may-change)).

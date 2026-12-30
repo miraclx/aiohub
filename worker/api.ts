@@ -7,7 +7,7 @@ import type {LeadPlay, OwnNeed} from '../src/data';
 import {BUSY_FOR, BUSY_LONG, BUSY_SEEN, busyOf, leadOf} from '../src/data';
 import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, heardNow, movedOn, hubNear, hubNearSaid, hubNeedsOf, hubReached, inAbout, playsAnywhere, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, loginOf, traktRows} from '../src/data';
-import {FINISHED_AT, NEAR_END, listLink, sentKindOf, yearShown} from '../src/data';
+import {COUNTRIES, FINISHED_AT, NEAR_END, listLink, sentKindOf, yearShown} from '../src/data';
 import {boxdPage} from './linkrows';
 import {addonTroubleOf, addonTroubleQuery} from './addons';
 import {sourcesFound} from './found';
@@ -242,7 +242,9 @@ interface HubData {hostUrl: string; serverName?: string; hostNames?: Record<stri
 // home: the level's changes to the Home above (src/data.ts, HomeChange); rows, the copy it kept before 13 Dec 2026, kept as it was.
 interface GroupData {rows: Row[] | null; home?: HomeChange[]; settings: Overrides; paused?: boolean}
 // picks: rows they switched on or off before any change made a Home of their own, until 3 Dec 2026 (src/data.ts, changesFrom).
-interface PersonData {rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; trakt: boolean; lists: boolean; alias?: string; avatar?: string}
+interface PersonData {rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; trakt: boolean; lists: boolean; alias?: string; avatar?: string;
+  /* Where they watch, chosen (learned:D-RC-3; setCountry): a two-letter code; none, the country worked out for them (limit.ts, countryOf). */
+  country?: string}
 /* `down`: the hub's maintenance switch, until when (down.ts). */
 interface HubRow {id: string; code: string; owner: string; data: string; version: number; down?: number}
 interface GroupRow {id: string; name: string; data: string; version: number}
@@ -1132,7 +1134,8 @@ async function state(env: Env, given: Who) {
     env.DB.prepare(`SELECT m.circle, m.person, a.count, a.reset, a.tv FROM circle_members m JOIN attempts a ON a.key = 'circle-pin:' || m.hub || ':' || m.circle || ':' || m.person
       WHERE m.hub = ?1 AND (?2 IS NULL OR m.person = ?2) AND a.reset > ?3 AND a.count > ${PIN_FREE}`).bind(hub.id, mine ?? null, now()),
     // Where each person watches (limit.ts, countriesOf; learned:D-RC-2), for the name their apps show the world's Trending rows by
-    // (src/data.ts, placedTitle): the place alone, as their own rows go by it.
+    // (src/data.ts, placedTitle): the place alone, as their own rows go by it; and the country worked out for them, what Where you
+    // watch offers as automatic (learned:D-RC-3).
     countriesOf(env, hub.id),
     // A member's own Needs a look (learned:D-NT-8): their requests today, and Trakt refusing their account in the last day, as needsNow
     // reads them for everyone, for them alone.
@@ -1144,6 +1147,7 @@ async function state(env: Env, given: Who) {
     ...queueAsk(env, hub.id, mine ?? null),
   ]);
   const wheres = new Map((whereRows.results as {person: string; place: string | null}[]).map(row => [row.person, chartPlace(codeIn(row.place)).place]));
+  const founds = new Map((whereRows.results as {person: string; found: string | null}[]).flatMap(row => codeIn(row.found) ? [[row.person, codeIn(row.found)] as const] : []));
   const owedOf = new Map((owedRows.results as {person: string; owed: number}[]).map(row => [row.person, Math.floor(row.owed / 1000)])), quietOf = silentOf(mine ? [] : silentRows.results), failingIn = signinOf(mine ? [] : signinRows.results);
   const keptNow = kept.results[0] as {made: number | null; stood: number | null; opened: number | null; due: number} | undefined;
   // Whether kept copies stood in during a span of trouble at AIOMetadata: a Home's (`stood`), a page past Home's (`opened`).
@@ -1303,7 +1307,7 @@ async function state(env: Env, given: Who) {
       ...(myInvites.length ? {circleInvites: myInvites} : {}),
       // (`findable`: whether they let anyone in the hub find them (together.ts, setFindable), for the manager's view only, to see: theirs alone to change.)
       groups: shown.map(groupDto), people: persons.map(row => ({...(mine ? {} : {made: row.created, findable: !!row.findable}), ...personDto(row, devices.results as unknown as DeviceRow[], linked.has(row.id), history[row.id] ?? null, listsName[row.id] ?? '', moves[row.id] ?? null, keyed.has(row.id), playedHere.has(row.id), matchingOf(row.id), heartsOf(row.id), fetchedHere.has(row.id))})).map(person => {const picked = forYou.get(person.id), shelved = shelfAt.get(person.id);
-        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(failingIn.has(person.id) ? {signin: failingIn.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: picked.names, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {}), ...(emptyOf.get(person.id)?.length ? {empty: emptyOf.get(person.id)} : {}), ...(mine === person.id ? {seeNow: seeNowOf.get(person.id) ?? null} : {}), ...(pinned.has(person.id) ? {pin: true} : {}), ...(wheres.has(person.id) ? {where: wheres.get(person.id)} : {})};}),
+        return {...person, ...(spent.has(person.id) ? {over: true} : {}), passkeys: passkeyCount.get(person.id) ?? 0, level: levelOf.get(person.id) ?? null, ...(owedOf.has(person.id) ? {historyOwed: owedOf.get(person.id)} : {}), ...(quietOf.has(person.id) ? {silent: quietOf.get(person.id)} : {}), ...(failingIn.has(person.id) ? {signin: failingIn.get(person.id)} : {}), ...(pickings.has(person.id) ? {picking: pickings.get(person.id)} : {}), ...(picked ? {forYou: picked.names, forYouKinds: picked.kinds, pickedAt: picked.at, forYouDetail: picked.detail} : {}), ...(shelved !== undefined ? {shelfAt: shelved, shelfTiles: shelfTiles.get(person.id) ?? []} : {}), ...(emptyOf.get(person.id)?.length ? {empty: emptyOf.get(person.id)} : {}), ...(mine === person.id ? {seeNow: seeNowOf.get(person.id) ?? null} : {}), ...(pinned.has(person.id) ? {pin: true} : {}), ...(wheres.has(person.id) ? {where: wheres.get(person.id)} : {}), ...(founds.has(person.id) ? {countryFound: founds.get(person.id)} : {})};}),
       me: {...(who.account ? {name: who.account.name, theme: who.account.theme, accent: who.account.accent} : {name: (owner.results[0] as {name: string} | undefined)?.name ?? '', ...lookOf(people.results[0])}), passkeys: (passkeys.results as {id: string; name: string; created: number}[]).map(row => ({id: row.id, name: row.name, added: new Date(row.created * 1000).toISOString().slice(0, 10)}))},
     },
   };
@@ -1470,7 +1474,9 @@ async function savePerson(env: Env, who: Who, id: string, body: Body) {
   // Adding a row changes Home, so it goes with arranging, as the content limit goes with playback.
   const data: PersonData = {rows, ...(home ? {home} : {}), ...(picks ? {picks} : {}), settings, can: {arrange: flag(can?.arrange), add: flag(can?.arrange) && flag(can?.add), playback: flag(can?.playback), limit: flag(can?.playback) && flag(can?.limit)},
     // Connections are made and undone on their own, after a check; a page save never changes them. A person's own chosen display name stays.
-    trakt: was?.trakt ?? false, lists: was?.lists ?? false, ...(was?.alias ? {alias: was.alias} : {}), ...(was?.avatar ? {avatar: was.avatar} : {})};
+    trakt: was?.trakt ?? false, lists: was?.lists ?? false, ...(was?.alias ? {alias: was.alias} : {}), ...(was?.avatar ? {avatar: was.avatar} : {}),
+    // Where they watch, when chosen, is changed on its own (setCountry), never by a page save.
+    ...(was?.country ? {country: was.country} : {})};
   // A person's username is made from their given name (loginOf), when it is given: a rename makes a new one, and the one before stops
   // working at once; a save that keeps the name keeps the login it has. circle-... belongs to circle logins, so a person may not take it.
   const login = current && name === current.name && current.login ? current.login : loginOf(name);
@@ -1543,6 +1549,27 @@ async function hubExtra(env: Env, who: Who) {
   // of 22,000 used".)
   return {added: add, extra, budget, used: (counted.results[0] as {used: number} | undefined)?.used ?? 0};
 }
+/* "Where you watch" (owner, 30 Dec: learned:D-RC-3): the country a person's Trending rows, Top 10 and New to stream picks and the ratings
+   under a content limit go by (limit.ts, countryOf), chosen ({country: 'GB'}, a code src/data.ts lists), or back to the one worked out
+   for them each night ({country: null}: where.ts). Theirs to change, and the manager's for anyone; while a content limit applies to them
+   (their own, their group's or the hub's), the manager's alone, as the ratings go by it. Kept with the rest of theirs (people.data), and
+   a change of it is a change of their settings (graph.ts, `rows`): the setups are flagged, and their picks made again, as the sig has it
+   (foryou.ts, placesOf). */
+async function setCountry(env: Env, who: Who, row: PersonRow, body: Body) {
+  const hub = who.hub.id, given = body.country === null || body.country === '' ? '' : typeof body.country === 'string' ? body.country.trim().toUpperCase() : bad(400, 'Pick a country');
+  if (given && !COUNTRIES.some(item => item.code === given)) bad(400, 'Pick a country from the list');
+  if (who.person && who.person !== row.id) bad(403, `Only ${row.name} or the manager can choose where they watch.`);
+  const data = JSON.parse(row.data) as PersonData;
+  if (who.person) {
+    const top = JSON.parse(who.hub.data) as HubData, group = await env.DB.prepare('SELECT data FROM groups WHERE hub = ? AND id = ?').bind(hub, row.grp).first<{data: string}>();
+    if (settingsOf(top.defaults, group ? (JSON.parse(group.data) as GroupData).settings : undefined, data.settings).limit !== 'all') bad(403, 'The manager chooses where you watch while you have a content limit, as the ratings go by it.');
+  }
+  if ((data.country ?? '') === given) return {country: given || null};
+  if (given) data.country = given; else delete data.country;
+  await env.DB.prepare('UPDATE people SET data = ?, version = version + 1 WHERE hub = ? AND id = ?').bind(JSON.stringify(data), hub, row.id).run();
+  await spread(env, 'rows', {hub});
+  return {country: given || null};
+}
 async function personAction(request: Request, env: Env, who: Who, id: string, action: string, rest: string | undefined, body: Body, origin: string) {
   const hub = who.hub.id, row = await person(env, who, id);
   // What they would like to be called, only on their own view (and beside the name the hub gave them, for the manager).
@@ -1601,6 +1628,8 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     // (`used`: what they used today so far, as counted, for the page to say it in place: "Added 800 for today: 8,460 of 8,800 used".)
     return {added: add, extra: got?.extra ?? add, limit, used: got?.count ?? 0};
   }
+  // Where they watch (owner, 30 Dec: learned:D-RC-3): a country chosen, or none to go back to the one worked out for them.
+  if (action === 'country' && request.method === 'PUT') return await setCountry(env, who, row, body);
   // How their own page looks: theirs alone, never their manager's.
   if (action === 'look' && request.method === 'PUT') {
     if (who.person !== id) bad(403, `Only ${row.name} can change how their page looks.`);

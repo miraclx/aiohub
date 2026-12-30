@@ -6017,6 +6017,28 @@ test('Top 10 comes from FlixPatrol through AIOMetadata, every service charted th
   // Back to following the hub's choice (her own empty list would keep every kind on whatever the hub mutes).
   await setPerson('ada', me => {const {forYouOff: _, ...settings} = me.settings; return {settings};}); sql("DELETE FROM plays WHERE item = 'fargo-s1e3'");
 });
+// Where she watches, picked on her own page (owner, 30 Dec: learned:D-RC-3): everything that goes by her country follows it.
+test('where she watches, picked on her page: her Top 10 is that country’s at once, her Trending rows are named for it and filled from its Top 10s, and Automatic takes her back', async () => {
+  const tops = () => fyOf('Ada').filter(item => item.source === 'flixpatrol').map(item => item.metadata.countrySlug);
+  const trending = () => catalogsOf('Ada').filter(item => /\.trending/.test(item.id)).map(item => [item.id, item.name]).sort();
+  const placed = (cc, place) => [[`custom.aiohub_rows.movie.trending_in_${cc}`, `Most watched movies in ${place}`], [`custom.aiohub_rows.series.trending_in_${cc}`, `Most watched shows in ${place}`]];
+  // Nowhere known for her: the world's.
+  await setPerson('ada', me => ({settings: {...me.settings, forYouOff: only('top10')}})); let time = await picked('ada', DEC + 86400e3 + 60 * MIN);
+  assert.ok(tops().length && tops().every(slug => slug === 'world'), JSON.stringify(tops())); assert.deepEqual(trending(), placed('world', 'the world'));
+  // She picks the UK: her picks wait for the change at once, and the next runs make them the UK's, and her Trending with them.
+  assert.deepEqual((await adaSite('PUT', '/api/people/ada/country', {country: 'GB'})).body, {country: 'GB'});
+  assert.deepEqual(sql("SELECT person FROM rows_cache WHERE kind = 'foryou_changed'"), [{person: 'ada'}], 'a change of hers, picked for');
+  time = await picked('ada', time + 5 * MIN);
+  assert.ok(tops().length && tops().every(slug => slug === 'united-kingdom'), JSON.stringify(tops())); assert.deepEqual(trending(), placed('gb', 'the UK'));
+  const uk = (await (await fetch(catalogsOf('Ada').find(item => item.id === 'custom.aiohub_rows.movie.trending_in_gb').sourceUrl)).json()).metas;
+  assert.equal(uk[0]?.id, 'tmdb:7700', 'Netflix’s films in the UK, as the stand-in’s file has them'); assert.ok(fake.flix.includes('united-kingdom'));
+  // Automatic again: the world's once more.
+  assert.deepEqual((await adaSite('PUT', '/api/people/ada/country', {country: null})).body, {country: null});
+  time = await picked('ada', time + 5 * MIN);
+  assert.ok(tops().every(slug => slug === 'world'), JSON.stringify(tops())); assert.deepEqual(trending(), placed('world', 'the world'));
+  // Back to following the hub's choice.
+  await setPerson('ada', me => {const {forYouOff: _, ...settings} = me.settings; return {settings};});
+});
 test('a place added holds nothing until it has a pick; a kind muted for the whole hub is picked for nobody', async () => {
   const day3 = DEC + 2 * 86400e3, hubNow = (await owner('GET', '/api/state')).body.hub, place = n => ({id: `for-you-${n}`, title: 'For you', kind: 'For you', source: 'Picked daily', origin: 'hub', on: true, core: true});
   await cron(day3); await cron(day3 + 5 * MIN); await settle(day3 + 10 * MIN);

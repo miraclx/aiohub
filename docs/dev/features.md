@@ -88,6 +88,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   it changes only when that majority does, so a weekend away moves nothing and every screen of theirs gets the same Home. With no
   country known, or one with no Top 10s, the world's, named so; the world's Top 10s, then Trakt's chart, then TMDB's week stand in.
   Each country's row is made once a hub, from files the hub already reads for the Top 10 picks. A renamed row keeps its name.
+- **Where you watch** (learned:D-RC-3). Each person's country (above) is automatic until someone picks another, under
+  **Where you watch** on their own page or **Where they watch** on their manager's view; then everything that goes by it does:
+  Trending, the Top 10 and New to stream picks, and the ratings of a content limit. Under a content limit, only the manager
+  changes it.
 - **Each day's Home is noted, and Home's share of what gets watched is the headline** (learned:D-RC-2). The hub notes which rows
   each person's Home was given each day, in order (places and kinds only, never a title), and each night counts how the new titles
   started were found: from Home, Continue Watching, a search, elsewhere. Background work shows the last 7 days: how many came from

@@ -5,7 +5,7 @@
 import recorded from './recorded.json';
 import real from './titles.json';
 import uptime from './uptime.json';
-import {circleBase, loginOf, orderPeople} from '../data';
+import {COUNTRIES, circleBase, countryName, loginOf, orderPeople, resolve} from '../data';
 import {AVATAR_GALLERY_URL} from '../avatars';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -418,6 +418,18 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       case 'POST people/:id/scrobble/link': who.history = {username: String(body.username ?? ''), again: false}; who.trakt = true; who.matching = {on: false, earlier: false, passed: false, ask: as === who.id, good: 0, failing: null, why: null, waiting: null}; who.hearts ??= {on: false}; return {state: 'connected'};
       case 'DELETE people/:id/scrobble': who.history = null; who.matching = null; who.trakt = false; who.hearts = null; return {};
       case 'PUT people/:id/look': who.look = {theme: body.theme, accent: body.accent}; return {};
+      // Where they watch (worker/api.ts, setCountry; learned:D-RC-3): a country, or automatic again. Theirs or the manager's; the manager's
+      // alone while a content limit applies to them. Their Trending rows are named for it at once (here by the country's own name; the hub
+      // names those without streaming Top 10s for the world).
+      case 'PUT people/:id/country': {
+        const code = body.country ? String(body.country).toUpperCase() : '';
+        if (code && !COUNTRIES.some(item => item.code === code)) bad(400, 'Pick a country from the list');
+        if (as && as !== who.id) bad(403, `Only ${who.name} or the manager can choose where they watch.`);
+        if (as && resolve(hub, hub.groups.find((group: Any) => group.id === who.groupId), who).values.limit !== 'all') bad(403, 'The manager chooses where you watch while you have a content limit, as the ratings go by it.');
+        if (code) who.country = code; else delete who.country;
+        const now = code || who.countryFound; if (now) who.where = countryName(now);
+        return {country: code || null};
+      }
       // Add 10% today (worker/api.ts): a tenth of their daily limit more, kept on their row of today's counts, and past it no longer once
       // what they used is under the limit with it.
       case 'POST people/:id/extra': {

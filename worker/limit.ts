@@ -6,7 +6,7 @@
    - The limit is the person's as it stands at that moment (foryou.ts, limitOf: their own, else their group's, else the hub's),
      so a change by the manager counts the next time a row is read. Nothing kept is filtered: the lists stay whole.
    - A title is judged by the first rating along a chain (learned:D-LM-1; `passes`): the person's own country (where they
-     watch: `countryOf`, as their picks go by it; learned:D-RC-2), then the US, then the
+     watch: `countryOf`, as their picks go by it, the one chosen for them when one is; learned:D-RC-2, D-RC-3), then the US, then the
      country the title is from (TMDB's origin_country, else its production countries; two at most). What a country's rating means
      for each limit is the table in data.ts (RATINGS_BY, beside CERTS); a rating it does not have is none from that country. Rated
      nowhere along the chain: Teens lets it in, Kids leaves it out (UNRATED). Anything TMDB marks adult is left out under either.
@@ -129,23 +129,28 @@ export const passes = (type: 'movie' | 'series', record: string | undefined, lim
 };
 
 /* ---------- where a person is ---------- */
-/* Where a person watches, one meaning for everything that goes by it (learned:D-RC-2): their ratings here, their Top 10 and New to
-   stream picks, Before a big release's day in cinemas (foryou.ts, gathered) and the world's Trending rows (everyone.ts, placeOf). The
-   country worked out for them each night (where.ts: where most of their plays and downloads came from over the last 30 days, else
-   their devices', changing only when that majority does), kept by hub and person (rows_cache, WHERE: the two-letter code). Until
-   one is first worked out for them: where they last played something here, else where they last downloaded something, else none
-   (each of their latest few, by their own index, so a hub's setups read a few rows a person: SEEN_LAST). `p`: the person's own column
-   (a statement for one person binds ?1 hub, ?2 person; one for a hub's people names p.hub, p.id). */
+/* Where a person watches, one meaning for everything that goes by it (learned:D-RC-2, D-RC-3): their ratings here, their Top 10 and
+   New to stream picks, Before a big release's day in cinemas (foryou.ts, gathered) and the world's Trending rows (everyone.ts,
+   placeOf). The country chosen for them, when one is (D-RC-3: "Where you watch" on their page, theirs or the manager's to choose,
+   the manager's alone under a content limit; kept with the rest of theirs, people.data `country`, the two-letter code: api.ts,
+   setCountry). Else automatic (`autoSql`): the country worked out for them each night (where.ts: where most of their plays and
+   downloads came from over the last 30 days, else their devices', changing only when that majority does), kept by hub and person
+   (rows_cache, WHERE: the two-letter code); until one is first worked out for them, where they last played something here, else
+   where they last downloaded something, else none (each of their latest few, by their own index, so a hub's setups read a few rows
+   a person: SEEN_LAST). A statement for one person binds ?1 hub, ?2 person; one for a hub's people names p.hub, p.id. */
 export const WHERE = 'country';
 const SEEN_LAST = 10, lastPlaced = (table: string, at: string, hub: string, person: string) =>
   `(SELECT place FROM (SELECT place FROM ${table} WHERE hub = ${hub} AND person = ${person} ORDER BY ${at} DESC LIMIT ${SEEN_LAST}) WHERE place LIKE '%, __' LIMIT 1)`;
-export const whereSql = (hub: string, person: string) => `coalesce((SELECT items FROM rows_cache WHERE hub = ${hub} AND person = ${person} AND kind = '${WHERE}'),
-  ${lastPlaced('plays', 'updated', hub, person)}, ${lastPlaced('fetches', 'at', hub, person)})`;
+const chosenSql = (hub: string, person: string) => `(SELECT nullif(json_extract(data, '$.country'), '') FROM people WHERE hub = ${hub} AND id = ${person})`;
+const autoSql = (hub: string, person: string) => `(SELECT items FROM rows_cache WHERE hub = ${hub} AND person = ${person} AND kind = '${WHERE}'),
+  ${lastPlaced('plays', 'updated', hub, person)}, ${lastPlaced('fetches', 'at', hub, person)}`;
+export const whereSql = (hub: string, person: string) => `coalesce(${chosenSql(hub, person)}, ${autoSql(hub, person)})`;
 /* One statement, for a batch; read with `countryIn`. */
 export const countryOf = (env: Env, hub: string, person: string) => env.DB.prepare(`SELECT ${whereSql('?1', '?2')} AS place`).bind(hub, person);
 /* The same for each person in a hub ({person, place}; each read with `countryIn`), for the world's Trending rows as the setups are
-   sent (native.ts) and named on the site (api.ts): so from the first minute they go by the country their picks do. */
-export const countriesOf = (env: Env, hub: string) => env.DB.prepare(`SELECT p.id AS person, ${whereSql('p.hub', 'p.id')} AS place FROM people p WHERE p.hub = ?`).bind(hub);
+   sent (native.ts) and named on the site (api.ts): so from the first minute they go by the country their picks do. With it, `found`:
+   the automatic one alone, what their page offers as Automatic (learned:D-RC-3). */
+export const countriesOf = (env: Env, hub: string) => env.DB.prepare(`SELECT p.id AS person, ${whereSql('p.hub', 'p.id')} AS place, coalesce(${autoSql('p.hub', 'p.id')}) AS found FROM people p WHERE p.hub = ?`).bind(hub);
 /* The two-letter code a place ends with ("Lagos, NG"), or is ("NG", as kept); '' for none. */
 export const codeIn = (place: string | null | undefined) => /(?:^|, )([A-Z]{2})$/.exec(place ?? '')?.[1] ?? '';
 export const countryIn = (row: unknown) => codeIn((row as {place?: string | null} | undefined)?.place);

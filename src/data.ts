@@ -217,8 +217,11 @@ export interface Levelling {total: number; done: number; home: number; suggest: 
 // seeNow: their see-now list (worker/seenow.ts), on their own page only: which of their Trakt lists, its name, and how many titles it
 // holds as far as the hub read it. null for none.
 export interface SeeNow {list: string; name: string; count: number}
-/* `findable`: on the manager's view only, whether they let anyone in the hub find them (worker/together.ts, setFindable): shown, never changed there. */
-export interface Person {left?: number; alias?: string; avatar?: string; findable?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; over?: boolean; made?: number; passkeys?: number; pin?: boolean; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; where?: string; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; empty?: string[]; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
+/* `findable`: on the manager's view only, whether they let anyone in the hub find them (worker/together.ts, setFindable): shown, never changed there.
+   Where they watch (learned:D-RC-3): `where`, the place their Trending rows are filled for ('Nigeria', 'the world': placedTitle);
+   `country`, the country chosen for them (a two-letter code; none, automatic); `countryFound`, the one worked out for them from where
+   they play (worker/where.ts), what automatic is. */
+export interface Person {left?: number; alias?: string; avatar?: string; findable?: boolean; historyOwed?: number; silent?: {device: string; since: number | null; partway?: boolean}[]; over?: boolean; made?: number; passkeys?: number; pin?: boolean; level?: Levelling | null; matching?: Matching | null; hearts?: {on: boolean; extra?: number; more?: boolean} | null; forYou?: Record<string, string>; forYouKinds?: Record<string, string>; where?: string; country?: string; countryFound?: string; pickedAt?: number; picking?: Picking; forYouDetail?: ForYouDetail; empty?: string[]; shelfAt?: number; shelfTiles?: {id: string; title: string; image: string; liked?: boolean}[]; seeNow?: SeeNow | null; played?: boolean; fetched?: boolean; moving?: 'mdblist' | 'here' | null; listsKept?: boolean; v?: number; ready?: boolean; history?: {username: string; again: boolean} | null; listsName?: string; id: string; name: string; groupId: string; joined: boolean; paused?: boolean; trakt: boolean; lists: boolean; rows: Row[] | null; home?: HomeChange[]; picks?: Record<string, boolean>; settings: Overrides; can: {arrange: boolean; add: boolean; playback: boolean; limit?: boolean}; password: string; devices: Device[]}
 /* Someone in the hub who shared lists with it (worker/shared.ts): the row their lists make on everyone else's Home
    (`shared-by.<id>`), their name, and each list as it is served (`shared.<id>`), named and pictured. `by`: whose it is, told to
    the sharer themselves and to the manager only; `list`: which of their own lists each is (trakt-mine.<id> or trakt-liked.<id>),
@@ -669,7 +672,7 @@ export function aboutRow(row: {id: string; source: string}, mine = true, limit: 
     // more than its line.
     case 'trending-movies': case 'trending-series': {
       if (limit !== 'all') return undefined;
-      return `The ${row.id === 'trending-movies' ? 'movies' : 'shows'} most watched on streaming services where ${you} watch: each service’s latest Top 10 there, put together, a title on several first. Where that is: the country most of ${your} plays came from in the last 30 days. It changes only when most come from somewhere else. With no country known, or none with Top 10s, the world’s.`;
+      return `The ${row.id === 'trending-movies' ? 'movies' : 'shows'} most watched on streaming services where ${you} watch: each service’s latest Top 10 there, put together, a title on several first. Where that is: the country most of ${your} plays came from in the last 30 days, changing only when most come from somewhere else, or the one picked under Where ${you} watch. With no country known, or none with Top 10s, the world’s.`;
     }
     // Themes rather than genres, movies and shows together: public lists too (Letterboxd's, and one of MDBList's), each as it comes.
     case 'mixed-genre': return 'A tile for each theme, each opening a public list of movies and shows on that theme, in that list’s own order.';
@@ -1726,6 +1729,8 @@ const LANGUAGE_NAMES: Record<string, string> = {
   "wa":"Walloon", "wo":"Wolof", "xh":"Xhosa", "yi":"Yiddish", "yo":"Yoruba", "za":"Zhuang", "zh":"Chinese", "zu":"Zulu"
 };
 export const COUNTRIES = COUNTRY_CODES.map(code => ({code, name: COUNTRY_NAMES[code] || code})).sort((a, b) => a.name.localeCompare(b.name));
+/* A country's name by its two-letter code, as Where you watch lists it (learned:D-RC-3). */
+export const countryName = (code: string) => COUNTRY_NAMES[code] || code;
 export const SPOKEN_LANGUAGES = LANGUAGE_CODES.map(code => ({code, name: LANGUAGE_NAMES[code] || code})).sort((a, b) => a.name.localeCompare(b.name));
 const countryOf = (code: string) => COUNTRIES.find(item => item.code === code);
 const languageOf = (code: string) => SPOKEN_LANGUAGES.find(item => item.code === code);

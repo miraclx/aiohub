@@ -3819,6 +3819,38 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `tests/aiom.test.mjs`
 - Home: [your-home.md](../your-home.md), Rows; [PRIVACY.md](../../PRIVACY.md), What a hub keeps.
 
+### D-RC-3 Each person has a Where you watch setting, automatic until someone picks a country
+- Decided: 30 Dec, by the owner. Asked "Should each person have a 'Where you watch' setting, defaulting to the country worked out
+  from their plays, which you can set for anyone, and which only you can change for someone with age limits?", they answered
+  "Yes". The reasoning they accepted: the worked-out country (D-RC-2) is right for most people with no setup ("the defaults have to
+  be right without anyone's help"), and wrong for someone abroad who wants home's charts, someone on a VPN, or someone travelling.
+- Rule (the owner's): one setting a person, "Where you watch", defaulting to the country worked out from their plays; the manager
+  can set it for anyone; for someone with a content limit only the manager can change it.
+- Mine (the builder's choices, not the owner's rule):
+  - One country, one meaning: the setting, when set, is first in the one chain every reader goes through (worker/limit.ts,
+    whereSql: chosen, then the country kept each night, then the last placed of their latest plays, then of their downloads, else
+    the world), read by countryOf (the ratings chain of D-LM-1, the Top 10, New to stream and Before a big release picks, the
+    Recommended rows' ratings, a Home's preview) and countriesOf (the Trending rows of D-RC-2 as the setups are sent and the site
+    names them). Unset, the rest of the chain, as before. Automatic on their page is that rest of the chain.
+  - Kept with the rest of the person (people.data `country`, a two-letter code), so it goes with them and the hub and comes back
+    with a backup; no migration. A page save never changes it: it has its own route (worker/api.ts, setCountry), and the manager's
+    save keeps it.
+  - "A content limit" is the limit that applies to them, their own, their group's or the hub's (Kids or Teens). The member sees it
+    read-only with the line "Set by the manager while you have a content limit: its age ratings go by where you watch, as do your
+    daily Top 10 and New to stream rows." The hub refuses the member's own change as well.
+  - A change is a change of their settings (graph.ts, `rows`): the setups are flagged and the page brings the apps in step at once,
+    and the chosen country is part of what their picks depend on (foryou.ts, placesOf), so a pick, a change or Automatic again picks
+    their daily rows anew at once. The night's worked-out country still changes nothing until the day's pick, as before.
+  - The night still works out and keeps everyone's country (where.ts), as what Automatic offers; for someone with one chosen, its
+    change is neither counted on Background work nor brings the setups in step.
+  - Where: under You on their own page, beside the daily limit; under Settings, Watching, on the manager's view. One list, every
+    country TMDB names; the first entry "Automatic: Nigeria" is both the default and the way back. A country the streaming charts
+    have no file for is offered too (ratings go by it); the hint then says Trending shows the world's.
+- Code: `worker/api.ts`, `worker/limit.ts`, `worker/where.ts`, `worker/foryou.ts`, `src/settings.tsx`, `src/pages.tsx`,
+  `src/data.ts`, `src/sample/fake.ts`, `tests/api.test.mjs`, `tests/aiom.test.mjs`, `tests/browser.mjs`
+- Home: [your-home.md](../your-home.md), Where you watch; [people.md](../people.md), Where each person watches;
+  [limits.md](../limits.md), Content limits.
+
 ## The refresher
 
 ### L-RF-01 What the refresher answers a call

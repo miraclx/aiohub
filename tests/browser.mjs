@@ -3411,6 +3411,33 @@ letGo(); await apps.filter({hasText: 'AIOStreams did not answer'}).waitFor(); aw
 await owner.unroute('**/api/sync'); await apps.click(); assert.equal(await apps.count(), 0, 'a note goes when tapped');
 await toggle('Add their own rows'); for (let i = 0; i < 40 && (await can()).add !== was.add; i++) await owner.waitForTimeout(150);
 assert.deepEqual(await can(), was);
+// Where you watch (owner, 30 Dec: learned:D-RC-3): automatic shows the country worked out from her plays, until she picks another; Automatic
+// takes her back. Her manager picks for her on her Settings. Under a content limit she sees it, with why, and the hub refuses hers.
+{
+  const hubId = sqlLocal('SELECT id FROM hubs LIMIT 1')[0].results[0].id, limitWas = sqlLocal("SELECT json_extract(data, '$.settings.limit') AS limit_ FROM people WHERE id = 'ada'")[0].results[0].limit_;
+  const country = async () => (await stateOf(owner)).people.find(person => person.id === 'ada').country, becomes = async want => {for (let i = 0; i < 40 && await country() !== want; i++) await owner.waitForTimeout(150); assert.equal(await country(), want);};
+  const limit = value => sqlLocal(value ? `UPDATE people SET data = json_set(data, '$.settings.limit', '${value}') WHERE id = 'ada'` : "UPDATE people SET data = json_remove(data, '$.settings.limit') WHERE id = 'ada'");
+  sqlLocal(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'country', 1, 'NG') ON CONFLICT (hub, person, kind) DO UPDATE SET items = excluded.items`); limit('all');
+  await guest.goto(BASE + '/#/me/you'); await guest.reload();
+  const mine = guest.getByRole('combobox', {name: 'Where you watch', exact: true}); await mine.waitFor();
+  assert.deepEqual([await mine.inputValue(), await mine.locator('option:checked').textContent()], ['', 'Automatic: Nigeria']);
+  await guest.getByText(/^Nigeria, from where you watch\. Your Trending rows and your daily Top 10 and New to stream rows follow it\. /).waitFor(); await shot(guest, 'where-you-watch');
+  await mine.selectOption({label: 'Ghana'}); await toast(guest).filter({hasText: 'Where you watch: Ghana'}).waitFor(); await becomes('GH');
+  await guest.getByText(/Automatic is Nigeria, from where you watch\.$/).waitFor(); assert.equal(await mine.inputValue(), 'GH');
+  await mine.selectOption(''); await toast(guest).filter({hasText: 'Where you watch: automatic, Nigeria'}).waitFor(); await becomes(undefined);
+  // Her manager, on her Settings, under Watching.
+  await owner.goto(BASE + '/#/person/ada/settings'); await owner.reload();
+  const theirs = owner.getByRole('combobox', {name: 'Where they watch', exact: true}); await theirs.waitFor(); await owner.getByText(/^Nigeria, from where they watch\. Their Trending rows /).waitFor();
+  await theirs.selectOption({label: 'United Kingdom'}); await toast(owner).filter({hasText: 'Where Ada watches: United Kingdom'}).waitFor(); await becomes('GB');
+  // Under a content limit: hers to see, with why, and the manager's alone to change.
+  limit('kids'); await guest.reload(); await guest.getByText('Set by the manager while you have a content limit: its age ratings go by where you watch, as do your daily Top 10 and New to stream rows.', {exact: true}).waitFor();
+  assert.equal(await mine.count(), 0); assert.equal(await guest.locator('.where-value').textContent(), 'United Kingdom'); await shot(guest, 'where-you-watch-limited');
+  assert.equal(await guest.evaluate(async () => (await fetch('/api/people/ada/country', {method: 'PUT', headers: {'content-type': 'application/json'}, body: JSON.stringify({country: 'GH'})})).status), 403); assert.equal(await country(), 'GB');
+  await owner.reload(); await owner.getByText(/Only you can change it while Ada has a content limit\.$/).waitFor();
+  await theirs.selectOption(''); await toast(owner).filter({hasText: 'Where Ada watches: automatic, Nigeria'}).waitFor(); await becomes(undefined);
+  limit(limitWas); sqlLocal(`DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = 'ada' AND kind = 'country'`);
+  await owner.reload(); await owner.getByRole('switch', {name: 'Arrange their Home'}).waitFor(); await guest.goto(BASE + '/#/me/home');
+}
 // Picked rows: five on every Home. Add row offers another, saying how many are on Home. Someone who arranges but cannot add switches
 // one off and on again in its place, as anyone does (learned:D-HM-3).
 await guest.reload(); const places = guest.locator('.rows .row[data-place]:not(.off)'); await places.first().waitFor(); assert.equal(await places.count(), 5);

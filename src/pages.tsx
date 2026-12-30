@@ -17,7 +17,7 @@ import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import {GroupOrder, Grip, HomeEditor, moved} from './home';
 import type {AppRowsRead} from './home';
 import {Bring, BringCard, BringStep, bringing} from './bring';
-import {Catalogs, DailyLimit, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEditor} from './settings';
+import {Catalogs, DailyLimit, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEditor, WhereYouWatch} from './settings';
 import type {EditorProps} from './settings';
 import {addPasskey, beAs, canPasskey, hubCode, leave, leaveAs, outside, own, passkeyOffer, picture, resetIn, usePasskey} from './live';
 import type {Live} from './live';
@@ -1696,6 +1696,8 @@ export function PersonPage(page: PageProps & {id: string; tab: string}) {
       <div className="card settings">
         {/* Theirs to turn on, under You (learned:D-PE-16): shown here, never changed (worker/api.ts refuses the manager's PUT). */}
         {person.joined && <Setting title="Anyone in the hub can find them"><span className="setting-value together-open">{person.findable ? 'On' : 'Off'}</span></Setting>}
+        {/* Theirs to choose too, and the manager's alone while a content limit applies to them (learned:D-RC-3). */}
+        <WhereYouWatch hub={hub} person={person} live={live} toast={toast}/>
         <Setting title="Pause playing" hint={group.paused && !person.paused ? `All of ${group.name} is paused, ${person.name} with them. Turn it off in the group’s settings.` : person.paused ? `${person.name} can browse and search, but nothing new plays. Whatever they were watching plays on to the end of that film or episode, on that device.` : 'They can still browse and search, but nothing new plays. Their history, settings and devices stay as they are.'}><Switch label="Pause playing" checked={!!person.paused} onChange={value => edit(target => {target.paused = value;}, value ? `${person.name} is paused` : `${person.name} can play again`)}/></Setting>
         <DailyLimit {...editor(page, group, person)}/>
       </div>
@@ -3040,7 +3042,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       <h3 className="sub">Watching</h3>
       <FindMe hub={hub} live={live} toast={toast} me={id}/>
       <TogetherCard hub={hub} live={live} toast={toast} me={id}/>
-      <div className="card settings"><DailyLimit {...editor(page, hub.groups.find(item => item.id === person.groupId), person, true)}/><OwnToday hub={hub}/></div>
+      <div className="card settings"><WhereYouWatch hub={hub} person={person} live={live} toast={toast} mine/><DailyLimit {...editor(page, hub.groups.find(item => item.id === person.groupId), person, true)}/><OwnToday hub={hub}/></div>
       <h3 className="sub">Signing in</h3>
       <div className="card settings">
         <Setting title="Password" hint="For this page. Your apps use their own password, under Connect."><button type="button" className="ghost small" onClick={() => setChanging(true)}>Change</button></Setting>

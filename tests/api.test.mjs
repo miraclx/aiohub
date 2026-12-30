@@ -469,6 +469,36 @@ test('an invited person is held to what the manager allowed', async () => {
   await open({arrange: true});
   for (const [method, path] of [['PUT', '/api/hub'], ['PUT', '/api/groups/family'], ['DELETE', '/api/people/ben'], ['PUT', '/api/services/TorBox'], ['PUT', '/api/keys/tmdb'], ['PUT', '/api/keys/subsource'], ['DELETE', '/api/keys/subsource'], ['PUT', '/api/account']]) assert.equal((await guest(method, path, method === 'DELETE' ? undefined : {})).status, 403, path);
 });
+// Where you watch (owner, 30 Dec: learned:D-RC-3): automatic, the country worked out from their plays, until they or the manager pick
+// another; under a content limit, the manager's alone.
+test('where you watch: automatic shows the country worked out from her plays; she picks another, a save of her manager’s keeps it, and Automatic takes her back; the manager picks for her; under a content limit the hub refuses hers and takes the manager’s', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, data = () => JSON.parse(sql("SELECT data FROM people WHERE id = 'ada'")[0].data), was = data().settings.limit;
+  const as = (who, country) => who('PUT', '/api/people/ada/country', {country}), sees = async () => {const me = (await guest('GET', '/api/state')).body.hub.people[0]; return [me.country, me.countryFound, me.where];};
+  const limit = value => sql(`UPDATE people SET data = json_set(data, '$.settings.limit', '${value}') WHERE id = 'ada'`);
+  sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'country', 1, 'NG') ON CONFLICT (hub, person, kind) DO UPDATE SET items = excluded.items`); limit('all');
+  assert.deepEqual(await sees(), [undefined, 'NG', 'Nigeria'], 'automatic, worked out');
+  // She picks the UK: her setup waits to be sent again, her Trending is named for it, and the manager sees it too.
+  sql(`DELETE FROM foryou_sync WHERE hub = '${hubId}'`);
+  assert.deepEqual((await as(guest, 'gb')).body, {country: 'GB'}); assert.deepEqual(await sees(), ['GB', 'NG', 'the UK']);
+  assert.equal(sql(`SELECT count(*) AS n FROM foryou_sync WHERE hub = '${hubId}'`)[0].n, 1, 'her setup is flagged');
+  const theirs = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'); assert.deepEqual([theirs.country, theirs.countryFound], ['GB', 'NG']);
+  // A save of the manager's page never changes it.
+  assert.equal((await owner('PUT', '/api/people/ada', {name: theirs.name, groupId: theirs.groupId, rows: theirs.rows, settings: theirs.settings, can: theirs.can, v: theirs.v})).status, 200); assert.equal(data().country, 'GB');
+  // A code that is no country, and someone else's, are refused; Automatic takes her back.
+  assert.equal((await as(guest, 'XX')).status, 400); assert.equal((await guest('PUT', '/api/people/ben/country', {country: 'GB'})).status, 403);
+  assert.deepEqual((await as(guest, null)).body, {country: null}); assert.deepEqual(await sees(), [undefined, 'NG', 'Nigeria']); assert.ok(!('country' in data()));
+  // The manager picks for her: Fiji, which has no streaming Top 10s, so her Trending is the world's.
+  assert.deepEqual((await as(owner, 'FJ')).body, {country: 'FJ'}); assert.deepEqual(await sees(), ['FJ', 'NG', 'the world']);
+  // Under a content limit (her own, or her group's), its ratings go by it: hers is refused, in words, and the manager's taken.
+  limit('kids'); const refused = await as(guest, 'GB');
+  assert.deepEqual([refused.status, refused.body.message], [403, 'The manager chooses where you watch while you have a content limit, as the ratings go by it.']); assert.equal(data().country, 'FJ');
+  assert.equal((await as(guest, null)).status, 403); assert.deepEqual((await as(owner, null)).body, {country: null});
+  limit('all'); const group = sql("SELECT data FROM groups WHERE id = 'family'")[0].data;
+  sql(`UPDATE groups SET data = json_set(data, '$.settings.limit', 'teen') WHERE id = 'family'`); sql(`UPDATE people SET data = json_remove(data, '$.settings.limit') WHERE id = 'ada'`);
+  try {assert.equal((await as(guest, 'GB')).status, 403, 'her group’s limit');}
+  finally {sql(`UPDATE groups SET data = '${group.replaceAll("'", "''")}' WHERE id = 'family'`); if (was === undefined) sql(`UPDATE people SET data = json_remove(data, '$.settings.limit') WHERE id = 'ada'`); else limit(was); sql(`DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = 'ada' AND kind = 'country'`);}
+  assert.ok(!('country' in data()));
+});
 // A member's setting is judged by what it is about, not the record it is kept in (learned:D-PE-5): the kinds of pick shape Home, so
 // they go with Arrange their Home; the rest of the settings with Change playback; a save that changes both needs both.
 test('kinds of pick go with arranging Home, not with playback; the rest goes with playback; a change of both needs both', async () => {
@@ -6643,6 +6673,26 @@ test('a content limit judges a title by the first rating along its chain: their 
   assert.ok(current('US:NR;NG:;JP:PG12;@JP', 'NG') && current('US:NR;NG:;JP:PG12;@JP', '') && !current('US:NR;NG:;JP:PG12;@JP', 'GB') && !current('PG-13', '') && !current(undefined, ''));
   // A record before the chain is judged as it was: the US rating alone, nothing with none.
   assert.deepEqual(['kids', 'teen'].map(limit => passes('movie', '', limit)), [false, false]); assert.deepEqual(['kids', 'teen'].map(limit => passes('movie', 'PG-13', limit)), [false, true]);
+});
+/* Where someone watches (learned:D-RC-3; worker/limit.ts): one country for everything that goes by it, the ratings chain above and
+   their picks (countryOf) and the Trending rows their setup is sent (countriesOf): the one chosen for them, else the one worked out
+   each night, else their last play's, else their last download's. By hub and person. */
+test('where someone watches is one country for everything that goes by it: the one chosen, else the one worked out, else their last play’s; by hub and person', {skip: !process.features.typescript}, async () => {
+  const {env, run: ran} = await memoryDb(), run = text => ran(text, []), {countryOf, countriesOf, countryIn} = await bundled("export {countryOf, countriesOf, countryIn} from './worker/limit';");
+  run(`INSERT INTO people (hub, id, grp, name, login, data, jf, invite, created) VALUES ('h', 'p', 'g', 'P', 'p', '{}', 'j1', 'i1', 1), ('h', 'q', 'g', 'Q', 'q', '{"country":"GB"}', 'j2', 'i2', 2), ('h2', 'p', 'g', 'P', 'p', '{"country":"JP"}', 'j3', 'i3', 3)`);
+  run("INSERT INTO plays (hub, person, item, title, updated, place) VALUES ('h', 'p', 'x', 'X', 1, 'Austin, US'), ('h', 'q', 'x', 'X', 1, 'Austin, US')");
+  const one = async (hub, person) => countryIn((await env.DB.batch([countryOf(env, hub, person)]))[0].results[0]);
+  const all = async hub => (await env.DB.batch([countriesOf(env, hub)]))[0].results.map(row => ({...row, place: countryIn(row), found: countryIn({place: row.found})})).sort((a, b) => a.person.localeCompare(b.person));
+  // Nothing chosen or worked out: her last play's country, for her ratings, picks and setup alike.
+  assert.equal(await one('h', 'p'), 'US'); assert.deepEqual((await all('h')).find(row => row.person === 'p'), {person: 'p', place: 'US', found: 'US'});
+  // Worked out, then chosen: that one everywhere, whatever she played or the night worked out; the same id in another hub has its own.
+  run("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('h', 'p', 'country', 1, 'NG'), ('h', 'q', 'country', 1, 'NG')");
+  assert.equal(await one('h', 'p'), 'NG', 'worked out');
+  assert.deepEqual([await one('h', 'q'), await one('h2', 'p')], ['GB', 'JP'], 'chosen');
+  run(`UPDATE people SET data = '{"country":""}' WHERE hub = 'h' AND id = 'q'`); assert.equal(await one('h', 'q'), 'NG', 'an empty one is none');
+  run(`UPDATE people SET data = '{"country":"FR"}' WHERE hub = 'h' AND id = 'p'`);
+  // The hub's people at once: the one each goes by, and the automatic one (what Where you watch offers as Automatic).
+  assert.deepEqual(await all('h'), [{person: 'p', place: 'FR', found: 'NG'}, {person: 'q', place: 'NG', found: 'NG'}]);
 });
 test('Up Next goes by the furthest episode finished: a rewatch of an early one, here, on MDBList or across the two, never takes it back', {skip: !process.features.typescript}, async () => {
   const {env, run} = await memoryDb(), work = await bundled("export {watchedOf} from './worker/rows'; export {putSecret} from './worker/util';"), was = globalThis.fetch;
