@@ -9648,7 +9648,10 @@ test('what her Home showed: a row listed, a title opened and a search, noted beh
   assert.deepEqual(nigeria.slice(0, 2).map(item => item.id), ['tmdb:7700', 'tmdb:7701']); assert.ok(fake.flix.includes('nigeria'));
   // The site names it the same, and the order noted today is the one her Home was given (a sync noted it).
   const person = (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ada');
-  assert.equal(person.where, 'Nigeria'); assert.ok(JSON.parse(sql(`SELECT rows FROM home_days WHERE hub = '${hubId}' AND person = 'ada' AND day = '${new Date().toISOString().slice(0, 10)}'`)[0].rows).includes('trending-movies'));
+  assert.equal(person.where, 'Nigeria'); const noted = JSON.parse(sql(`SELECT rows FROM home_days WHERE hub = '${hubId}' AND person = 'ada' AND day = '${new Date().toISOString().slice(0, 10)}'`)[0].rows); assert.ok(noted.includes('trending-movies'));
+  // A My lists or Lists I liked row is noted only when her setup has it (a list of that kind to show).
+  const collections = playerOf('Ada')[1].config.collections ?? [];
+  for (const row of ['trakt-lists', 'trakt-liked-lists']) assert.equal(noted.includes(row), collections.some(item => item.id === `aiohub-${row}`), row);
   // Left as it was for the tests after.
   fake.body = null;
   sql(`DELETE FROM sittings WHERE hub = '${hubId}' AND item IN ('${packedOf('s910002')}', '${packedOf('m910001')}', '${packedOf('m910003')}'); DELETE FROM shown_lists; DELETE FROM shown; DELETE FROM opens; DELETE FROM credits; DELETE FROM row_days; DELETE FROM rows_cache WHERE kind IN ('credits', 'country'); DELETE FROM home_days; DELETE FROM start_days`);

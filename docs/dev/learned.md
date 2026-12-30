@@ -3810,7 +3810,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     from a Home row and from search. Continue Watching and Next Up are counted apart from Home.
 - Known limits: a person's catalog id changes when their country does, so their apps see a new row then (once, after a change that
   takes a majority of 30 days). If a country's file is gone for over 4 days, its row is filled by the world's while keeping the
-  country's name. The order note keeps the day's last order, not each one.
+  country's name. The order note keeps the day's last order, not each one. It holds the rows sent to their setup (a My lists or
+  Lists I liked row with no list is not sent, so not noted: seen on the test hub, 30 Dec); a row sent but empty for now (an empty
+  Watchlist) is noted, though apps leave it out while empty: what apps listed is in `shown` (D-RC-1).
 - Code: `worker/where.ts`, `worker/everyone.ts`, `worker/limit.ts`, `worker/foryou.ts`, `worker/native.ts`, `worker/credits.ts`,
   `worker/forget.ts`, `worker/backup.ts`, `worker/api.ts`, `src/data.ts`, `src/pages.tsx`, `migrations/0127_home_days.sql`,
   `tests/aiom.test.mjs`

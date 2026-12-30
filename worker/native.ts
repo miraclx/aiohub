@@ -1245,14 +1245,16 @@ const WHO_PLAYED = `CASE WHEN EXISTS (SELECT 1 FROM plays p WHERE p.hub = people
 interface Budget {left: number; wrote: number}
 /* The order a person's Home is given (learned:D-RC-2): the rows on it that reach their setup, top to bottom, by the site's row id; a
    daily row's place with the kind of its pick (`for-you-1:because`), and one with no pick today left out, as it is sent nowhere (forYouOf);
-   their own rows that can't be filled yet left out, as their apps list none (`waits`: rows.ts, EMPTY); a list of their own or one added
+   their own rows that can't be filled yet left out, as their apps list none (`waits`: rows.ts, EMPTY), and My lists or Lists I liked with no list (not sent: homeOf); a list of their own or one added
    by its link as `list`, and one someone shared as `shared`. Never a title or a name: places only, so a later step can judge each row
    by what it did from where it was. */
 let known: Set<string> | undefined;
-export function homeOrder(rows: Row[], picks: Record<string, Pick> | undefined, limit: Limit, off: string[], waits: Set<string>): string[] {
+export function homeOrder(rows: Row[], picks: Record<string, Pick> | undefined, limit: Limit, off: string[], waits: Set<string>, shelf: Parameters<typeof shelfOn>[1] = []): string[] {
   known ??= new Set([...defaultRows().map(row => row.id), ...KIDS_IDS]);
   return current(rows).filter(row => row.on && !waits.has(row.id)).flatMap(row => {
     if (isPlace(row.id)) {const pick = placePick(row.id, picks, limit, off); return pick ? [`${row.id}:${pick.kind}`] : [];}
+    // My lists and Lists I liked with no list of theirs shown: not sent, as homeOf leaves them out (seen on the test hub, 30 Dec).
+    if ((row.id === SHELF_ROW || row.id === LIKED_ROW) && !tilesOf(shelfOn(row.id, shelf), row.tiles).some(list => !list.hidden)) return [];
     return [known!.has(row.id) || suggestionOf(row.id) ? row.id : isShared(row.id) || isSharedList(row.id) ? 'shared' : 'list'];
   });
 }
@@ -1335,7 +1337,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     // (below), before their setup is saved with them, so no app lists one before its first page is asked for (learned:D-RW-4).
     const waitsFor = rows.filter(item => item.on && TRAKT_IDS.has(item.id) && !reaches(item.id, has)), waits = waitsFor.flatMap(item => {const one = servedOf(item.id); return one ? [`${one.type}/${one.id}`] : [];});
     // The order their Home is given (homeOrder), noted below.
-    const settings = settingsOf(above.settings, own.settings), order = homeOrder(rows, forYou.get(row.id), settings.limit ?? 'all', offOf(settings), new Set(waitsFor.map(item => item.id)));
+    const settings = settingsOf(above.settings, own.settings), order = homeOrder(rows, forYou.get(row.id), settings.limit ?? 'all', offOf(settings), new Set(waitsFor.map(item => item.id)), at ? tiled(row.id) ?? [] : []);
     // A row of their own shared lists, from the Home above, holds only what their own lists rows there do not (data.ts, onceOn).
     return {id: row.id, name: row.name, want: {art: rowsAt, rows, settings: settingsOf(above.settings, own.settings), lists, reads, served: at ? {at, trakt: hubTrakt, lists: keyed.has(row.id), own: !!(lists || reads), services, country: whereOf.get(row.id) ?? ''} : null, picks: forYou.get(row.id), shelf: tiled(row.id), shares: onceOn(shares, row.id, rows, hubTrakt ? tiled(row.id) : [], hubTrakt ? seeNow.get(row.id) : undefined)} as Want, tracks: !!lists, jf: row.jf, streams: streamed.get(row.id)!.address, left: !!row.left_at, waits, order};
   });
