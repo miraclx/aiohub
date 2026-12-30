@@ -54,6 +54,10 @@ Newest first. Dates are the commit dates on `main`.
   multiplied, which could put a limit of 30,400 about 760 requests early or late, about two hours of a film. Now a limit closes at
   its number, and **Today** shows the real count: “8,612 of 10,000 used today”. Each copy of the hub writes its counts every 20
   requests and a few seconds after its last one, a few thousand rows a day, well inside the Free plan’s 100,000. learned:D-CO-9.
+- **The original before a dub.** On **Original language**, a stream named as a dub now comes after every other stream of the same
+  sharpness, in any language, yours included. A Yoruba film’s original says no language the stream list knows, so its French dub
+  came first for being the bigger file; now the original plays. The dub stays in the list, and plays when it’s all there is. My
+  language and The file’s default rank as before. learned:D-AU-4.
 - **A pause lets what’s playing finish.** Pause someone, or their group, in the middle of a film or an episode, and it now plays on
   to its end on that device, and it still counts, the way it does at a daily limit. Before, Strand and Nuvio were cut off mid-scene
   and showed the pause’s clip, while the setting already said it would play on. Anything new waits: the next episode, another title,

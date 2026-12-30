@@ -255,7 +255,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   anime ahead of a Japanese or dual-audio release. AIOStreams helps from its side: for these people their Streams setup ranks a file
   whose name says the title's language first ("Original"), then one that says two or more ("Dual Audio", "Multi"), then their own
   languages; My language and The file's default keep their languages first. Each version's audio languages are kept in its record
-  (`l`), so a dub that opened can be seen. learned:D-AU-3.
+  (`l`), so a dub that opened can be seen. learned:D-AU-3. A file whose name says it is dubbed (and not also Original, Dual Audio or
+  Multi) ranks after every other file at its resolution for these people, in any language, theirs too; never left out, so a dub
+  still plays when it is all there is. learned:D-AU-4.
 - **Plays through a server restart.** When their AIOMetadata forgets a version (it restarted) or doesn't answer for its stream,
   the app is sent to the address that version had a moment before, kept six hours, sealed, for that person and title.
 - **Subtitle languages:** subtitles from OpenSubtitles in their languages only, beside the file's own tracks. A source that failed is

@@ -2343,6 +2343,46 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Home: [features.md](features.md), The original language first; [playing.md](../playing.md), The right file first, Audio and
   subtitles; [apps.md](../apps.md), Strand, Nuvio.
 
+### D-AU-4 For Original language, a dub ranks after every other file at its resolution, never left out
+- Decided: 30 Dec. Seen on prod: a Yoruba film from the Pithos source has its original version and a French dub; for a member on
+  Original language, AIOStreams ranked the French 1080p above the original 1080p. The coordinating session briefed the hub's side
+  of the fix; Pithos is changed separately to say "Dubbed" in every dub's file name. How it is done is mine, labelled below.
+- Cause (read from source, AIOStreams v2.39.4): AIOStreams adds "Original" to a file's languages only when they include the title's
+  original language (from TMDB) and that language is in its `LANGUAGES` list (streams/filterer.ts, `file.languages.push('Original')`
+  under `LANGUAGES.includes(originalLanguage)`). That list has 53 entries (utils/language-list.ts, `LANGUAGES`): 48 languages plus
+  Dual Audio, Dubbed, Multi, Original and Unknown. Yoruba is not one, nor Hausa, Igbo, Swahili, Tagalog, Urdu, Zulu, Afrikaans or
+  Kurdish, and its name parser has no pattern for them (parser/regex.ts, `languages`), so the original parses as no language
+  ("Unknown") and the dub as French. The language key ranks a file by the earliest of its languages in preferredLanguages, and a file
+  with none listed after all of them (streams/sorter.ts, `case 'language'`). The setup's order was Original, Dual Audio, Multi,
+  English: neither file had a listed language, they tied, and the larger file won on size.
+- Evidence: AIOStreams v2.39.4 source, read as text (the files above, and streams/precomputer.ts,
+  `precomputeRankedStreamExpressions`; parser/streamExpression.ts, `language`, `negate`; main/resources.ts, which filters, then
+  scores, then sorts); its expression parser at the version it pins (expr-eval-fork 3.0.3) evaluated the expression below on sample
+  files, comment included. Confidence: read from source; the prod ranking seen once, one title.
+- Rule (mine):
+  - The mechanism. Listing "Dubbed" last in preferredLanguages would not rank a dub last: a language in the order can only lift a
+    file, so a French dub tagged Dubbed would rank above an original that says nothing (the Yoruba case, made worse). So every setup
+    holds one ranked expression of the hub's, `negate(language(streams, 'Original', 'Dual Audio', 'Multi'), language(streams,
+    'Dubbed'))`, scored -1,000,000 (the lowest AIOStreams allows), and the order of a person on Original language has
+    streamExpressionScore just before language: library, (cached,) resolution, the dub score, language, and the rest as before.
+  - Resolution still comes first: a 1080p dub ranks above a 720p original, as any language did before. "Below every other
+    language choice" is within a resolution.
+  - A file that says Dubbed and also Original, Dual Audio or Multi is not moved: it holds the original's track too, and D-AU-3 put
+    those first.
+  - Never left out: nothing excludes or requires a language, so a dub still plays when it is all there is, and it stays in the list.
+  - Their own language's dub goes last too: on Original language, an English dub of an anime ranks after a Japanese release that
+    says nothing, where before it ranked above it (D-AU-3, Not done, is helped where the dub says Dubbed).
+  - My language and The file's default: the expression is in their setup (one setup for the hub, each person's differences as
+    variant lines, and the expression is the same for all), but their order has no score key, so it ranks nothing for them.
+  - The hub's expression is told apart by its first comment, `/*# hub-dubbed */` (a "#" comment names nothing in AIOStreams'
+    matched names); the hub replaces its own on every save and leaves an expression a person added in AIOStreams as it is. A
+    person's own scores now count in their order at this place too, on Original language.
+  - Every setup is written once (SETUPS_VERSION 32).
+- Not done: an original that says nothing still ties with a file in another language that says no "Dubbed" (a dub from another
+  source that doesn't name itself so); putting "Unknown" before languages nobody listed would order those, and was not asked.
+- Code: `worker/native.ts` (DUBBED, playback, SETUPS_VERSION), `tests/api.test.mjs`
+- Home: [features.md](features.md), The original language first; [playing.md](../playing.md), The right file first.
+
 ### L-PL-03 Nuvio's "+" is its own library
 - Tags: players, trakt, mdblist
 - Seen: Nuvio's "+" on a title sent nothing to the hub (no FavoriteItems, no UserData in 25 minutes of logs around it) and

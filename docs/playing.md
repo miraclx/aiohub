@@ -59,6 +59,10 @@ say “English” in their names and Japanese releases often say nothing, so a d
 there was no Japanese track to switch to. Now a stream with Japanese in it that you can follow goes first, a dual-audio release or
 Japanese with your subtitles, as long as it plays as quickly and as sharply (720p or better).
 
+A stream named as a dub also comes after every other stream of the same sharpness, in any language, yours included. A Yoruba
+film’s original says no language a stream list knows, and its French dub used to come first because the file was bigger. Now the
+original plays, and the dub is still there in the list. When a dub is all there is, it plays.
+
 
 ## Audio and subtitles
 

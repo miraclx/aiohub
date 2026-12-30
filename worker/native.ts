@@ -125,6 +125,18 @@ const SEARCH: Record<Settings['search'], {enabled: boolean; condition: (counted:
 };
 // AIOStreams refuses a whole save over one language name it does not know, so only names it listed on staging are ever sent.
 const STREAM_LANGUAGES = new Set('English Japanese Chinese Russian Arabic Portuguese Spanish French German Italian Korean Hindi Bengali Punjabi Marathi Gujarati Tamil Telugu Kannada Malayalam Thai Vietnamese Indonesian Turkish Hebrew Persian Ukrainian Greek Lithuanian Latvian Estonian Polish Czech Slovak Hungarian Romanian Bulgarian Serbian Croatian Slovenian Dutch Danish Finnish Swedish'.split(' '));
+/* A dub after every other file at its resolution, for a person whose Audio is Original language (learned:D-AU-4). AIOStreams tags a
+   file "Original" only when its name says the title's original language and that language is one of its own 53 (v2.39.4,
+   filterer.ts and utils/language-list.ts): a Yoruba film's original says nothing it knows, so it ranks as Unknown, last in the
+   language order, beside a French dub nobody listed, and the larger file won. A language in the order can only lift a file (sorter.ts:
+   a file ranks by the best of its languages), so "Dubbed" listed last would lift a dub above a file that says nothing. Instead every
+   setup holds this one ranked expression, which scores a file whose name says it is dubbed, and not Original, Dual Audio or Multi
+   (those hold the original's track too), as low as AIOStreams allows; the order of an Original language person ranks that score
+   just before the languages (playback), so the rest keep their order and a dub still plays when it is all there is. It ranks only
+   where the score is in the order: for My language and The file's default it does nothing. Marked as the hub's by its first
+   comment (a "#" comment names nothing in AIOStreams), so the hub can replace its own and never touches one a person added. */
+const HUB_EXPRESSION = '/*# hub-';
+const DUBBED = {expression: `${HUB_EXPRESSION}dubbed */ negate(language(streams, 'Original', 'Dual Audio', 'Multi'), language(streams, 'Dubbed'))`, score: -1_000_000, enabled: true};
 // With the hub's TMDB key, AIOStreams works out every file's bitrate from its size and the title's running time; without it,
 // only files that state their own length have one, and the size caps do the work.
 export function playback(stored: Stored, settings: Settings, runtime = false) {
@@ -141,12 +153,15 @@ export function playback(stored: Stored, settings: Settings, runtime = false) {
   // in their language says "English" where a Japanese release says nothing, so with theirs first a one-track English dub topped every
   // anime list (29 Dec; learned:D-AU-3). An English film's English file says both, so nothing moves there. Their language first for
   // My language and The file's default, as before.
-  const languages = settings.languages.filter(item => STREAM_LANGUAGES.has(item));
-  stored.preferredLanguages = (settings.audioMode ?? 'original') === 'original' ? ['Original', 'Dual Audio', 'Multi', ...languages] : [...languages, 'Dual Audio', 'Multi'];
+  const languages = settings.languages.filter(item => STREAM_LANGUAGES.has(item)), original = (settings.audioMode ?? 'original') === 'original';
+  stored.preferredLanguages = original ? ['Original', 'Dual Audio', 'Multi', ...languages] : [...languages, 'Dual Audio', 'Multi'];
+  // The hub's ranked expressions (DUBBED) replace any it wrote before; a person's own, added in AIOStreams itself, stay as they are.
+  stored.rankedStreamExpressions = [...((stored.rankedStreamExpressions as {expression?: unknown}[] | undefined) ?? []).filter(item => !(typeof item?.expression === 'string' && item.expression.startsWith(HUB_EXPRESSION))), DUBBED];
   const {global, ...resolution} = quality.bitrate;
   stored.bitrate = {useMetadataRuntime: runtime, global, resolution};
   stored.preferredEncodes = quality.encodes ?? [];
   const order = [...(settings.cachedFirst ? ['library', 'cached', 'resolution', 'language', 'quality'] : ['library', 'resolution', 'language', 'quality', 'cached']), ...(quality.encodes ? ['encode'] : []), 'size'];
+  if (original) order.splice(order.indexOf('language'), 0, 'streamExpressionScore');
   stored.sortCriteria = {...(stored.sortCriteria as object ?? {}), global: order.map(key => ({key, direction: 'desc'}))};
   const search = SEARCH[settings.search] ?? SEARCH.balanced;
   stored.dynamicAddonFetching = {enabled: search.enabled, condition: search.condition(quality.counted ?? TOP)};
@@ -1213,8 +1228,10 @@ export const SETUPS_OWNER = NOBODY;
    saver and Balanced leave out Dolby Vision files with no HDR (QUALITY; learned:D-QL-1; 2026-12-30): every setup is written once.
    31: Trending Movies and Shows with no content limit go by where each person watches (everyone.ts, placeOf; learned:D-RC-2;
    2026-12-29): the catalog for their country, named for it ("Most watched movies in Nigeria"), or the world's. Each setup with
-   either row on and no limit is written once; one under a limit, or with both off, writes nothing. */
-export const SETUPS_VERSION = 31, SETUPS = 'setups';
+   either row on and no limit is written once; one under a limit, or with both off, writes nothing.
+   32: for a person whose Audio is Original language, AIOStreams ranks a dub after every other file at its resolution, never leaving
+   it out (DUBBED, playback; learned:D-AU-4; 2026-12-30): every setup is written once. */
+export const SETUPS_VERSION = 32, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {

@@ -1872,6 +1872,95 @@ test('each quality as AIOStreams holds it: Balanced lets 4K in after 1080p at it
   }
 });
 
+/* AIOStreams v2.39.4's ranking, as far as the hub's setups use it: each key of the order in turn, 'desc' (streams/sorter.ts), after
+   each ranked expression's score is added to the files it picks (streams/precomputer.ts). The expressions are read with the two
+   functions the hub's uses (parser/streamExpression.ts: language, as a file whose name says none is 'Unknown', and negate), comments
+   left out, so the expression the hub writes is the one ranked. A file: {id, resolution, languages, size}, its languages as
+   AIOStreams parses them, "Original" added where its filterer adds it. Every file here is cached and none in the library. */
+function aioPicked(expression, streams) {
+  const text = expression.replace(/\/\*[\s\S]*?\*\//g, ''); let at = 0;
+  const gap = () => {while (/\s/.test(text[at] ?? '')) at++;};
+  const value = () => {
+    gap();
+    if (text[at] === "'") {const end = text.indexOf("'", at + 1), out = text.slice(at + 1, end); at = end + 1; return out;}
+    const name = /^[a-zA-Z]+/.exec(text.slice(at))?.[0]; assert.ok(name, `an expression the test can read: ${expression}`); at += name.length; gap();
+    if (name === 'streams' && text[at] !== '(') return streams;
+    assert.equal(text[at++], '('); const args = [];
+    for (gap(); text[at] !== ')'; gap()) {args.push(value()); gap(); if (text[at] === ',') at++;}
+    at++;
+    if (name === 'language') {const [list, ...names] = args, wanted = new Set(names.map(item => item.toLowerCase())); return list.filter(file => (file.languages.length ? file.languages : ['Unknown']).some(item => wanted.has(item.toLowerCase())));}
+    if (name === 'negate') {const [these, of] = args, ids = new Set(these.map(file => file.id)); return of.filter(file => !ids.has(file.id));}
+    throw new Error(`the test reads no ${name}()`);
+  };
+  const out = value(); gap(); assert.equal(at, text.length); return out;
+}
+function aioRanked(setup, streams) {
+  const score = new Map(streams.map(file => [file.id, 0]));
+  for (const {expression, score: points, enabled} of setup.rankedStreamExpressions ?? []) if (enabled !== false) for (const file of aioPicked(expression, streams)) score.set(file.id, score.get(file.id) + points);
+  const at = (list, item) => {const index = list.indexOf(item); return index === -1 ? Infinity : index;};
+  const key = (file, name) => ({
+    library: 0, cached: -1, size: -file.size, resolution: at(setup.preferredResolutions, file.resolution), streamExpressionScore: -score.get(file.id),
+    language: Math.min(setup.preferredLanguages.length, ...(file.languages.length ? file.languages : ['Unknown']).map(item => at(setup.preferredLanguages, item))),
+  })[name] ?? 0;
+  const keys = setup.sortCriteria.global.map(item => {assert.equal(item.direction, 'desc'); return item.key;});
+  return streams.slice().sort((a, b) => {for (const name of keys) {const x = key(a, name), y = key(b, name); if (x !== y) return x < y ? -1 : 1;} return 0;}).map(file => file.id);
+}
+/* A dub after every other file at its resolution, for a person whose Audio is Original language (learned:D-AU-4). AIOStreams tags a
+   file Original only in its own 53 languages, so a Yoruba film's original says nothing it knows and tied with a French dub nobody
+   listed, the larger file first. Now a file whose name says Dubbed (and not Original, Dual Audio or Multi) ranks after the rest of
+   its resolution; never left out. My language and The file's default rank as before, and an expression a person added stays. */
+test('for Original language a dub ranks after every other file at its resolution, never left out; other Audio settings as before', async () => {
+  const was = (await owner('GET', '/api/state')).body.hub, ben = () => was.people.find(person => person.id === 'ben');
+  const audio = async mode => {
+    const now = (await owner('GET', '/api/state')).body.hub;
+    assert.equal((await owner('PUT', '/api/hub', {...now, defaults: {...now.defaults, audioMode: mode, languages: ['English'], cachedFirst: true}})).status, 200);
+    assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'}); return players();
+  };
+  // A film made in a language AIOStreams doesn't know: its original names none, the French dub says so. A 720p original after both.
+  const film = [{id: 'fr-dub', resolution: '1080p', languages: ['French', 'Dubbed'], size: 5e9}, {id: 'original', resolution: '1080p', languages: [], size: 3e9}, {id: 'original-720p', resolution: '720p', languages: [], size: 2e9}];
+  // An anime, for someone whose language is English: AIOStreams adds Original to the Japanese release's languages.
+  const anime = [{id: 'en-dub', resolution: '1080p', languages: ['English', 'Dubbed'], size: 6e9}, {id: 'plain', resolution: '1080p', languages: [], size: 4e9},
+    {id: 'dual', resolution: '1080p', languages: ['Dual Audio', 'Dubbed'], size: 3e9}, {id: 'japanese', resolution: '1080p', languages: ['Japanese', 'Original'], size: 2e9}];
+  try {
+    const original = await audio('original');
+    assert.deepEqual(original.preferredLanguages, ['Original', 'Dual Audio', 'Multi', 'English'], 'the language order as before');
+    assert.deepEqual(original.sortCriteria.global.map(item => item.key).slice(0, 5), ['library', 'cached', 'resolution', 'streamExpressionScore', 'language'], 'the dub score just before the languages');
+    const hubs = original.rankedStreamExpressions.filter(item => item.expression.startsWith('/*# hub-'));
+    assert.equal(hubs.length, 1); assert.ok(hubs[0].score < 0 && hubs[0].enabled);
+    assert.deepEqual(aioRanked(original, film), ['original', 'fr-dub', 'original-720p'], 'the original first at 1080p; resolution still before language');
+    assert.deepEqual(aioRanked({...original, rankedStreamExpressions: [], sortCriteria: {global: original.sortCriteria.global.filter(item => item.key !== 'streamExpressionScore')}}, film), ['fr-dub', 'original', 'original-720p'], 'as it was: a tie, the larger first');
+    assert.deepEqual(aioRanked(original, anime), ['japanese', 'dual', 'plain', 'en-dub'], 'Japanese first, a release with both, then one naming none, the English dub last');
+    // Never left out: a dub alone is still offered, and nothing in the setup drops a file for being dubbed.
+    assert.deepEqual(aioRanked(original, [film[0]]), ['fr-dub']);
+    for (const field of ['excludedLanguages', 'requiredLanguages', 'includedLanguages', 'excludedStreamExpressions', 'requiredStreamExpressions']) assert.ok(!JSON.stringify(original[field] ?? []).includes('Dubbed'), field);
+    // My language and The file's default: their language first, no dub score in the order, ranked as before.
+    for (const mode of ['mine', 'file']) {
+      const other = await audio(mode);
+      assert.deepEqual(other.preferredLanguages, ['English', 'Dual Audio', 'Multi']); assert.ok(!other.sortCriteria.global.some(item => item.key === 'streamExpressionScore'), mode);
+      assert.deepEqual(aioRanked(other, anime), ['en-dub', 'dual', 'plain', 'japanese'], `${mode}: the English dub first, as before`);
+      assert.deepEqual(aioRanked(other, film), ['fr-dub', 'original', 'original-720p'], `${mode}: unchanged`);
+    }
+    // A person on Original language in a hub on My language: their own list of changes puts the score back in their order.
+    const him = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
+    assert.equal((await owner('PUT', '/api/people/ben', {name: him.name, groupId: him.groupId, rows: him.rows, settings: {...him.settings, audioMode: 'original'}, can: him.can, trakt: false, lists: false, v: him.v})).status, 200);
+    assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
+    const lines = players().variants.find(item => item.id === 'hub-c-ben').script.split('\n'), order = lines.find(line => line.startsWith('set sortCriteria.global = '));
+    assert.ok(order, 'his order is said'); const his = {...players(), sortCriteria: {global: JSON.parse(order.slice('set sortCriteria.global = '.length))}, preferredLanguages: JSON.parse(lines.find(line => line.startsWith('set preferredLanguages = ')).slice('set preferredLanguages = '.length))};
+    assert.deepEqual(aioRanked(his, anime), ['japanese', 'dual', 'plain', 'en-dub'], 'his own ranking is Original language’s');
+    assert.ok(!lines.some(line => line.includes('rankedStreamExpressions')), 'the expression is the whole setup’s; only his order differs');
+    // An expression a person added in AIOStreams itself stays, and the hub's is there once however often it is saved.
+    const kept = [...fake.configs.values()][0].config;
+    kept.rankedStreamExpressions = [{expression: "/* theirs */ language(streams, 'Latino')", score: 5, enabled: true}, ...kept.rankedStreamExpressions];
+    await audio('original'); await audio('original');
+    assert.deepEqual(players().rankedStreamExpressions.map(item => item.expression.startsWith('/*# hub-') ? 'hub' : item.expression), ["/* theirs */ language(streams, 'Latino')", 'hub']);
+  } finally {
+    const now = (await owner('GET', '/api/state')).body.hub, him = now.people.find(person => person.id === 'ben');
+    assert.equal((await owner('PUT', '/api/hub', {...now, defaults: was.defaults})).status, 200);
+    assert.equal((await owner('PUT', '/api/people/ben', {name: him.name, groupId: him.groupId, rows: him.rows, settings: ben().settings, can: him.can, trakt: false, lists: false, v: him.v})).status, 200);
+    assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'ok'});
+  }
+});
+
 // A line break inside a condition of its own, true when the line it starts has something in it (below).
 const BREAK = /\{([^{}\[\]"]+)\["\n"\|\|""\]\}/g;
 /* The stream label (src/labels.json): the three ready-made ones and five streams as each shows them. The examples were rendered
