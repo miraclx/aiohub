@@ -3656,7 +3656,8 @@ if (shots) await owner.screenshot({path: `${shots}/real-10-toast-over-sheet.png`
 const authenticator = await owner.context().newCDPSession(owner); await authenticator.send('WebAuthn.enable');
 await authenticator.send('WebAuthn.addVirtualAuthenticator', {options: {protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}});
 await owner.keyboard.press('Escape'); await owner.goto(BASE + '/#/account'); await owner.getByRole('button', {name: '+ Add a passkey', exact: true}).click();
-await toast(owner).filter({hasText: 'Passkey added'}).waitFor(); await owner.locator('.accounts li', {hasText: /^.*Added \d{4}-/}).first().waitFor(); if (shots) await owner.screenshot({path: `${shots}/real-11-passkey.png`});
+// (Whatever the browser answered is said: a refusal names itself rather than waiting out the time for 'Passkey added'; seen once, 30 Dec.)
+{const said = owner.locator('.toast span:not(.error)').first(); await said.waitFor(); assert.equal(await said.innerText(), 'Passkey added', 'the browser’s answer');} await owner.locator('.accounts li', {hasText: /^.*Added \d{4}-/}).first().waitFor(); if (shots) await owner.screenshot({path: `${shots}/real-11-passkey.png`});
 await owner.getByRole('button', {name: 'Sign out', exact: true}).click(); await owner.getByRole('heading', {name: 'Sign in'}).waitFor();
 await owner.getByRole('button', {name: 'Use a passkey'}).click(); await owner.getByText('Add someone to Family').waitFor();
 // A copy of Ada is someone new: their page never shows Ada's invite link, not even for a moment while the copy is saved.
