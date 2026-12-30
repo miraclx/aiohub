@@ -3572,7 +3572,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   in Add row always adds a new place at the top (a switched-off one is switched on in the list). Someone who may arrange but not add
   switches rows on and off the same way, in the same view. Amended 13 Dec, by the owner (learned:D-HM-1): a row added at this level is
   the one with "Added · remove" on its pill, Remove in its sheet as before; a switch is a change of that row alone, the rest of the Home
-  following the one above.
+  following the one above. Amended 30 Dec (learned:D-HM-6): a row added since Add row was opened is ticked there instead of dimmed,
+  and pressed again it comes off.
 - Code: `src/home.tsx` (RowCard, removable, drop, partPill, withOne), `src/App.tsx` (useToast: Undo), `src/ui.tsx` (Toast),
   `src/pages.tsx`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home and rows.
@@ -3639,6 +3640,41 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   AppRow, AppSheet, SeenCard), `src/ui.tsx` (Sheet, wide), `src/styles.css` (.shelf), `src/pages.tsx`, `src/sample/fake.ts`,
   `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Home and rows.
+
+### D-HM-6 Add a row stays open for several picks: each ticked, Done to finish
+- Decided: 30 Dec, by the owner. Asked of the country picker (adding “Movies from Nigeria” closed the sheet, so “Shows from Nigeria”
+  meant opening it again), "i wonder if the selector shouldn't disappear immediatelyu after one selection, so they can
+  multiselect?"; then, to "Pick several rows at once: should the Add a row sheet stay open after each pick, with a tick on each row
+  you've added and a Done button to close it?", "Yes".
+- Seen: every pick in Add a row, in a country's or language's sheet, under Shared in this hub, a daily row or a list by link, saved the
+  row and closed every sheet, focus back on + Add a row. A second row from the same country took + Add a row, Country, the search and
+  the country again.
+- Confidence: told by the owner; read from source.
+- Rule (the owner's): a pick adds the row and the sheet stays open; the row is ticked where it is offered; Done closes the sheet.
+- How (each call here is mine; the owner's rule is the line above):
+  - Ticked means added since + Add a row was pressed. A row the Home had before is dimmed and says "On Home" or "On the list, switched
+    off" as before (learned:D-HM-3): Add a row's meaning stays rows this Home doesn't have yet, plus what is being added now.
+  - A ticked row says "Added · remove", the words its line's pill already uses, and pressed again it comes off (drop, the same as that
+    pill, toast and Undo included). A mis-tap in a list of picks is then one more tap, and a tick reads as something to untick. Rows
+    added before this go come off by their pill or their sheet's Remove, as before, so a list of picks takes off only what was just
+    added.
+  - Done is the sheet's × renamed, in the same place, once a row was added in this go (Sheet's `done`). learned:D-UI-6 has a sheet
+    close by its × and took Cancel away for only repeating it; a Done beside the × would repeat it the same way. So there is still
+    one way out, named for what it does: before any pick it closes (×), after one it finishes (Done). It stays Done when a row is taken
+    off again. Escape does what it does. In the header it stays in reach on a phone and on a desktop however far the list is scrolled,
+    clear of the toast at the foot.
+  - In a country's or language's sheet, × goes back to Add a row, as before; Done, once a row was added, closes both and so does
+    Escape.
+  - One toast per add, the one it always had ("Added “Shows from Nigeria”"): each add is saved at once, and the toast is one slot, so
+    a new one takes the last one's place and they never pile up. The ticks already show the whole go, so Done says nothing more.
+  - A daily row is never ticked: each tap adds one more, its count ("· 2 on Home") saying so.
+  - A list by link stays one-shot: added, its field closes back to + Add a list by link, as every add's form does (learned:D-UI-6),
+    the sheet staying open; focus is on that button, so a second link is one press away. A link is copied from somewhere else one at a
+    time, so a field kept open would only hold the last one.
+  - Focus stays on the row pressed (ticked, it can still be pressed); Done, × or Escape puts it back on + Add a row.
+- Code: `src/home.tsx` (HomeEditor: addedNow, finish, offered, choice), `src/ui.tsx` (Sheet, done), `src/styles.css` (.picks
+  button.added), `tests/browser.mjs`
+- Home: [shape-home.md](../shape-home.md), [your-home.md](../your-home.md).
 
 ## Home rows and shared lists
 
@@ -4209,6 +4245,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   Cancel stays where it is a real answer: Confirm's (a question such as "Disconnect Trakt?", whose safe answer sits beside the other),
   the picture preview's (Use this picture or Cancel, named in D-PX-3, which is the owner's), and a circle's invitation's (it cancels
   the invitation).
+- Amended 30 Dec (learned:D-HM-6): Add a row's sheet, and a country's or language's after it, stay open for several picks, and their ×
+  reads Done once a row is added. Still one way out of a sheet, in the same place; the label says the picks are finished.
 - Code: `src/ui.tsx` (useInPlace, AddRow, AddButton), `src/activity.tsx` (Picker, PeoplePick, WatchedWith), `src/pages.tsx` (Passkeys, CirclesAdmin,
   useNewCircle, CircleSheet, PeoplePage, AvatarPacks, ServerList, MdbList), `src/settings.tsx` (SourcesEditor, StreamLabel,
   SubSourceKey, Catalogs), `src/home.tsx` (HomeEditor),

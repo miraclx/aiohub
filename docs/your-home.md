@@ -122,6 +122,9 @@ you.
 - **Ready-made rows**: what’s in season, film worlds and series, a country or a language, studios and channels, acclaimed and
   new, and rows for children.
 
+Add as many as you like before you close it: each row you add gets a tick, and a second tap takes it off again. Press **Done** when
+you’re finished.
+
 A row you added by a list’s link keeps that link, so you can find the list again or send it to someone: tap the row, then **Open**
 or **Copy link**.
 

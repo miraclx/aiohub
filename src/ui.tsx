@@ -130,11 +130,13 @@ export function useDismiss(open: boolean, setOpen: (open: boolean) => void, insi
   return shut;
 }
 // `wide`: room for a grid of poster cards where the screen has it (home.tsx, AppSheet); a phone's is the same.
-export function Sheet({title, onClose, children, wide}: {title: string; onClose: () => void; children: ReactNode; wide?: boolean}) {
+/* `done`: a sheet to pick several things in (Home's Add a row, learned:D-HM-6), once something was picked: its one way out reads Done
+   in place of ×, the same button, closing it the same way, named for finishing the picks. */
+export function Sheet({title, onClose, children, wide, done = false}: {title: string; onClose: () => void; children: ReactNode; wide?: boolean; done?: boolean}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {ref.current?.showModal();}, []);
   return <dialog ref={ref} className={`sheet${wide ? ' wide' : ''}`} aria-label={title} onClose={onClose} onClick={event => {if (event.target === ref.current) onClose();}}>
-    <div className="sheet-body"><header><h2>{title}</h2><button type="button" className="ghost" onClick={onClose} aria-label="Close">✕</button></header>{children}</div>
+    <div className="sheet-body"><header><h2>{title}</h2>{done ? <button type="button" className="primary done" onClick={onClose}>Done</button> : <button type="button" className="ghost" onClick={onClose} aria-label="Close">✕</button>}</header>{children}</div>
   </dialog>;
 }
 /* The section tabs. When they do not all fit (a phone), the bar scrolls sideways, and a soft fade at an edge says more tabs are

@@ -20,6 +20,9 @@ Newest first. Dates are the commit dates on `main`.
 - **Told in time.** A member is now told as a play starts that it’s likely their last today: their limit runs out while it plays,
   and it plays on to the end. **An app left paused** is now **An app left paused or busy**: it also tells them when an app is busy with nothing playing,
   such as an app’s title page that keeps reloading, and says to leave that screen or close the app. learned:D-CO-7.
+- **Add several rows at once.** **+ Add a row** now stays open after each pick, so you can add Movies and Shows from Nigeria, a
+  ready-made row and a shared list in one go. Each row you add is ticked; tap it again to take it off. Press **Done** to close it. It
+  works the same in the country and language lists, on every Home. learned:D-HM-6.
 - **Switching streams counts.** When someone starts a stream and switches to another partway, the hub now keeps every stream they
   started, in order. Activity says them in the details, such as “1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library”, and
   **Hub → Sources** says in amber how often each source’s streams were left for another, and how many of those before they played:

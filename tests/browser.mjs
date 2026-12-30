@@ -1650,7 +1650,33 @@ assert.equal(await countrySheet.getByText('No countries match “not-a-country�
 await countrySheet.getByLabel('Search countries').fill('Nigeria');
 await countrySheet.getByRole('button', {name: /^Nigeria/}).click();
 assert.deepEqual(await countrySheet.locator('li strong').allTextContents(), ['Movies from Nigeria', 'Shows from Nigeria'], 'the same two rows as any country');
-await countrySheet.getByRole('button', {name: 'Close'}).click();
+// Several rows in one go (learned:D-HM-6): the sheet stays open after each, the row ticked where it is offered, a toast for each, and
+// the sheet's × reads Done once one is added. Pressed again, a ticked row comes off.
+const nigeria = name => countrySheet.getByRole('button', {name: new RegExp(`^${name}`)});
+await nigeria('Movies from Nigeria').click(); await toast(guest).filter({hasText: 'Added “Movies from Nigeria”'}).waitFor();
+await nigeria('Shows from Nigeria').click(); await toast(guest).filter({hasText: 'Added “Shows from Nigeria”'}).waitFor();
+for (const name of ['Movies from Nigeria', 'Shows from Nigeria']) {assert.equal(await nigeria(name).getAttribute('aria-pressed'), 'true', name); assert.equal(await nigeria(name).locator('small').textContent(), 'Added · remove'); assert.equal(await nigeria(name).locator('.tick').count(), 1);}
+assert.equal(await nigeria('Shows from Nigeria').evaluate(node => node === document.activeElement), true, 'focus stays on the row pressed');
+assert.equal(await countrySheet.getByRole('button', {name: 'Close'}).count(), 0, 'one way out'); await countrySheet.getByRole('button', {name: 'Done'}).waitFor();
+assert.deepEqual((await onHome.allTextContents()).slice(0, 2), ['Shows from Nigeria', 'Movies from Nigeria'], 'both on Home, the last added first');
+await savedMe(me => me.rows?.[0].title === 'Shows from Nigeria' && me.rows?.[1].title === 'Movies from Nigeria', 'both added');
+for (const size of SIZES) await looked(guest, '6b-add-several', ...size, countrySheet);
+// On a phone and a desktop, Done stays in reach with the sheet scrolled to its end (the sheet's header stays put).
+for (const width of [390, 1280]) {
+  await guest.setViewportSize({width, height: width === 390 ? 844 : 900}); await countrySheet.locator('.sheet-body').evaluate(body => {body.scrollTop = body.scrollHeight;}); await guest.waitForTimeout(150);
+  const box = await countrySheet.getByRole('button', {name: 'Done'}).boundingBox(), view = guest.viewportSize(); assert.ok(box && box.y >= 0 && box.y + box.height <= view.height && box.x + box.width <= view.width, `Done in view at ${width}`);
+}
+await guest.setViewportSize({width: 390, height: 844});
+await nigeria('Movies from Nigeria').click(); await toast(guest).filter({hasText: 'Removed “Movies from Nigeria”.'}).waitFor();
+assert.equal(await nigeria('Movies from Nigeria').getAttribute('aria-pressed'), 'false'); assert.equal(await nigeria('Movies from Nigeria').locator('small').textContent(), 'Movies');
+await nigeria('Shows from Nigeria').click(); await toast(guest).filter({hasText: 'Removed “Shows from Nigeria”.'}).waitFor();
+await savedMe(me => !me.rows?.some(row => / from Nigeria$/.test(row.title)), 'both taken off');
+// Done stays (rows were added in this go) and closes both sheets; focus goes back to + Add a row.
+await countrySheet.getByRole('button', {name: 'Done'}).click(); await countrySheet.waitFor({state: 'detached'}); assert.equal(await guest.getByRole('dialog', {name: 'Add a row'}).count(), 0);
+assert.equal(await guest.evaluate(() => document.activeElement?.textContent), '+ Add a row');
+// Opened again: nothing added yet, so its × and no Done.
+sheet = await adding(guest, '6c-add-row-again'); assert.equal(await sheet.getByRole('button', {name: 'Done'}).count(), 0);
+await sheet.getByRole('button', {name: /^Country/}).click(); await countrySheet.getByRole('button', {name: 'Close'}).click();
 sheet = guest.getByRole('dialog', {name: 'Add a row'}); await sheet.waitFor();
 await sheet.getByRole('button', {name: /^Language/}).click();
 const languageSheet = guest.getByRole('dialog', {name: 'Choose a language'});
@@ -1662,13 +1688,15 @@ sheet = guest.getByRole('dialog', {name: 'Add a row'}); await sheet.waitFor();
 assert.deepEqual(await sheet.locator('.pick-section').nth(2).locator('li strong').allTextContents(), ['Pixar', 'Studio Ghibli', 'Kids’ Channels', 'Animation Studios']);
 await sheet.getByText(/more ready-made rows read MDBList lists/).waitFor();
 await sheet.getByRole('button', {name: /^Heist nights/}).click(); await toast(guest).filter({hasText: 'Added “Heist nights”'}).waitFor();
+await sheet.getByRole('button', {name: /^Heist nights\s*Your Trakt\s*Added · remove$/, pressed: true}).waitFor(); await sheet.getByRole('button', {name: 'Done'}).click(); await sheet.waitFor({state: 'detached'});
 // Her own Trakt list: the account pill, which wins over "Yours" (a row she added that is not from an account keeps that).
 assert.equal((await onHome.allTextContents())[0], 'Heist nights'); assert.equal(await guest.locator('.rows .row:not(.fixed)').first().locator('.row-text p').textContent(), 'Your TraktList · 12 titles');
 const mine = (await savedMe(me => me.rows?.[0].id === 'trakt-mine.501', 'her list')).rows[0];
 assert.deepEqual([mine.id, mine.origin], ['trakt-mine.501', 'own']); await guest.locator('.rows .row', {has: guest.locator('h3', {hasText: /^Heist nights$/})}).getByRole('button', {name: 'Remove Heist nights'}).getByText('Added · remove').waitFor();
 // Already on Home, it stays in its place, dimmed and saying so; so does a ready-made row once added.
+// Added before this go, it is on Home, dimmed, no longer ticked: its pill and its sheet's Remove take it off.
 await guest.getByRole('button', {name: '+ Add a row'}).click(); sheet = guest.getByRole('dialog', {name: 'Add a row'}); await sheet.getByRole('button', {name: /^Heist nights\s*Your Trakt\s*On Home$/}).and(guest.locator(':disabled')).waitFor();
-await sheet.getByRole('button', {name: /^Pixar/}).click(); await toast(guest).filter({hasText: 'Added “Pixar”'}).waitFor();
+await sheet.getByRole('button', {name: /^Pixar/}).click(); await toast(guest).filter({hasText: 'Added “Pixar”'}).waitFor(); await sheet.getByRole('button', {name: 'Done'}).click();
 await guest.getByRole('button', {name: '+ Add a row'}).click(); await sheet.getByRole('button', {name: /^Pixar\s*On Home$/}).and(guest.locator(':disabled')).waitFor();
 assert.deepEqual(await sheet.locator('.pick-section').nth(2).locator('li strong').allTextContents(), ['Pixar', 'Studio Ghibli', 'Kids’ Channels', 'Animation Studios'], 'nothing shifts');
 await sheet.getByRole('button', {name: 'Close'}).click();
@@ -1730,7 +1758,7 @@ await owner.goto(BASE + '/#/person/lu/home'); await owner.reload();
 await owner.getByRole('button', {name: '+ Add a row'}).click(); const luSheet = owner.getByRole('dialog', {name: 'Add a row'}); await luSheet.getByRole('heading', {name: 'Shared in this hub'}).waitFor();
 assert.equal(await owner.locator('.rows .row', {hasText: 'Shared by Ada'}).count(), 0);
 const ofAda = luSheet.locator('.pick-section', {has: owner.getByRole('heading', {name: 'Ada', exact: true})}); assert.deepEqual(await ofAda.locator('strong').allTextContents(), ['All of Ada’s lists, as a collection', 'Heist nights']);
-await ofAda.getByRole('button', {name: /^All of Ada’s lists, as a collection\s*1 list, a folder for each$/}).click(); await toast(owner).filter({hasText: 'Added “Shared by Ada”'}).waitFor();
+await ofAda.getByRole('button', {name: /^All of Ada’s lists, as a collection\s*1 list, a folder for each$/}).click(); await toast(owner).filter({hasText: 'Added “Shared by Ada”'}).waitFor(); await luSheet.getByRole('button', {name: 'Done'}).click();
 // (Screenshots only: the shared lists' pictures from the site's own art, and up to `count` of them, the third made up.)
 const sharedArt = count => async route => {const got = await route.fetch(), body = await got.json(), wide = ['action-c3e4da6d', 'aliens-e0d10d41', 'adventure-407b2023'].map(name => `${BASE}/art/fusion-starter-kit/${name}.jpg`);
   for (const share of body.hub.shared ?? []) share.lists = [...share.lists, {id: 'shared.000000000003', title: 'Third list', cover: ''}].slice(0, Math.max(count, share.lists.length)).map((list, n) => ({...list, cover: wide[n]}));
@@ -1760,7 +1788,7 @@ if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await owner
 assert.deepEqual(await luFolders.locator('.folders input').evaluateAll(all => all.map(one => one.value)), ['Capers', 'Sunday westerns'], 'in their places');
 await luFolders.getByRole('button', {name: 'Close'}).click();
 await owner.getByRole('button', {name: '+ Add a row'}).click(); await ofAda.getByRole('button', {name: /^All of Ada’s lists.*On Home$/}).and(owner.locator(':disabled')).waitFor(); await ofAda.scrollIntoViewIfNeeded(); await shot(owner, 'home-7-add-shared');
-await ofAda.getByRole('button', {name: /^Sunday westerns\s*List, as a row of its own$/}).click(); await toast(owner).filter({hasText: 'Added “Sunday westerns”'}).waitFor();
+await ofAda.getByRole('button', {name: /^Sunday westerns\s*List, as a row of its own$/}).click(); await toast(owner).filter({hasText: 'Added “Sunday westerns”'}).waitFor(); await luSheet.getByRole('button', {name: 'Done'}).click();
 const luList = owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Sunday westerns$/})}); await luList.getByText('List · Shared by Ada', {exact: true}).waitFor(); assert.match(sharedOf(await luSaved(lu => sharedOf(lu, 'shared.'), 'the list'), 'shared.').id, /^shared\.[a-f0-9]{12}$/); await shot(owner, 'home-8-shared-list-row');
 assert.equal(await luList.locator('.row-art .posters').count(), 1, 'a row of titles: its posters'); assert.equal(await luList.locator('.covers').count(), 0);
 // Every switch alike, on and off, in a sheet and in the list, dark and light (screenshots only): a folder switched off, Show on Home on.
@@ -1800,13 +1828,13 @@ await guest.goto(BASE + '/#/me/home'); await guest.locator('.rows li').first().w
 // The hub's Home: Add row offers what was shared there too, everyone's (learned:D-SH-1), and Up Next says whom it reaches (learned:D-RW-1).
 await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.locator('.rows .row.off', {hasText: 'Up Next'}).getByText('Shown only to people whose Trakt sync is off').waitFor(); await owner.getByRole('button', {name: '+ Add a row'}).click();
 const hubSheet = owner.getByRole('dialog', {name: 'Add a row'}); await hubSheet.getByRole('heading', {name: 'Shared in this hub'}).waitFor();
-await hubSheet.locator('.pick-section', {has: owner.getByRole('heading', {name: 'Ada', exact: true})}).getByRole('button', {name: /^All of Ada’s lists, as a collection/}).click(); await toast(owner).filter({hasText: 'Added “Shared by Ada”'}).waitFor();
+await hubSheet.locator('.pick-section', {has: owner.getByRole('heading', {name: 'Ada', exact: true})}).getByRole('button', {name: /^All of Ada’s lists, as a collection/}).click(); await toast(owner).filter({hasText: 'Added “Shared by Ada”'}).waitFor(); await hubSheet.getByRole('button', {name: 'Done'}).click();
 const hubShared = owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Shared by Ada$/})}); await hubShared.getByText('Collection · 2 lists · Trakt').waitFor(); assert.equal(await hubShared.locator('.row-art .covers span').count(), 2, 'a wide tile a list');
 // One rule for a row's picture (learned:D-HM-2): what it holds in the apps, stacked the same way. A list as a row of its own is a row of
 // titles there, so its posters (asked of the setup of someone who follows this Home: worker/native.ts, previews), never the list's wide
 // picture; the collection, a wide tile a list, stacked as posters are (up to three, overlapping).
 await owner.getByRole('button', {name: '+ Add a row'}).click(); await hubSheet.locator('.pick-section', {has: owner.getByRole('heading', {name: 'Ada', exact: true})}).getByRole('button', {name: /^Sunday westerns\s*List, as a row of its own$/}).click();
-await toast(owner).filter({hasText: 'Added “Sunday westerns”'}).waitFor(); const hubList = owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Sunday westerns$/})});
+await toast(owner).filter({hasText: 'Added “Sunday westerns”'}).waitFor(); await hubSheet.getByRole('button', {name: 'Done'}).click(); const hubList = owner.locator('.rows .row', {has: owner.locator('h3', {hasText: /^Sunday westerns$/})});
 await hubList.locator('.row-art .posters').waitFor(); assert.equal(await hubList.locator('.covers').count(), 0, 'posters, not the list’s wide picture');
 {const [one, two] = await hubShared.locator('.row-art .covers span').evaluateAll(all => all.map(span => span.getBoundingClientRect())); assert.ok(two.left > one.left && two.top > one.top && two.left < one.right, 'stacked, overlapping');}
 if (shots) {
@@ -3813,7 +3841,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
     await page.goto(BASE + where); await page.reload(); await placesOn(page).first().waitFor();
     const was = await placesOn(page).count(), saved = async () => (await savedOf(page, of)).filter(id => /^(right-now|for-you-)/.test(id));
     await page.getByRole('button', {name: '+ Add a row'}).click(); await page.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: /^Another daily row/}).click();
-    await toast(page).filter({hasText: 'Added a daily row'}).waitFor(); for (let i = 0; i < 40 && await placesOn(page).count() !== was + 1; i++) await page.waitForTimeout(100);
+    await toast(page).filter({hasText: 'Added a daily row'}).waitFor(); await page.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: 'Done'}).click(); for (let i = 0; i < 40 && await placesOn(page).count() !== was + 1; i++) await page.waitForTimeout(100);
     assert.equal(await placesOn(page).count(), was + 1, `${where}: one more daily row shown`);
     for (let i = 0; i < 40 && (await saved()).length !== was + 1; i++) await page.waitForTimeout(150);
     assert.equal((await saved()).length, was + 1, `${where}: saved ${JSON.stringify(await saved())}`); assert.ok((await saved()).includes('right-now'), where);
@@ -3824,7 +3852,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   {const refuse = route => route.request().method() === 'PUT' ? route.fulfill({status: 400, contentType: 'application/json', body: JSON.stringify({message: 'Folders are not valid'})}) : route.continue();
     await owner.goto(BASE + '/#/person/ada/home'); await owner.reload(); const named = placesOn(owner); await named.first().waitFor(); const was = await named.count();
     await owner.route('**/api/people/ada', refuse); await owner.getByRole('button', {name: '+ Add a row'}).click(); await owner.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: /^Another daily row/}).click();
-    const refused = toast(owner).filter({hasText: 'Folders are not valid'}); await refused.waitFor(); for (let i = 0; i < 40 && await named.count() !== was; i++) await owner.waitForTimeout(100);
+    const refused = toast(owner).filter({hasText: 'Folders are not valid'}); await refused.waitFor(); await owner.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: 'Done'}).click(); for (let i = 0; i < 40 && await named.count() !== was; i++) await owner.waitForTimeout(100);
     assert.equal(await named.count(), was, 'back as the hub holds it'); await owner.unroute('**/api/people/ada', refuse);
     // It stays until it is closed (a note that something went well fades after 2.6 s), and says it is an error.
     await owner.waitForTimeout(3200);
@@ -3847,7 +3875,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const lines = async () => [...new Set(await waiting.locator('p').allTextContents())].sort();
   assert.deepEqual(await lines(), [`Being picked, ready by ${clock}`]); await shot(guest, 'now-4-own-being-picked');
   await guest.getByRole('button', {name: '+ Add a row'}).click(); await guest.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: /^Another daily row/}).click();
-  await toast(guest).filter({hasText: `Added a daily row. Being picked, ready by ${clock}`}).waitFor(); await guest.waitForTimeout(3000);
+  await toast(guest).filter({hasText: `Added a daily row. Being picked, ready by ${clock}`}).waitFor(); await guest.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: 'Done'}).click(); await guest.waitForTimeout(3000);
   // Her pick made meanwhile: at the time it said, the rows hold it, the page never reloaded.
   await guest.evaluate(() => {window.stayed = true;}); await guest.unroute('**/api/state'); await guest.route('**/api/state', told(going, {fill: true}));
   await guest.locator('.rows .row', {hasText: 'Christmas movies 1'}).waitFor({timeout: 40_000}); assert.ok(Date.now() >= soon * 1000 - 1000, 'read again at the time it said, not before');
@@ -3896,7 +3924,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await owner.goto(BASE + '/#/hub'); await owner.reload(); await owner.locator('.rows .row', {hasText: 'Before Sand: Part Three · Unless something of their own is better'}).waitFor();
   const each = owner.locator('.rows .row', {hasText: 'Each person’s best pick of the day, from what they watch and what’s going on in film'}), others = await each.count();
   await owner.getByRole('button', {name: '+ Add a row'}).click(); if (shots) await shot(owner, 'now-6-add-row'); await owner.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: /^Another daily row/}).click();
-  await toast(owner).filter({hasText: 'Added a daily row'}).waitFor(); for (let i = 0; i < 40 && await each.count() !== others + 1; i++) await owner.waitForTimeout(100);
+  await toast(owner).filter({hasText: 'Added a daily row'}).waitFor(); await owner.getByRole('dialog', {name: 'Add a row'}).getByRole('button', {name: 'Done'}).click(); for (let i = 0; i < 40 && await each.count() !== others + 1; i++) await owner.waitForTimeout(100);
   assert.equal(await each.count(), others + 1); assert.equal(await owner.locator('.rows .row', {hasText: 'Before Sand: Part Three'}).count(), 1, 'never on two rows'); await owner.unroute('**/api/previews*');
 }
 
@@ -4530,7 +4558,11 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   await sample.locator('li', {has: sample.getByRole('heading', {name: 'MDBList Free'})}).getByRole('button', {name: 'Connect'}).click(); await sample.getByLabel('MDBList API key').fill('any key'); await sample.getByRole('button', {name: 'Save'}).click(); await said('MDBList connected as priya_lists');
   await sample.getByRole('switch', {name: 'MDBList sync'}).click(); await said('MDBList sync is on'); assert.equal(await sample.getByRole('switch', {name: 'MDBList sync'}).getAttribute('aria-checked'), 'true');
   await sample.goto(`${BASE}/?sample#/me/home`); await sample.getByRole('button', {name: '+ Add a row'}).click(); await sample.getByRole('button', {name: '+ Add a list by link', exact: true}).click(); await sample.getByLabel('Link to a list').fill('https://mdblist.com/lists/someone/cosy-mysteries'); await sample.getByRole('button', {name: 'Add', exact: true}).click();
-  await sample.locator('.rows .row h3', {hasText: 'Cosy mysteries'}).waitFor(); await sample.keyboard.press('Escape');
+  await sample.locator('.rows .row h3', {hasText: 'Cosy mysteries'}).waitFor();
+  // Added by link, the field closes back to its button with the sheet still open for another (learned:D-HM-6); Escape closes the sheet.
+  {const addSheet = sample.getByRole('dialog', {name: 'Add a row'}); await addSheet.getByRole('button', {name: 'Done'}).waitFor(); assert.equal(await addSheet.getByLabel('Link to a list').count(), 0, 'the field closed');
+    assert.equal(await sample.evaluate(() => document.activeElement?.textContent), '+ Add a list by link'); await sample.keyboard.press('Escape'); await addSheet.waitFor({state: 'detached'});
+    assert.equal(await sample.evaluate(() => document.activeElement?.textContent), '+ Add a row');}
   // A list the apps read straight from MDBList: AIOMetadata shuffles it, a page each time it is asked for, and the line says so (data.ts, shuffleSaid).
   await sample.locator('.rows .row', {has: sample.locator('h3', {hasText: /^Cosy mysteries$/})}).getByRole('button', {name: /^Edit/}).click();
   const cosy = sample.getByRole('dialog', {name: 'Cosy mysteries'}); await cosy.locator('.show-row', {has: sample.getByRole('switch', {name: 'Shuffle Cosy mysteries'})}).getByText('A new order each time it opens.', {exact: true}).waitFor();

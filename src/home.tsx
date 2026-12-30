@@ -322,9 +322,13 @@ export interface HomeProps {
 }
 export function HomeEditor({rows, level, changes, base, onChanges, from, scope, tag, pill, lists = [], needs = [], accounts, followLabel, onFollow, followBody, canAdd = true, canArrange = true, mine = false, addHint, person, appRows, find, limit = 'all', listsOk = true, because = {}, keyHint, onMute, onLess, order = [], times, shared = [], notes = {}, waits = {}, forYou, onPlace, onCheckLists, onRefresh, above, toast}: HomeProps) {
   const [adding, setAdding] = useState(false), [allLists, setAllLists] = useState(false), [link, setLink] = useState(''), [arranging, setArranging] = useState<string | null>(null), [regionPicker, setRegionPicker] = useState<'country' | 'language' | null>(null), [regionChoice, setRegionChoice] = useState(''), [regionQuery, setRegionQuery] = useState('');
-  // + Add a row opens its sheet, or a country's or language's after it; once neither is open (closed, or a row added), focus goes back
-  // to the button, as every add's does (learned:D-UI-6).
+  // + Add a row opens its sheet, or a country's or language's after it; once neither is open (closed with Done, × or Escape), focus goes
+  // back to the button, as every add's does (learned:D-UI-6).
   const addButton = useRef<HTMLButtonElement>(null), sheetOpen = useRef(false);
+  // The rows added since + Add a row was pressed, ticked where they are offered (learned:D-HM-6). Never shrinks while the sheets are
+  // open: a row taken off again is no longer ticked (it is no longer added), but Done stays.
+  const [addedNow, setAddedNow] = useState<string[]>([]);
+  const finish = () => {setAdding(false); setRegionPicker(null); setRegionChoice(''); setRegionQuery('');};
   useEffect(() => {const open = adding || !!regionPicker; if (sheetOpen.current && !open) addButton.current?.focus(); sheetOpen.current = open;}, [adding, regionPicker]);
   // Continue Watching, Next Up and Upcoming: read as the page opens, so the line shows their posters at once, and again each time the
   // entry is opened (one read for the three).
@@ -397,7 +401,8 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
   // Added at the top, this Home's own.
   function add(item: Pick) {
     if (rows.some(row => row.id === item.id)) return;
-    onChanges([...changes.filter(change => change.id !== item.id), {id: item.id, added: {...item, origin: level, on: true}, after: null}], `Added “${item.title}”`); setAdding(false); setLink(''); setRegionPicker(null); setRegionChoice(''); setRegionQuery('');
+    // The sheet stays open for the next pick (learned:D-HM-6): the row is ticked where it is offered, and the toast says it was added.
+    onChanges([...changes.filter(change => change.id !== item.id), {id: item.id, added: {...item, origin: level, on: true}, after: null}], `Added “${item.title}”`); setAddedNow(was => [...was, item.id]);
   }
   // A person's own lists are offered to them alone, on their own Home: never on a hub or group Home, nor to their manager.
   const theirs = mine ? lists : [], picked = suggestedFor(id => rows.some(row => row.id === id), limit, listsOk, new Date(), level === 'own' ? because : {});
@@ -443,12 +448,17 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
   const regionRows = regionPicker && regionChoice ? regionSuggestions('', listsOk, limit, `${regionPicker}:${regionChoice}`) : [];
   const regionName = regionPicker && regionChoice ? (regionPicker === 'country' ? COUNTRIES : SPOKEN_LANGUAGES).find(item => item.code.toLowerCase() === regionChoice.toLowerCase())?.name ?? regionChoice : '';
   // Add row is for rows not on this Home's list at all. One already there, on or off, stays where it is in Add row, dimmed, saying
-  // so (a switched-off one is switched on in the list). Groups never shift.
+  // so (a switched-off one is switched on in the list). Groups never shift. One added since the sheet opened is ticked instead, and
+  // pressed again it comes off, as its "Added · remove" does (learned:D-HM-6).
+  const offered = (item: Pick, title: React.ReactNode, note: string, key = item.id) => {
+    const row = rows.find(each => each.id === item.id || suggestionOf(each.id)?.id === item.id), ticked = !!row && addedNow.includes(row.id) && removable(row), at = row && !ticked && (row.on ? 'On Home' : OFF_HERE);
+    return <li key={key}><button type="button" className={ticked ? 'added' : undefined} disabled={!!at} aria-pressed={ticked} onClick={() => ticked ? drop(row) : add(item)}>
+      <span><strong>{ticked && <span className="tick" aria-hidden="true">✓ </span>}{title}</strong><small>{ticked ? 'Added · remove' : at || note}</small></span></button></li>;
+  };
   // An account-driven row (the two rows of their Trakt lists) says what it is instead of its kind (aboutRow, data.ts).
   const choice = (item: Pick, note: string) => {
-    const row = rows.find(each => each.id === item.id || suggestionOf(each.id)?.id === item.id), at = row && (row.on ? 'On Home' : OFF_HERE), about = aboutRow(item, mine, limit), own = level === 'own' ? pillOf(item, mine) : undefined;
-    if (about && !at) note = about;
-    return <li key={item.id}><button type="button" disabled={!!row} onClick={() => add({id: item.id, title: item.title, kind: item.kind, source: item.source})}><span><strong>{item.title}{own && <em className="tag own">{own}</em>}</strong><small>{at || note}</small></span></button></li>;
+    const about = aboutRow(item, mine, limit), own = level === 'own' ? pillOf(item, mine) : undefined;
+    return offered({id: item.id, title: item.title, kind: item.kind, source: item.source}, <>{item.title}{own && <em className="tag own">{own}</em>}</>, about || note);
   };
   return <section>
     <div className="section-head"><div><h2>Home</h2><p className="muted">{mine ? 'What you see first when you open your apps.' : level === 'own' ? 'What they see first when they open their apps.' : 'The Home everyone here starts with.'}{canArrange ? ' Drag to reorder.' : ''}{resetLabel && <> <button type="button" className="link quiet" onClick={() => setFollowing(true)}>{resetLabel}</button></>}</p></div></div>
@@ -456,7 +466,7 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
     {/* The list's add (learned:D-UI-6), above the rows, where what it adds lands: every row added goes to the top (add, above). Its sheet
         is a list to pick from, each pick an add, so it is AddRow's button alone. Where they may not add rows, a quiet line in its place
         says who can turn it on. */}
-    {canAdd ? <AddButton ref={addButton} sheet label="Add a row" onClick={() => {setAllLists(false); setAdding(true);}}/> : addHint && <p className="muted small add-hint">{addHint}</p>}
+    {canAdd ? <AddButton ref={addButton} sheet label="Add a row" onClick={() => {setAllLists(false); setAddedNow([]); setAdding(true);}}/> : addHint && <p className="muted small add-hint">{addHint}</p>}
     <DragDropProvider onDragEnd={event => {
       if (event.canceled || !canArrange || !isSortableOperation(event.operation) || !event.operation.source) return;
       // Rows switched off are dragged like the rest: the order can be planned before they are on. Only the row dragged is placed here,
@@ -470,13 +480,15 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
     </DragDropProvider>
     {!on.length && <p className="empty">Nothing else on Home yet.{canArrange && rows.length ? ' Switch a row on to show it.' : canAdd ? ' Add a row to show one.' : ''}</p>}
     {appOpen && <AppSheet mine={mine} read={appRead.read} reading={appRead.reading} error={appRead.error} onClose={() => setAppOpen(false)}/>}
-    {adding && <Sheet title="Add a row" onClose={() => setAdding(false)}>
-      {/* A daily row first. Never "On Home" like the rest: each tap adds one more, at the top. */}
+    {/* Open until Done, × or Escape: several rows can be added in one go (learned:D-HM-6). */}
+    {adding && <Sheet title="Add a row" done={!!addedNow.length} onClose={finish}>
+      {/* A daily row first. Never "On Home" or ticked like the rest: each tap adds one more, at the top, its count saying so. */}
       <ul className="picks compact quick-rows" aria-label="Daily rows"><li><button type="button" onClick={() => {
-        const when = picking ? pickingWords(picking) : '';
-        onChanges(withOne(), `Added a daily row${when ? `. ${when}` : ''}`); setAdding(false);
+        const when = picking ? pickingWords(picking) : '', next = withOne();
+        onChanges(next, `Added a daily row${when ? `. ${when}` : ''}`); setAddedNow(was => [...was, next[next.length - 1].id]);
       }}><span><strong>{placesOn ? 'Another daily row' : 'A daily row'}</strong><small>{mine ? 'The best of what’s picked for you each day, from what you watch and what’s going on in film. Empty on a day with nothing good enough' : 'The best of what’s picked for each person each day, from what they watch and what’s going on in film. Empty on a day with nothing good enough'}{placesOn ? ` · ${placesOn} on Home` : ''}</small></span></button></li></ul>
-      {/* A list by its link, read by the hub (worker/api.ts, the lists route), which says what is wrong with one it can't add. */}
+      {/* A list by its link, read by the hub (worker/api.ts, the lists route), which says what is wrong with one it can't add. Added, the
+          field closes back to its button, as every add's form does (learned:D-UI-6), the sheet staying open (learned:D-HM-6). */}
       <AddRow label="Add a list by link" hint="The link of a public list on Trakt, Letterboxd, MDBList or TMDB." submit="Add" busyLabel="Checking…" ready={!!link.trim()} onClose={() => setLink('')}
         onAdd={() => find(link.trim()).then(item => {if (rows.some(row => row.id === item.id)) throw new Error('That list is on this Home already.'); add(item);})}>
         <input aria-label="Link to a list" value={link} onChange={event => setLink(event.target.value)} placeholder="Trakt, Letterboxd, MDBList, TMDB…" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/>
@@ -488,8 +500,7 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
       {/* Lists others in the hub shared, by who shared them: all of theirs as one row, or any list as a row of its own. */}
       {shared.some(share => share.by !== person) && <><h3 className="sheet-sub">Shared in this hub</h3>
         {shared.filter(share => share.by !== person).map(share => {
-          const item = (row: Row, title: string, note: string) => {const here = rows.find(each => each.id === row.id);
-            return <li key={row.id}><button type="button" disabled={!!here} onClick={() => add(row)}><span><strong>{title}</strong><small>{here ? here.on ? 'On Home' : OFF_HERE : note}</small></span></button></li>;};
+          const item = (row: Row, title: string, note: string) => offered(row, title, note);
           return <div key={share.id} className="pick-section"><h4>{share.from}</h4><ul className="picks compact">{item(sharedRow(share), `All of ${share.from}’s lists, as a collection`, `${share.lists.length} ${share.lists.length === 1 ? 'list' : 'lists'}, a folder for each`)}
             {share.lists.map(list => item(sharedListRow(share, list), list.title, 'List, as a row of its own'))}</ul></div>;
         })}</>}
@@ -516,7 +527,8 @@ export function HomeEditor({rows, level, changes, base, onChanges, from, scope, 
         {level === 'own' && !mine && <p>Their own Trakt and MDBList lists stay private, so only they can add those, from their own page.</p>}
       </div>
     </Sheet>}
-    {regionPicker && <Sheet title={regionPicker === 'country' ? 'Choose a country' : 'Choose a language'} onClose={() => {setRegionPicker(null); setRegionChoice(''); setRegionQuery(''); setAdding(true);}}>
+    {/* × goes back to Add a row; once a row was added, Done finishes, closing both (learned:D-HM-6). */}
+    {regionPicker && <Sheet title={regionPicker === 'country' ? 'Choose a country' : 'Choose a language'} done={!!addedNow.length} onClose={addedNow.length ? finish : () => {setRegionPicker(null); setRegionChoice(''); setRegionQuery(''); setAdding(true);}}>
       {!regionChoice ? <>
         <input className="region-query" aria-label={`Search ${regionPicker === 'country' ? 'countries' : 'languages'}`} placeholder={`Search ${regionPicker === 'country' ? 'countries' : 'languages'}`} value={regionQuery} autoComplete="off" onChange={event => setRegionQuery(event.target.value)}/>
         <ul className="picks compact region-list">

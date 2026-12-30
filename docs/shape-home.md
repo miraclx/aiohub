@@ -40,6 +40,9 @@ To drop every change at one level at once, use the link at the top of its Home: 
 A country or a language gives the same two rows for every country and language there is: movies and shows from Ghana, say, or in
 Yoruba. The hub’s own picks for a place, such as a Letterboxd list of Nigerian films someone keeps, are lists: add them by their link.
 
+Pick as many as you like in one go. Each row you add is ticked, and the sheet stays open for the next, so Movies and Shows from the
+same country take two taps. Tap a ticked row again to take it off. Press **Done** when you’ve added what you want.
+
 Some ready-made rows come from a single list. With an MDBList key, **Background work** names any whose list has gone or is nearly empty: switch that row
 off, or add another.
 

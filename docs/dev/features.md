@@ -34,7 +34,9 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Every row in its place, on or off.** The Home list holds all of a Home's rows in order: a drag handle, a picture, the name and
   a switch on each line. A row switched off stays where it is, greyed, and can still be dragged, so the order can be planned before
   it is on; nothing is hidden. Its folders, their order and names, and Shuffle are kept as they were. Add a row lists only rows the
-  Home doesn't have yet (one there already, on or off, is dimmed and says so). A row someone added (a list, a ready-made or shared
+  Home doesn't have yet (one there already, on or off, is dimmed and says so). Its sheet stays open for several picks: a row added
+  since it opened is ticked ("Added · remove", pressed again to take it off), and its × reads Done once one is added; Done closes it
+  and a country's or language's sheet together (learned:D-HM-6). A row someone added (a list, a ready-made or shared
   row, an extra daily row) says "Added · remove" on its line, and can also be removed from its sheet, under the line "Just want it
   hidden? Use its switch instead.": it
   leaves the list, and Add a row offers it again as new. Nothing is asked; the toast has Undo, which puts it back where it was, as it

@@ -539,6 +539,11 @@ button.from.own:hover { text-decoration: underline; }
 .rows:has(.grip) > .row.locked { padding-left: 48px; }
 .sheet-lead { margin-bottom: 16px; }
 .picks button:disabled { opacity: .55; cursor: default; background: var(--surface); }
+/* A row added since Add a row opened: ticked, pressed again to take it off (learned:D-HM-6). */
+.picks button.added { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.picks button.added .tick { color: var(--accent); }
+.picks button.added small { color: var(--accent); }
+.sheet header .primary.done { flex: none; }
 /* A row that waits for an account: greyed like one that cannot be picked, with the way to connect beside it. */
 .picks li.needs { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: var(--surface); border-radius: 14px; padding: 10px 14px; }
 .picks li.needs > span { opacity: .55; }
