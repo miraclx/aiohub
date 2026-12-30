@@ -273,7 +273,8 @@ count starts again at midnight UTC. A play already under way on a device when it
 title, through the hub as before, every request of it counted (front.ts, finishing; learned:D-CO-5): under way is that device's
 latest sitting of the title, on by the one meaning (learned:D-ON-1) or stopped within a minute, and heard playing in the last half
 hour, in the version it plays. The next episode, another title or device, a download, the same title reopened later, and a pause of
-over half an hour carried on meet the gate. The hub at its budget lets one finish the same way. A pause says its own words, and plays its own clip, instead. Every request an app makes counts
+over half an hour carried on meet the gate. The hub at its budget lets one finish the same way, and so does Pause playing (learned:D-CO-8), whose gate says its own words and
+plays its own clip. Every request an app makes counts
 on the person it is for, the clip's own reads too (its link carries who it was sent to, sealed) and posters (learned:D-CO-6). A limit under 2,000 requests is
 counted to the request until it is reached; a larger one is estimated from one request in twenty. People shows who is past theirs,
 and Needs a look has a line for each, with Add 10% today: a tenth of that person's limit more, for today only (kept on their row for

@@ -614,7 +614,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
     while any are left (about 120 titles: under two hours). Someone who moves to another country has theirs made
     again the same way, from what the hub holds, mostly with no call.
 - **Pause playing**, in a person's or a group's Settings. They can still browse; each title offers one version, "Not playing
-  right now. Try again later.", which plays a short clip saying so.
+  right now. Try again later.", which plays a short clip saying so. A play already under way on a device when the pause comes plays on
+  to the end of its title, counted, as one does at a daily limit (learned:D-CO-8).
 - **Leaving a hub.** A person can leave from their own page (You, Leave this hub), after a confirm that says what happens; only they
   can, never their manager for them. At once their apps are signed out (their app password is replaced) and nothing plays; their Trakt
   and MDBList syncs stop, with their connections kept; and the background work passes them by: no picks, Recommended, syncs or setups

@@ -1175,7 +1175,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   minutes, or paused and heard in the last 45), or stopped within the last minute, and was heard playing in the last half hour.
 - Mine, beyond the owner's words:
   - The hub at its daily budget (D-CO-1) lets a play under way finish the same way, as its gate is the same one; the page already
-    said "nothing new plays" of it. Pause playing is unchanged: it gates as it did.
+    said "nothing new plays" of it. Pause playing was left gating as it did (amended the same day: it lets one finish too, D-CO-8).
   - A pause longer than half an hour (APART, where a start after it is another sitting), then carried on, is a new play and meets the
     gate. So is the title opened again after its stop, more than a minute on (CARRY_ON: a far seek in Strand is a stop and a start
     again within 43 s, as watching together found), and the same title on another device, whose sitting is its own.
@@ -1276,6 +1276,28 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   lastPlayNote), `src/data.ts` (leadOf, busyOf, leadRate, leadSaid, leadTo, appOn, MEMBER_KINDS), `src/pages.tsx` (leadsOf, lastNeeds,
   Today, OwnToday), `migrations/0129_person_hours.sql`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [limits.md](../limits.md), Seeing it coming.
+
+### D-CO-8 A play under way when someone is paused plays to the end of its title
+- Decided: 30 Dec, by the owner. Asked "should a play that's already going finish when you pause someone, like the limit now does?",
+  they said "let it finish". What follows is mine, not the owner's rule, where not quoted.
+- Reason: Pause playing's hint and the docs said something already playing runs to its end, but in code a pause sent Strand's and
+  Nuvio's next read of the file to the pause's clip (they read through the hub as they go: L-DL-04, L-DL-07), so a play was cut
+  mid-scene, as the limit's was before D-CO-5. Odin, after its first 1 KB, and the AIOStreams apps read the file straight from the
+  stream's address, so they played on anyway, with their reports dropped. Nothing had been decided either way before.
+- Rule: paused (their own Pause playing or their group's), a play under way on that device goes on to the end of its title, by
+  D-CO-5's rule and its one meaning of under way (front.ts, finishing: the same function, no second copy). Everything else meets the
+  pause's gate, in its own words and clip: another title (the next episode too), another device of theirs, the same title reopened
+  later, a switch to another version, a pause in the app of over half an hour carried on, and a download. Every request of the play
+  that finishes counts toward their limit and the hub's budget, as every request does (owner's rule: limits count everything).
+- Mine, beyond the owner's words:
+  - A group's pause is the same as a person's: the setting is one rule (util.ts, pausedSql). Someone who left the hub is signed out
+    at once (their app password replaced), so no app of theirs reaches the gate.
+  - "When you pause someone" is when the pause reaches that device: within about twenty seconds, as each running copy reads it again.
+  - Paused and past their limit at once, the pause's words still come first (as before); the play under way finishes either way.
+- Cost: at most the rest of one title per device under way, in its requests; and one read by the sittings' own index for each
+  request of a paused person that names a title (D-CO-5's cost, now for paused people too).
+- Code: `worker/front.ts` (finishing, front), `src/pages.tsx`, `tests/api.test.mjs`, `tests/aiom.test.mjs`
+- Home: [limits.md](../limits.md), Pause playing.
 
 ## Failover
 

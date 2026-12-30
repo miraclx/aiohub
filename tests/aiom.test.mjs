@@ -2620,6 +2620,64 @@ test('finish what’s playing (owner, 30 Dec; learned:D-CO-5): Strand mid-episod
     assert.equal((await owner('PUT', '/api/people/ada', {name: me.name, groupId: me.groupId, rows: me.rows, settings: me.settings, can: me.can, paused: !!me.paused, trakt: me.trakt, lists: me.lists, v: me.v})).status, 200);
   }
 });
+test('a pause lets what’s playing finish (owner, 30 Dec: “let it finish”; learned:D-CO-8): Strand mid-episode when the manager pauses her reads the episode on to its end through the hub, its reports reaching her server, each request counted; the next episode, her second device, and this one reopened hours later meet the pause’s gate', async () => {
+  const EP_ONE = packedId(4, 27311, 1, 1), EP_TWO = packedId(4, 27311, 1, 2), GATE = '6a7e0000000000000000000000000000', hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, day = new Date().toISOString().slice(0, 10);
+  for (const [id, n] of [[EP_ONE, 1], [EP_TWO, 2]]) VERSIONS.set(id, {item: {id, name: `Paused ${n}`, year: 2025, runtime: 45}, sources: [0, 1].map(v => ({Id: v === 0 ? id : `ms${v}${id.slice(-6)}`, Name: `Version ${v + 1}`, Path: `https://addon.test/play/k1/paused-${n}-${v}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', RunTimeTicks: 45 * 6e8}))});
+  const pw = (await owner('GET', '/api/people/ada/signin')).body.password;
+  const strand = async n => {
+    const head = `MediaBrowser Client="Strand", Device="Pause ${n}", DeviceId="pausefin-aiom-${n}"`, signed = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: 'Ada', Pw: pw}), headers: {authorization: head}})).text);
+    return {ask: (method, path, body, headers = {}) => raw(path, signed.AccessToken, {method, ...(body === undefined ? {} : {body: JSON.stringify(body)}), headers: {authorization: `${head}, Token="${signed.AccessToken}"`, ...headers}})};
+  };
+  const versions = async (app, item) => (JSON.parse((await app.ask('POST', `/Items/${item}/PlaybackInfo?UserId=${jf}`, {DeviceProfile: {}})).text).MediaSources ?? []).map(source => source.Id);
+  // A read through the hub from a point in the file, as Strand reconnects (learned:L-DL-04): the episode's file, or the pause's clip.
+  const read = async (app, item, from) => {const got = await app.ask('GET', `/Videos/${item}/stream.mkv?static=true&MediaSourceId=${item}`, undefined, {range: `bytes=${from}-`}); assert.equal(got.status, 302); return got.location.split('?')[0].endsWith('/api/gate.mp4') ? 'clip' : got.location.startsWith('https://addon.test/play/k1/') ? 'episode' : got.location;};
+  const report = (app, path, item, minutes, extra = {}) => app.ask('POST', path, {ItemId: item, MediaSourceId: item, PositionTicks: minutes * 6e8, PlayMethod: 'DirectPlay', ...extra});
+  const mine = () => sql(`SELECT coalesce(sum(count), 0) AS n FROM requests_people WHERE day = '${day}' AND hub = '${hubId}' AND person = 'ada'`)[0].n;
+  const sent = item => (fake.reportedBy ?? []).filter(one => one.item === item).map(one => one.at);
+  // Her saved person, paused or not, so every running copy reads her anew.
+  const pauseHer = async paused => {const me = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ada'); assert.equal((await owner('PUT', '/api/people/ada', {name: me.name, groupId: me.groupId, rows: me.rows, settings: me.settings, can: me.can, paused, trakt: me.trakt, lists: me.lists, v: me.v})).status, 200);};
+  const data = sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data, hers = sql(`SELECT data FROM people WHERE hub = '${hubId}' AND id = 'ada'`)[0].data;
+  const hubRow = sql(`SELECT count, extra FROM requests_people WHERE day = '${day}' AND hub = '${hubId}' AND person = '#hub'`)[0];
+  try {
+    // A limit far from reached, counted to the request (100% of a budget of 1,000, the hub's with plenty added for today), so each
+    // request is seen counted. Her Mac plays the first episode 20 minutes in; her phone is signed in too.
+    sql(`UPDATE hubs SET data = json_set(data, '$.budget', 1000) WHERE id = '${hubId}'; UPDATE people SET data = json_set(data, '$.settings.dailyShare', 100) WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM requests_people WHERE hub = '${hubId}' AND person = 'ada'; INSERT INTO requests_people (day, hub, person, count, extra) VALUES ('${day}', '${hubId}', '#hub', 0, 10000000) ON CONFLICT (day, hub, person) DO UPDATE SET extra = 10000000`);
+    const mac = await strand(1), phone = await strand(2);
+    const offered = await versions(mac, EP_ONE); assert.ok(offered.length && !offered.includes(GATE), JSON.stringify(offered)); assert.equal(await read(mac, EP_ONE, 0), 'episode');
+    assert.equal((await report(mac, '/Sessions/Playing', EP_ONE, 0)).status, 204); await idle();
+    assert.equal((await report(mac, '/Sessions/Playing/Progress', EP_ONE, 20, {IsPaused: true})).status, 204);
+    assert.equal((await report(mac, '/Sessions/Playing/Progress', EP_ONE, 20)).status, 204); await idle();
+    // The manager pauses her mid-episode: the next episode meets the pause's gate at once, and the same episode on her phone.
+    await pauseHer(true); await idle();
+    const paused = mine();
+    assert.deepEqual(await versions(mac, EP_TWO), [GATE]); assert.equal(await read(mac, EP_TWO, 0), 'clip');
+    assert.deepEqual(await versions(phone, EP_ONE), [GATE]); assert.equal(await read(phone, EP_ONE, 900_000_000), 'clip');
+    // The episode under way reads on, mid-file, as Strand reconnects every few minutes, and its reports reach her server, to its end.
+    const before = sent(EP_ONE).length;
+    for (const [minutes, from] of [[26, 900_000_000], [33, 1_200_000_000], [41, 1_500_000_000]]) {
+      assert.equal(await read(mac, EP_ONE, from), 'episode', `read at ${minutes} min`);
+      assert.equal((await report(mac, '/Sessions/Playing/Progress', EP_ONE, minutes)).status, 204);
+    }
+    assert.equal((await report(mac, '/Sessions/Playing/Stopped', EP_ONE, 45)).status, 204); await idle();
+    assert.deepEqual(sent(EP_ONE).slice(before), [...Array(3).fill('/Sessions/Playing/Progress'), '/Sessions/Playing/Stopped'], 'each report reached her server');
+    assert.deepEqual(sql(`SELECT position, playing FROM sittings WHERE item = '${EP_ONE}' AND device = 'Strand · Pause 1'`), [{position: 2700, playing: 0}], 'her play, to its end');
+    const after = mine(); assert.ok(after >= paused + 11, `${paused} then ${after}: every request counted`);
+    // The next episode: the gate, its versions and its file.
+    assert.deepEqual(await versions(mac, EP_TWO), [GATE]); assert.equal(await read(mac, EP_TWO, 0), 'clip');
+    // The first episode opened again hours later: the gate.
+    sql(`UPDATE sittings SET started = started - 14400, updated = updated - 14400, played = played - 14400 WHERE item = '${EP_ONE}' AND device = 'Strand · Pause 1'`);
+    assert.equal(await read(mac, EP_ONE, 1_200_000_000), 'clip');
+    assert.deepEqual(await versions(mac, EP_ONE), [GATE]);
+    await idle(); assert.ok(mine() > after, 'the gate’s requests count too');
+  } finally {
+    await idle();
+    sql(`UPDATE hubs SET data = '${data.replaceAll("'", "''")}' WHERE id = '${hubId}'; UPDATE people SET data = '${hers.replaceAll("'", "''")}' WHERE hub = '${hubId}' AND id = 'ada'; DELETE FROM requests_people WHERE hub = '${hubId}' AND person IN ('ada', '#hub')`);
+    if (hubRow) sql(`INSERT INTO requests_people (day, hub, person, count, extra) VALUES ('${day}', '${hubId}', '#hub', ${hubRow.count}, ${hubRow.extra})`);
+    sql(`DELETE FROM clips WHERE person = 'ada'; DELETE FROM devices WHERE device LIKE 'pausefin-aiom-%'; DELETE FROM plays WHERE item IN ('${EP_ONE}', '${EP_TWO}'); DELETE FROM sittings WHERE item IN ('${EP_ONE}', '${EP_TWO}'); DELETE FROM fetches WHERE person = 'ada' AND item IN ('${EP_ONE.replace(/-/g, '').toLowerCase()}', '${EP_TWO.replace(/-/g, '').toLowerCase()}'); DELETE FROM trakt_outbox WHERE person = 'ada'`);
+    for (const id of [EP_ONE, EP_TWO]) VERSIONS.delete(id);
+    await pauseHer(false);
+  }
+});
 test('an episode opened, run to the end and left within two minutes (seen it already) is no watch: Trakt hears it start and then pause, never a stop or a tick; the app’s tick as it moves on ends a play too short to count, so it goes nowhere and Activity leaves the sitting out (learned:D-MK-3, 30 Dec; until then a ticked sitting was never left out as too short: owner, 11 Dec)', async () => {
   // A sitting of its own (the one above was over an hour ago), and Trakt not yet told this one was watched.
   const data = HELD[EP3].UserData, ticks = fake.ticks.length, was = sql(`SELECT position, playing, updated, scrobbled, scrobbled_at, parts FROM plays WHERE item = '${EP3}'`)[0], value = v => v == null ? 'NULL' : typeof v === 'number' ? v : `'${v}'`;

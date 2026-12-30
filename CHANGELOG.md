@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-30
 
+- **A pause lets what’s playing finish.** Pause someone, or their group, in the middle of a film or an episode, and it now plays on
+  to its end on that device, and it still counts, the way it does at a daily limit. Before, Strand and Nuvio were cut off mid-scene
+  and showed the pause’s clip, while the setting already said it would play on. Anything new waits: the next episode, another title,
+  another device, the same title opened again later, or picking it up after leaving it paused for more than half an hour.
+  learned:D-CO-8.
 - **What’s playing finishes.** When someone reaches their daily limit, or the hub its budget, in the middle of a film or an
   episode, it now plays on to its end on that device, and it still counts. Before, Strand and Nuvio were cut off mid-scene and showed
   the limit’s clip, because they read the file through the hub as they go. Anything new still waits: the next episode, another

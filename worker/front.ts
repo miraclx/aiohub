@@ -1700,14 +1700,16 @@ async function withSkips(env: Env, ctx: ExecutionContext, id: string, url: URL, 
    message, and playing it plays a short clip saying the same: public/gate.mp4, handed out by the Worker at /api/gate.mp4 (gateClip, parts included), is ever
    reached (wrangler.jsonc runs the Worker first only under /h/ and /api/). Deliberately unbothered: no reason, no blame, nobody to
    chase; it just isn't on right now. Nothing of it is asked of their server, and nothing is noted from it: a playback report from
-   a paused person, or one naming the gate's version or play, is answered and dropped (no play, sitting, fetch, Trakt or MDBList,
+   a paused person (but the play under way on that device as the pause came: finishing, below), or one naming the gate's version or
+   play, is answered and dropped (no play, sitting, fetch, Trakt or MDBList,
    and their server never hears it, so no resume point moves). The clip handed over for a title is kept a while, so that device's
    reports and marks of the title that follow are dropped as well, the gate lifted or not (clipServed). Someone past today's daily
    limit (requests.ts) meets the same gate,
    in words of its own (spent, below), and a clip of its own (public/limit.mp4, at /api/limit.mp4), until the count starts again at 00:00
    UTC or the manager adds to their limit for today (requests.ts, `extra`); a pause, when both apply, says its own. The hub at its daily
    budget (requests.ts, hubPast) gates everyone on it with the same words and clip, until the reset or the manager adds to the hub's. A play
-   already under way on that device when either is reached goes on to its title's end (finishing, learned:D-CO-5); a pause gates as it did. A download is still refused outright, so nobody keeps the clip as
+   already under way on that device when either is reached, or when they are paused, goes on to its title's end (finishing,
+   learned:D-CO-5, D-CO-8); everything else meets the gate. A download is still refused outright, so nobody keeps the clip as
    the title. A whole-file play (`static=true`) cannot be told from a download as it is asked for (see fetched), so it gets the
    clip like any play.
    The clips (gate.mp4, limit.mp4, together.mp4; 14 Dec 2026): each 6 s of one 1280x720 frame in the hub's dark theme, its icon above
@@ -1881,7 +1883,9 @@ function gateFor(url: URL, lower: string, says: Says): Response | null {
    that device goes on to the end of its title, and only it: the title's file and the rest under /Videos/<id>/ (subtitles too), its play
    reports, its versions, its intro and credits times and its page are asked of their server as before, so Strand reconnecting mid-file
    (learned:L-DL-04) or Nuvio seeking (learned:L-DL-07) reads the film on, never the clip. Every one of those requests is counted as any
-   is (charge, before this is asked): what they do, they did. A pause is not this (its own gate, as it was).
+   is (charge, before this is asked): what they do, they did. Paused (Pause playing, theirs or their group's: owner, 30 Dec;
+   learned:D-CO-8), the same: the play under way when the pause reaches that device finishes, by this same rule, and the pause's gate
+   holds everything else.
    Under way: this device's (its sign-in, `screen`) latest sitting of the title, by the one meaning of on (learned:D-ON-1: heard playing
    in the last PLAYING_HEARD, or paused and heard in the last PAUSED_HEARD), or stopped within CARRY_ON (Strand sends a far seek as a stop
    and a start again, within 43 s on prod: together.ts), and heard playing (`played`) within APART: a pause longer than that half hour,
@@ -2929,8 +2933,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // at its daily budget (the cap: requests.ts, hubPast) gates everyone on it the same way, whatever is left of their own.
   const ownSpent = !!seat && !seat.paused && await past(env, hub, seat.person, seat.limit), hubSpent = !!seat && !seat.paused && await hubPast(env, hub, seat.cap), over = ownSpent || hubSpent;
   if (seat) {countAs(request, hub, seat.app); charge(request, hub, seat.person, exact(seat.limit, ownSpent)); whole(request, exact(seat.cap, hubSpent));}
-  // A play already under way on this device when they got there goes on to its title's end, counted all the same (finishing).
-  const says = seat?.paused ? PAUSED : over && !await finishing(env, hub, seat!, request, url, lower, path) ? spent() : null;
+  // A play already under way on this device when they were paused or got there goes on to its title's end, counted all the same
+  // (finishing: learned:D-CO-5, D-CO-8).
+  const holds = seat?.paused ? PAUSED : over ? spent() : null, says = holds && !await finishing(env, hub, seat!, request, url, lower, path) ? holds : null;
   // A title's page opened through their own AIOMetadata setup, noted behind the answer (shown.ts).
   const opening = seat?.kind === VIA && request.method === 'GET' ? DETAILS.exec(lower)?.[1] ?? oneById(url, lower) : '';
   if (seat && opening) ctx.waitUntil(logged('shown', noteOpen(env, seat, opening, whenOf(request, env))));

@@ -74,8 +74,12 @@ plays to its end, and both offer it again.
 ## Pause playing
 
 **Pause playing**, in a person’s or a group’s **Settings**, stops anything new from playing for them. They can still browse and
-search, anything already playing runs to its end, and their history, settings and devices stay as they are. In their apps, a title
-then says “Not playing right now. Try again later.” Switch it off, and they can play again.
+search, and their history, settings and devices stay as they are.
+
+- Whatever they’re watching when you pause them plays on to the end of that film or episode, on that device, and still counts.
+  Anything else waits: the next episode, another title, another device, the same title opened again later, or picking it up after
+  leaving it paused for more than half an hour.
+- In their apps, a title then says “Not playing right now. Try again later.” Switch it off, and they can play again.
 
 ---
 

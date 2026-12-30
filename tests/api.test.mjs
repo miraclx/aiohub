@@ -4359,6 +4359,72 @@ test('finish what’s playing (owner, 30 Dec; learned:D-CO-5): past the limit, a
     sql("DELETE FROM devices WHERE device LIKE 'finish-%'; DELETE FROM sittings WHERE item IN ('film-gate', 'film-9'); DELETE FROM plays WHERE item IN ('film-gate', 'film-9'); DELETE FROM fetches WHERE item IN ('filmgate', 'film9'); DELETE FROM clips WHERE person = 'ada'; DELETE FROM requests; DELETE FROM requests_people");
   }
 });
+test('a pause lets what’s playing finish (owner, 30 Dec: “let it finish”; learned:D-CO-8): paused mid-film, that device reads, seeks and reports on to its end through the pause, each request counted; another title, another device and the same film reopened hours later meet the pause’s gate', async () => {
+  sql('DELETE FROM requests; DELETE FROM requests_people'); await vars({});
+  const at = `/h/${hub.code}`, CLIP = `${BASE}/api/gate.mp4`, GATE = '6a7e0000000000000000000000000000', SAYS = 'Not playing right now. Try again later.', day = new Date().toISOString().slice(0, 10);
+  const ONE = `src0${'0'.repeat(28)}`, TWO = `src1${'0'.repeat(28)}`;
+  const state = async () => (await owner('GET', '/api/state')).body.hub;
+  const budget = async n => {const h = await state(); assert.equal((await owner('PUT', '/api/hub', {...h, budget: n, order: h.groups.map(one => one.id), v: h.v})).status, 200);};
+  // Her saved person, with a share (one under 2,000 requests is counted to the request) and paused or not.
+  const save = async (change) => {const p = (await state()).people.find(one => one.id === 'ada'), next = {settings: p.settings, paused: !!p.paused, ...change(p)}; assert.equal((await owner('PUT', '/api/people/ada', {name: p.name, groupId: p.groupId, rows: p.rows, can: p.can, trakt: p.trakt, lists: p.lists, v: p.v, ...next})).status, 200);};
+  const signIn = async device => {const head = `MediaBrowser Client="Strand", Device="${device}", DeviceId="pausefin-${device}"`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: head}); assert.equal(got.status, 200); return {auth: `${head}, Token="${got.body.AccessToken}"`, me: got.body.User.Id};};
+  const ask = async (app, method, path, body, headers = {}) => {const got = await fetch(`${BASE}${at}${path}`, {method, redirect: 'manual', headers: {'content-type': 'application/json', authorization: app.auth, ...headers}, body: body === undefined ? undefined : JSON.stringify(body)}); const text = await got.text(); let json = null; try {json = JSON.parse(text);} catch {/* not json */} return {status: got.status, body: json, location: got.headers.get('location')};};
+  const mine = () => sql(`SELECT coalesce(sum(count), 0) AS n FROM requests_people WHERE day = '${day}' AND person = 'ada'`)[0].n;
+  const served = since => fake.asked.slice(since).filter(call => call.includes(' /jellyfin/'));
+  const versions = async (app, item = 'film-gate') => (await ask(app, 'POST', `/Items/${item}/PlaybackInfo?UserId=${app.me}`, {DeviceProfile: {}})).body.MediaSources.map(source => [source.Id, source.Id === GATE ? source.Name : '']);
+  const gate = [[GATE, SAYS.replace('. ', '.\n')]], theirs = [[ONE, ''], [TWO, '']];
+  // A read mid-file, as Strand reconnects (learned:L-DL-04): her server's file, or the pause's clip.
+  const read = async (app, version = ONE, item = 'film-gate') => {const got = await ask(app, 'GET', `/Videos/${item}/stream.mkv?static=true&MediaSourceId=${version}`, undefined, {range: 'bytes=400000000-'}); return got.status === 302 && bare(got.location) === CLIP ? 'clip' : 'film';};
+  const report = (app, path, ticks, extra = {}) => ask(app, 'POST', path, {ItemId: 'film-gate', MediaSourceId: ONE, PositionTicks: ticks * 1e7, PlayMethod: 'DirectPlay', ...extra});
+  const film = () => sql("SELECT started, position, playing FROM sittings WHERE person = 'ada' AND item = 'film-gate' AND device = 'Strand · Mac' ORDER BY started DESC LIMIT 1")[0];
+  try {
+    // A small limit, so every request is counted to the request: 100% of a budget of 100. The Mac plays Lantern Road 40 minutes in.
+    await budget(100); await save(p => ({settings: {...p.settings, dailyShare: 100}}));
+    sql("DELETE FROM requests; DELETE FROM requests_people; DELETE FROM sittings WHERE item = 'film-gate'; DELETE FROM plays WHERE item = 'film-gate'");
+    const mac = await signIn('Mac'), phone = await signIn('Phone');
+    assert.deepEqual((await versions(mac)).sort(), theirs);
+    assert.equal(await read(mac), 'film');
+    assert.equal((await report(mac, '/Sessions/Playing', 0)).status, 204); await idle();
+    assert.equal((await report(mac, '/Sessions/Playing/Progress', 2400, {IsPaused: true})).status, 204);
+    assert.equal((await report(mac, '/Sessions/Playing/Progress', 2400)).status, 204); await idle();
+    assert.deepEqual([film().playing, film().position], [1, 2400]);
+    // The manager pauses her mid-film.
+    await save(() => ({paused: true})); await idle();
+    const paused = mine();
+    // Another title meets the pause's gate at once, its versions and its file alike, and its report goes nowhere.
+    assert.deepEqual(await versions(mac, 'film-9'), gate); assert.equal(await read(mac, ONE, 'film-9'), 'clip');
+    let since = fake.asked.length;
+    assert.equal((await ask(mac, 'POST', '/Sessions/Playing', {ItemId: 'film-9', PositionTicks: 0})).status, 204);
+    await idle(); assert.deepEqual(served(since), [], 'another title’s report goes nowhere');
+    // The film under way reads on from her server, mid-file, and its reports reach it, through a far seek (a stop and a start again,
+    // its versions asked anew), to its end.
+    since = fake.asked.length;
+    assert.equal(await read(mac), 'film');
+    assert.equal((await report(mac, '/Sessions/Playing/Progress', 2460)).status, 204);
+    assert.equal((await report(mac, '/Sessions/Playing/Stopped', 2460)).status, 204);
+    assert.deepEqual((await versions(mac)).sort(), theirs);
+    assert.equal((await report(mac, '/Sessions/Playing', 4000)).status, 204);
+    assert.equal(await read(mac), 'film');
+    assert.equal((await ask(mac, 'GET', '/MediaSegments/film-gate')).status, 200);
+    await idle();
+    const reached = served(since).map(call => call.replace(/\/jellyfin\/[^/]+/, ''));
+    for (const path of ['GET /Videos/film-gate/stream.mkv', 'POST /Sessions/Playing/Progress', 'POST /Sessions/Playing/Stopped', 'POST /Items/film-gate/PlaybackInfo', 'POST /Sessions/Playing']) assert.ok(reached.includes(path), `${path} reached her server: ${reached}`);
+    assert.deepEqual([film().playing, film().position], [1, 4000], 'noted as her play');
+    // Every one of them counted, the gate’s too (owner's rule: limits count everything).
+    const after = mine(); assert.ok(after >= paused + 10, `${paused} then ${after}`);
+    // Not under way: her phone, the same film or another; another version of it on the Mac (a switch).
+    assert.deepEqual(await versions(phone), gate); assert.equal(await read(phone), 'clip');
+    assert.equal(await read(mac, TWO), 'clip');
+    // Reopened three hours later: the gate, its versions and its file.
+    const playedAt = Math.floor(Date.now() / 1000);
+    sql(`UPDATE sittings SET started = started - 10800, played = ${playedAt - 10800}, updated = ${playedAt - 10800} WHERE person = 'ada' AND item = 'film-gate' AND device = 'Strand · Mac'`);
+    assert.deepEqual(await versions(mac), gate); assert.equal(await read(mac), 'clip');
+    await idle(); assert.ok(mine() > after, 'the gate’s requests count too');
+  } finally {
+    await save(p => {const settings = {...p.settings}; delete settings.dailyShare; return {settings, paused: false};}); await budget(0);
+    sql("DELETE FROM devices WHERE device LIKE 'pausefin-%'; DELETE FROM sittings WHERE item IN ('film-gate', 'film-9'); DELETE FROM plays WHERE item IN ('film-gate', 'film-9'); DELETE FROM fetches WHERE item IN ('filmgate', 'film9'); DELETE FROM clips WHERE person = 'ada'; DELETE FROM requests; DELETE FROM requests_people");
+  }
+});
 test('subtitles, per person and inherited: the user every app reads (signing in, Users/Me, Users/{id}) says when subtitles come on and in which language, and each version starts with the subtitle that says; a change reaches the apps; As the file says leaves it to the file', async () => {
   const at = `/h/${hub.code}`;
   let devices = 0;
