@@ -17,8 +17,8 @@ Newest first. Dates are the commit dates on `main`.
   limit, which runs out in about 6 hours at this pace.” learned:D-CO-7.
 - **Your own day, under You.** Members see their own bar for today under **You → Daily limit**, as a share of their own limit, with
   the same line in their words. No counts, and never the hub’s budget.
-- **Told in time.** A member is now told as a play starts that it’s likely their last today, and their limit runs out while it
-  plays. **An app left paused** is now **An app left paused or busy**: it also tells them when an app is busy with nothing playing,
+- **Told in time.** A member is now told as a play starts that it’s likely their last today: their limit runs out while it plays,
+  and it plays on to the end. **An app left paused** is now **An app left paused or busy**: it also tells them when an app is busy with nothing playing,
   such as an app’s title page that keeps reloading, and says to leave that screen or close the app. learned:D-CO-7.
 - **Switching streams counts.** When someone starts a stream and switches to another partway, the hub now keeps every stream they
   started, in order. Activity says them in the details, such as “1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library”, and
