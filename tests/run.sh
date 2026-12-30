@@ -20,11 +20,34 @@ ports() {
   case $1 in api) set -- 8799 8798 9231;; browser) set -- 8801 8800 9232;; aiom) set -- 8803 8802 9233;; sample) set -- 8805 8804 9234;; aiom2) set -- 8807 8806 9235;; aiom3) set -- 8809 8808 9236;; aiom4) set -- 8811 8810 9237;; esac
   echo $(( $1 + OFF )) $(( $2 + OFF )) $(( $3 + OFF ))
 }
-# Stops the local dev server on a port, by its process ids: on this macOS listing processes by name can fail (sysmond).
+# Stops this checkout's local dev server on a port, by its process ids: on this macOS listing processes by name can fail (sysmond).
+# Only this checkout's (ours, below): another run's Worker on the port is never stopped (two runs that once moved to the same port
+# each stopped the other's: claim, below).
 stop() {
-  for p in $(ps -axo pid=,command= | grep "wrangler dev tests/entry.ts --local --port $1 " | grep -v grep | awk '{print $1}') $(lsof -ti "tcp:$1" -sTCP:LISTEN 2>/dev/null); do kill "$p" 2>/dev/null; done
+  for p in $(ps -axo pid=,command= | grep "wrangler dev tests/entry.ts --local --port $1 " | grep -v grep | awk '{print $1}') $(lsof -ti "tcp:$1" -sTCP:LISTEN 2>/dev/null); do ours "$p" && kill "$p" 2>/dev/null; done
   sleep 1
 }
+# A part claims its ports before it takes them, in a folder every run on this machine shares: one link a port, naming the run's
+# process id, made whole or not at all (ln -s), so two runs never take the same ports, nor two parts of one. A port free at one look
+# was no promise: on 30 Dec two checkouts' browser parts, each moved off its own ports by the other's Worker, both moved to 9121 at the
+# same moment; one Worker could not start and the other's tests then ran against it ("setup code", a hub that was not theirs), and
+# each one's stop took down the other's Worker. A claim whose run has gone is taken over; a part lets its claims go when it is done
+# (run, below), and the run all of its own when it ends (lock, below).
+CLAIMS=/tmp/aiohub-ports
+claim() {
+  mkdir -p "$CLAIMS"; _mine=''
+  for _port in "$@"; do
+    _by=$(readlink "$CLAIMS/$_port" 2>/dev/null)
+    if [ -n "$_by" ] && ! kill -0 "$_by" 2>/dev/null; then rm -f "$CLAIMS/$_port"; fi
+    ln -s "$$" "$CLAIMS/$_port" 2>/dev/null && { _mine="$_mine $_port"; continue; }
+    _by=$(readlink "$CLAIMS/$_port" 2>/dev/null)
+    if [ "$_by" = "$$" ]; then _claimed="port $_port is another part's of this run"; else _claimed="port $_port is claimed by another run (pid $_by)"; fi
+    # shellcheck disable=SC2086
+    release $_mine; return 1
+  done
+}
+release() { for _port in "$@"; do [ "$(readlink "$CLAIMS/$_port" 2>/dev/null)" = "$$" ] && rm -f "$CLAIMS/$_port"; done; return 0; }
+releaseAll() { for _link in "$CLAIMS"/*; do [ "$(readlink "$_link" 2>/dev/null)" = "$$" ] && rm -f "$_link"; done; return 0; }
 # Before a part starts, free makes its ports free. This checkout's own suite runs one at a time (lock, below), so a process of
 # the suite from this checkout holding one is left from an earlier run: it is stopped, with the suite's processes that started it
 # (npm exec, wrangler, workerd). Anything else holding one (another program, or another checkout's run) is left alone and the part
@@ -52,12 +75,15 @@ free() {
   _note="$LOGS/$1.note" _round=0 _moves=0
   while :; do
     _foreign='' _stale=''
-    for _port in $(ports "$1"); do for _pid in $(held "$_port"); do
+    # shellcheck disable=SC2046
+    if ! claim $(ports "$1"); then _foreign=$_claimed
+    else for _port in $(ports "$1"); do for _pid in $(held "$_port"); do
       if ours "$_pid"; then case " $_stale " in *" $_pid "*) continue;; esac; _stale="$_stale $_pid"; [ "$_round" = 0 ] && echo "stopped a process left from an earlier run on port $_port (pid $_pid: $(what "$_pid"))" >> "$_note"
       else _foreign="port $_port is held by pid $_pid ($(what "$_pid"))"; fi
-    done; done
+    done; done; fi
     if [ -n "$_foreign" ]; then
-      _moves=$((_moves + 1)); [ "$_moves" -gt 9 ] && { echo "$_foreign, and no free ports were found above it" | tee -a "$_note"; return 1; }
+      # shellcheck disable=SC2046
+      release $(ports "$1"); _moves=$((_moves + 1)); [ "$_moves" -gt 9 ] && { echo "$_foreign, and no free ports were found above it" | tee -a "$_note"; return 1; }
       OFF=$((OFF + 20)); echo "$_foreign: moved to ports $(ports "$1" | sed 's/ /, /g')" >> "$_note"; _round=0; continue
     fi
     [ -z "$_stale" ] && return 0
@@ -171,6 +197,8 @@ run() {
     port=$(ports "$name" | cut -d' ' -f1); why=''
     [ "$status" = 0 ] || [ -n "$again" ] || why=$(flaky "$name" "$port")
     stop "$port"
+    # shellcheck disable=SC2046
+    release $(ports "$name")
     [ -n "$why" ] || break
     again=1; echo "failed because $why: running it again (first output in $LOGS/$name.first.log)" >> "$LOGS/$name.note"
     mv "$LOGS/$name.log" "$LOGS/$name.first.log"; mv "$LOGS/$name-dev.log" "$LOGS/$name-dev.first.log" 2>/dev/null
@@ -187,7 +215,7 @@ LOCK=.wrangler/test/run.lock
 lock() {
   mkdir -p .wrangler/test; _said='' _empty=0
   for _i in $(seq 1 240); do
-    if mkdir "$LOCK" 2>/dev/null; then echo $$ > "$LOCK/pid"; trap 'rm -rf "$LOCK"' EXIT; trap 'exit 130' INT TERM HUP; return 0; fi
+    if mkdir "$LOCK" 2>/dev/null; then echo $$ > "$LOCK/pid"; trap 'rm -rf "$LOCK"; releaseAll' EXIT; trap 'exit 130' INT TERM HUP; return 0; fi
     _pid=$(cat "$LOCK/pid" 2>/dev/null)
     if [ -z "$_pid" ]; then _empty=$((_empty + 1)); [ "$_empty" -gt 3 ] && rm -rf "$LOCK"; sleep 1; continue; fi
     if cmd "$_pid" | grep -q 'tests/run\.sh'; then
