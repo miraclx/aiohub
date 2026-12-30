@@ -2478,6 +2478,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   is stay; no toast, and a failed read waits for the next. Hidden, it waits; seen again, it reads at once. Nothing playing, or only a
   paused player (Odin reports every few seconds while paused, so a page open on a screen would read all day for a line that does not
   move), it reads nothing more until the next open.
+- Amended 30 Dec (mine): "Up to date" answers a press of Refresh alone. The read after Not me or Watched with says nothing, so their
+  own toast ("Removed from your history", "Asked Wren") stays its 2.6 s: before, the read's "Up to date" took its place about 15 ms
+  later, so nobody saw what was done (found by a browser check that timed out waiting for "Asked Wren", 27 to 30 Dec).
 - Cost: one read of everyone's week was about 600 rows (14 Dec: the sittings 313, downloads 72, devices 37, the rest), a member's own
   under that; eight hours of playing with the page open on a screen is under half a million, a tenth of the day's limit, at worst.
 - Code: `src/activity.tsx` (LIVE_EVERY, moving), `tests/browser.mjs`
@@ -4079,6 +4082,21 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   service worker keeps the device's: its notifications are dated by the run's clock in the test).
 - Code: `tests/entry.ts` (shifted, the sql route), `tests/local.mjs` (offMidnight), `worker/trakt.ts` (forgetPause), `tests/browser.mjs`
   (newContext, resetShown), `tests/api.test.mjs`, `tests/aiom.test.mjs`
+
+### L-TS-02 Runs side by side claim their ports, and a browser check reads the page's clock and waits for what the page does after drawing
+- Tags: tests, parallel runs, clocks, races
+- Seen (27 to 30 Dec, failures on unchanged main): two checkouts' browser parts, each moved off ports another run held, moved to the
+  same ports (9121, 9120) at the same moment: one Worker could not start and that part's tests ran against the other's hub (failing at
+  "setup code"), and each part's stop took the other's Worker down. The manager's pages run 186 s ahead of the test process from the
+  Background work check on (a clock installed and moved on in one page is its whole context's), so lines saying when the day starts
+  again failed within three minutes before a half hour. Focus put back after a close, and dnd-kit's sorting, both land a frame or more
+  after what the test waited for, so a look or a release at once came between on loaded runs.
+- Led to: tests/run.sh claims a part's ports (a link a port in /tmp/aiohub-ports naming the run's pid, taken over when that run has
+  gone) before it takes them, moving past a claimed port as past a held one, and stops only its own processes; browser checks read the
+  page's clock for its lines (pageNow), wait for the focus (focusOn), and let go of a drag only after the page has drawn the last move
+  (dragTo). Evidence: the kept logs, the builders' /tmp/aiohub-test-* notes, a probe of a context's clock, and repeated runs two at once
+  at a load of about 190 on 10 cores.
+- Code: `tests/run.sh` (claim, release, stop), `tests/browser.mjs` (pageNow, focusOn, dragTo)
 
 ## Stream addons
 
