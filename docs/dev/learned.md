@@ -1079,11 +1079,11 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   own index (sittings_title) for each request of a person the gate holds that names a title, and one more for a read naming a version.
 - Code: `worker/front.ts` (finishing, front), `tests/api.test.mjs`, `tests/aiom.test.mjs`
 
-### D-CO-5 A person's lead: where their count is headed, said before their limit runs out
+### D-CO-7 A person's lead: where their count is headed, said before their limit runs out
 - Decided: 30 Dec, by the owner: of the person's-lead design (.private/evals/person-lead-20261230.md, with members seeing their own bar
   and the busy-app notification, both proposed by the agent), "if fable thinks yes then sure". Fable's verdict, YES WITH CHANGES, is
   what was built; its changes are the owner's rule through that answer. Then, 30 Dec, the owner said yes to "let a play already under
-  way finish past the limit" (built on its own branch), which unblocked the warning at a play's start (Fable's changes 5 and 6).
+  way finish past the limit" (D-CO-5), which unblocked the warning at a play's start (Fable's changes 5 and 6).
 - Reason: on 29 Dec a person's limit ran out twice with little watched. From 00:00 Nuvio on a Mac, sitting on one show's page, asked
   the hub up to 63 times a minute and used 16,000 by 09:00; they heard "86% used" at 08:15. In the afternoon Strand on the same Mac was
   left paused and reported every ten seconds, and the limit came again at about 19:35 by the hub's count; nobody heard, and a play
@@ -1297,7 +1297,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   paused Odin, on another Mac since 13:27, had been told, and `pick` sends one line of a kind a person a day, so Strand's was never
   sent. Measured: the hub's kept `told` and `last` keys, the sittings and requests_people rows (counts only).
 - Code: `worker/members.ts`, `worker/needs.ts`, `worker/util.ts` (pausedSql, pausedOf), `src/data.ts` (pausedOf, needsOf), `worker/front.ts` (seatFor, note: `still`), `worker/kept.ts` (DUE), `worker/api.ts` (needsNow, Usage `players`, `paused`, sittingsOf `often`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer), `migrations/0111_sittings_still.sql`
-- Amended 30 Dec (owner, through Fable: learned:D-CO-5): `paused` widens to their apps busy while nothing of theirs plays, under the same
+- Amended 30 Dec (owner, through Fable: learned:D-CO-7): `paused` widens to their apps busy while nothing of theirs plays, under the same
   switch (renamed "An app left paused or busy": mine, same entry); and a new kind, `last`, "Your last play today".
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
 

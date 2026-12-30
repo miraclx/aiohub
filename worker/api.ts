@@ -547,7 +547,7 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   const when = inAbout(untilReset(time)), sittings = await sittingsOf(env, hub.id, undefined, time, time, null, !!usage), left = leftOf(sittings, time);
   // (Each left player's `rest`, since when it has been at that spot, and `stuck` when it says it plays: sittingsOf, `often`.)
   if (usage) for (const one of usage) {const players = playersOf(sittings, one.id, time); if (players.length) one.players = players;}
-  // Their apps busy while nothing of theirs plays (src/data.ts, busyOf; owner, 30 Dec: learned:D-CO-5): over the last half hour, and over
+  // Their apps busy while nothing of theirs plays (src/data.ts, busyOf; owner, 30 Dec: learned:D-CO-7): over the last half hour, and over
   // BUSY_LONG for someone with nothing left to save, from their hour counts and their sittings as read; with their apps seen lately.
   if (usage) {
     // The hours as read: today's counts by the real clock, as Needs a look keys its day (learned:D-NT-9), never the look's.
@@ -1205,7 +1205,7 @@ async function state(env: Env, given: Who) {
     const limit = limitOf(shareOf((JSON.parse(row.data) as PersonData).settings?.dailyShare, groupShares.get(row.grp), data.defaults.dailyShare), budget);
     const group = (one => one ? JSON.parse(one.data) as GroupData : undefined)((groups.results as unknown as GroupRow[]).find(one => one.id === row.grp));
     const sat = await sittingsOf(env, hub.id, mine, time, time, {people: [mine], groups: []}, true), players = playersOf(sat, mine, time), quiet = silentOf(silentRows.results).get(mine) ?? [];
-    // Their own bar under You, with its stretch and line (src/data.ts, leadOf; owner, 30 Dec: learned:D-CO-5): shares of their own limit
+    // Their own bar under You, with its stretch and line (src/data.ts, leadOf; owner, 30 Dec: learned:D-CO-7): shares of their own limit
     // with what was added today, never a count or the hub's budget (learned:D-UI-1); their apps seen lately name a busy one.
     const whole = limit ? limit + (got?.extra ?? 0) : 0, hours = {now: got?.hn ?? 0, last: got?.hp ?? 0, before: got?.hq ?? 0, at: time};
     const seen = (devices.results as {person: string; app: string; name: string; seen: number}[]).filter(one => one.person === mine && time - one.seen < BUSY_SEEN).map(one => [one.app, one.name].filter(Boolean).join(' · '));
@@ -2809,7 +2809,7 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
     return {together: key, with: people.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)), ...(counted ? {counted: 1} : {})};
   };
   // For a sitting still on (heard in the last PAUSED_HEARD): every report its app sent in it (`sent`, front.ts, note), and, saying it plays
-  // from one spot, since when it has been there (`still`); its lead's rate and whether it is left (src/data.ts, leadOf; learned:D-CO-5).
+  // from one spot, since when it has been there (`still`); its lead's rate and whether it is left (src/data.ts, leadOf; learned:D-CO-7).
   const lead = (row: Row) => time - row.updated < PAUSED_HEARD ? {...(row.sent ? {sent: row.sent} : {}), ...(row.playing && !row.paused && row.still && row.still < row.updated ? {still: row.still} : {})} : {};
   return kept.map(row => {const {over, reached, undone, reports, sent: _sent, pace: _, cut: _cut, still: _still, version, source, subtitles, tried, together: __, lead: ___, lead_started: ____, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; source: string | null; subtitles: string | null; tried: string | null} & Shared, before = versionsLeft(tried), whole = {...bare, ...(version ? {version} : {}), ...(source ? {source} : {}), ...(subtitles ? {subtitles} : {}), ...(before.length ? {before} : {}), ...sharedOf(row as Row & Shared), ...askedOf(row as Row & Shared), ...askable(row as Row & Shared & {over: number; reached: number})}, rest = {...whole, ...lead(row), ...(using(row) ? {used: reports} : {}), ...left(row)}; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
 }

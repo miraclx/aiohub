@@ -767,7 +767,7 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
     const route = pacing(pace); await owner.route('**/api/state', route); await owner.reload(); await today.getByRole('heading', {name: 'About 3,000 of 10,000 used today', exact: true}).waitFor();
     await check(); await owner.unroute('**/api/state', route);
   }
-  // A person's lead (src/data.ts, leadOf; learned:D-CO-5): a faint stretch of their bar to where their count is headed, and, when that
+  // A person's lead (src/data.ts, leadOf; learned:D-CO-7): a faint stretch of their bar to where their count is headed, and, when that
   // passes their limit, one line. Playing: before the title ends, at the play's own rate, with Add 10% today beside it (under 80% too)
   // and a line on Needs a look; an app busy while nothing plays (30 minutes at 10 a minute or more by the hour counts): the app and what
   // stops it, without Add 10%; nothing on: neither, and Ada folded away under 80%. Ada's limit here is 1,000 (10% of 10,000).
@@ -1687,7 +1687,7 @@ await sheet.getByRole('button', {name: 'Close'}).click();
   await nameInput.press('Escape'); await guest.locator('.you-profile').getByRole('button', {name: 'Edit display name'}).waitFor();
   for (const size of SIZES) await looked(guest, '5h-own-daily-limit', ...size);
   // Her own bar for today under it, a share of her own limit only, and, when her count is headed past it, the line in her words: never a
-  // count and never the hub's budget (learned:D-CO-5).
+  // count and never the hub's budget (learned:D-CO-7).
   const ownToday = guest.locator('.own-today'); await ownToday.getByRole('progressbar', {name: 'Today: 0% of your daily limit used', exact: true}).waitFor(); assert.equal(await ownToday.locator('.lead-line').count(), 0);
   {
     const now = Math.round(await guest.evaluate(() => Date.now()) / 1000);

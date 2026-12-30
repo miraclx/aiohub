@@ -1,4 +1,4 @@
--- A person's lead (worker/requests.ts, count; src/data.ts, leadOf; learned:D-CO-5): h0 to h23 on each row of `requests_people`, how much
+-- A person's lead (worker/requests.ts, count; src/data.ts, leadOf; learned:D-CO-7): h0 to h23 on each row of `requests_people`, how much
 -- of a person's `count` for the day came in each UTC hour, added to by the same statement that adds to `count` (as `requests` got them in
 -- 0118), so their pace now costs no write of its own. Rows from before this are 0 in every hour. Counts only, as `count` is.
 -- And `sent` on each sitting: every report its app sent in it, playing or paused, added in the sitting's own update (worker/front.ts,

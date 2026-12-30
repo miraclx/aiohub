@@ -848,7 +848,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   await say('/Sessions/Playing/Stopped', {ItemId: 'ep-7', PositionTicks: 1500 * 1e7}, 'Lagos');
   let seen; for (let i = 0; i < 20 && (seen = (await owner('GET', '/api/activity')).body.sittings[0])?.position !== 1500; i++) await new Promise(done => setTimeout(done, 150));
   assert.ok(seen.since >= held.since, 'stopped at, from the stop');
-  assert.ok(seen.started > 0 && seen.started <= held.since); assert.ok(seen.played > 0 && seen.played <= held.since, 'last played when it was paused, not at the stop (learned:D-ON-1)'); assert.equal(seen.sent, 4, 'every report its app sent in the sitting, for its own rate (learned:D-CO-5)'); assert.deepEqual({...(({sent: _, ...rest}) => rest)(seen), started: 0, updated: 0, since: 0, idle: 0, played: 0}, {person: 'ada', item: 'ep-7', started: 0, played: 0, moved: 0, title: 'Harbor Lights', detail: 'Season 2 · Episode 4', position: 1500, duration: 3000, device: 'Test · Living room', playing: 0, paused: 0, since: 0, updated: 0, art: 'show-3', place: 'Lagos, NG', net: 'Example Fibre, Inc.', parts: '0-700', pauses: 0, idle: 0}, 'an episode is pictured by its show, and kept where it was last reported from');
+  assert.ok(seen.started > 0 && seen.started <= held.since); assert.ok(seen.played > 0 && seen.played <= held.since, 'last played when it was paused, not at the stop (learned:D-ON-1)'); assert.equal(seen.sent, 4, 'every report its app sent in the sitting, for its own rate (learned:D-CO-7)'); assert.deepEqual({...(({sent: _, ...rest}) => rest)(seen), started: 0, updated: 0, since: 0, idle: 0, played: 0}, {person: 'ada', item: 'ep-7', started: 0, played: 0, moved: 0, title: 'Harbor Lights', detail: 'Season 2 · Episode 4', position: 1500, duration: 3000, device: 'Test · Living room', playing: 0, paused: 0, since: 0, updated: 0, art: 'show-3', place: 'Lagos, NG', net: 'Example Fibre, Inc.', parts: '0-700', pauses: 0, idle: 0}, 'an episode is pictured by its show, and kept where it was last reported from');
   assert.equal((await guest('GET', '/api/activity')).body.sittings.length, 1); assert.equal((await stranger('GET', '/api/activity')).status, 401);
   // A report that names its title as `itemId`, as AIOMetadata takes it too, is noted; one whose title the person's server will not
   // name then is noted all the same, with no name until a later report's look-up gives one; neither is ever lost (learned:L-RP-05:
@@ -3017,7 +3017,7 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
     assert.deepEqual(sent.filter(one => one[1] !== 'paused').map(one => one[1]), ['near'], 'and her 80% as ever (the limit came after 15:55)');
   }
 });
-test('a person’s lead (learned:D-CO-5): their bar’s stretch while playing, with an app left, with apps busy while nothing plays, or none; the busy rule quiet after an Odin play, in the day’s first half hour and early in an hour; the line in their words and the manager’s; the busy notification once a day for each limit; the last-play warning', async () => {
+test('a person’s lead (learned:D-CO-7): their bar’s stretch while playing, with an app left, with apps busy while nothing plays, or none; the busy rule quiet after an Odin play, in the day’s first half hour and early in an hour; the line in their words and the manager’s; the busy notification once a day for each limit; the last-play warning', async () => {
   const {leadOf, leadSaid, leadTo, busyOf, leadRate, BUSY_FOR, BUSY_LONG} = await bundled("export {leadOf, leadSaid, leadTo, busyOf, leadRate, BUSY_FOR, BUSY_LONG} from './src/data';");
   const {linesOf, pick, lastPlay, lastPlayNote} = await bundled("export {linesOf, pick, lastPlay, lastPlayNote} from './worker/members';");
   const day = Date.UTC(2026, 11, 9) / 1000, T = (h, m = 0, s = 0) => day + h * 3600 + m * 60 + s, quiet = {now: 0, last: 0, before: 0};
@@ -3085,7 +3085,7 @@ test('a person’s lead (learned:D-CO-5): their bar’s stretch while playing, w
   assert.equal(lastPlay(150, 0, false), false, 'past it already: the gate says so');
   assert.deepEqual(lastPlayNote('Severance'), {title: 'Daily Limit', body: 'Severance is likely your last play today. Your daily limit runs out while it plays, and it still plays to the end.', open: '#/me/you'});
 });
-/* 29 Dec, replayed from what was saved of it (learned:D-CO-5; the Workers logs' count of one person's requests by UTC hour, every request; their
+/* 29 Dec, replayed from what was saved of it (learned:D-CO-7; the Workers logs' count of one person's requests by UTC hour, every request; their
    plays as the hub noted them; their limit of 16,000 with 12,800 added at 11:55 and 1,600 at 14:13). A quarter hour at a time: the stretch
    and its line as the manager's page would have had them, and the notifications. Two counts: the logs' own, and the hub's estimate, about
    3.6% higher by evening (one request counted in twenty; the gate turned that person's reports away from 19:35, so the count it held them
@@ -3845,7 +3845,7 @@ test('requests are counted per day, hub and app, and per person, never what; the
   // (And how much of the count came in each UTC hour, h0 to h23, for Today's pace: learned:D-CO-4. Counts, never what.)
   assert.deepEqual(Object.keys(sql('SELECT * FROM requests LIMIT 1')[0]).sort(), ['app', 'count', 'day', ...Array.from({length: 24}, (_, hour) => `h${hour}`), 'hub'].sort());
   // Each person's apps on a row of their own, for the daily limits: the day, the hub, the person and a count, with what the manager
-  // added to their limit that day, and how much of it came in each UTC hour (their pace now, for their lead: learned:D-CO-5), nothing
+  // added to their limit that day, and how much of it came in each UTC hour (their pace now, for their lead: learned:D-CO-7), nothing
   // else. The sign-in itself is nobody's yet.
   assert.deepEqual(sql(`SELECT person, count FROM requests_people WHERE day = '${day}'`), [{person: 'ben', count: 3}]);
   assert.deepEqual(Object.keys(sql('SELECT * FROM requests_people LIMIT 1')[0]).sort(), ['count', 'day', 'extra', ...Array.from({length: 24}, (_, hour) => `h${hour}`), 'hub', 'person'].sort());

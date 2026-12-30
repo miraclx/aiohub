@@ -629,7 +629,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Finish what's playing.** A play under way on a device when its person reaches their limit (or the hub its budget) goes on to the
   end of its title, its file reads and reports passing as before and each counted; the next episode, another title, another device,
   the same title reopened later and a pause of over half an hour carried on meet the gate (learned:D-CO-5).
-- **A person's lead.** Each person's bar under Today has a faint stretch to where their count is headed (learned:D-CO-5): to the end
+- **A person's lead.** Each person's bar under Today has a faint stretch to where their count is headed (learned:D-CO-7): to the end
   of what they watch at that play's own rate (about 6 requests a minute until it has 5 minutes, then its own), or to the reset for
   an app left paused 10 minutes or more, saying it plays from one spot, or busy while nothing plays. Past their limit, one line: "At
   this pace, their limit runs out before The Long Night ends." with Add 10% today beside it and a line on Needs a look ("Last play
@@ -782,7 +782,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.", "has been stopped at the same
   spot for" when it says it plays, "Leave the player if you’re done" with no limit left to save; its switch An app left paused or busy; two
   left at once each told; never a sleeping Mac waking now and then); under the same switch, now An app left paused or busy, an app of
-  theirs busy while nothing of theirs plays (30 minutes at 10 requests a minute or more; learned:D-CO-5), once a day for each limit,
+  theirs busy while nothing of theirs plays (30 minutes at 10 requests a minute or more; learned:D-CO-7), once a day for each limit,
   at the same two moments ("Nuvio on your Mac is busy while nothing plays. Leave that screen or close the app to save your daily
   limit."); Your last play today, as a play starts that likely uses up the rest of their limit ("The Long Night is likely your last
   play today. Your daily limit runs out while it plays, and it still plays to the end.", every app alike); their account and circles (learned:D-NT-4): a new app sign-in as them

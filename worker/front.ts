@@ -320,7 +320,7 @@ const EVERY = 60_000, PAUSED_EVERY = 600_000, APART = 1800;
 const resting = new Map<string, {n: number; at: number}>(), PACE = 900, STILL_BY = 1;
 /* Every report a device sent of a title since this running copy last wrote its sitting, playing or paused, by the same key (`tally`):
    added to the sitting's `sent` (migrations/0129_person_hours.sql) by the write the note makes anyway, so a play's own rate (its
-   reports over its time: src/data.ts, leadOf; learned:D-CO-5) costs no write of its own. Not for a play counted for someone else in a
+   reports over its time: src/data.ts, leadOf; learned:D-CO-7) costs no write of its own. Not for a play counted for someone else in a
    watch session: those reports are the lead's. */
 const sents = new Map<string, number>();
 /* What a noted report did (for watching together: shared, below): the sitting it went to (`started`), whether that sitting is new, and the
@@ -516,7 +516,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   if (!counted && (!aside || kind === 'stop')) await shared(env, hub, seat, kind, item, text, where, origin, when, paused, outcome);
   return outcome;
 }
-/* A play starting that may use up the rest of a person's daily limit (members.ts, lastPlay; owner, 30 Dec: learned:D-CO-5): told to them
+/* A play starting that may use up the rest of a person's daily limit (members.ts, lastPlay; owner, 30 Dec: learned:D-CO-7): told to them
    as it starts, on their devices with that kind on, once a play (its key holds the title and when the sitting began). What is left is the
    gate's own count (used: read at most every 20 seconds by this copy, and already read for this request's gate); what it needs, LEAD_RATE
    reports a minute for the rest of the title, to the reset at most (no app's own rate is known before it has played a while). A title of

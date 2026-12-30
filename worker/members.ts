@@ -30,7 +30,7 @@
      hours, or minutes under one (src/data.ts, spanSaid).
    Not while they play nothing (`paused`: Pause playing, theirs or their group's, or they left: the one rule, util.ts, pausedOf,
    beside the seat's pausedSql), and never about any of it: every kind here is about playing, and a group's pause is a pause too.
-   - paused, widened (owner, 30 Dec: learned:D-CO-5): their apps busy while nothing of theirs plays (`busy`: src/data.ts, busyOf, at 10 a
+   - paused, widened (owner, 30 Dec: learned:D-CO-7): their apps busy while nothing of theirs plays (`busy`: src/data.ts, busyOf, at 10 a
      minute or more for half an hour with no report of a play of theirs), at the same two moments by that pace: "Nuvio on your Mac is busy
      while nothing plays. Leave that screen or close the app to save your daily limit." That screen or the app, as what stops one differs
      by app (Fable, 30 Dec). Once a day for each limit they have that day.
@@ -79,7 +79,7 @@ export function linesOf(person: Facts, time: number): Line[] {
     const how = player.stuck ? 'has been stopped at the same spot for' : 'has been paused for', leave = room(person) ? 'Leave the player to save your daily limit' : 'Leave the player if you’re done';
     line('paused', `paused ${player.device} ${player.since}`, 'Your Apps', `${yourDevice(player.device)} ${how} ${spanSaid(time - player.since)}. ${leave}; you’ll pick up where you left off.`, '#/me/connect');
   }
-  // Their apps busy while nothing plays (owner, 30 Dec: learned:D-CO-5), under the same switch: at the first of the same two moments, by
+  // Their apps busy while nothing plays (owner, 30 Dec: learned:D-CO-7), under the same switch: at the first of the same two moments, by
   // the same pace over the last half hour, or busy for LONG with none left to save. Once a day for each limit they have that day (Add 10%
   // today makes it another), as when it began cannot be told from hour counts.
   const busy = person.busy;
@@ -90,7 +90,7 @@ export function linesOf(person: Facts, time: number): Line[] {
   return out;
 }
 /* - last: a play starting that may use up the rest of their daily limit (owner, 30 Dec, "let a play already under way finish past the
-     limit": yes; learned:D-CO-5), told as it starts (front.ts, note: the report that opens a sitting), once a play, opening You. Its need
+     limit": yes; learned:D-CO-7), told as it starts (front.ts, note: the report that opens a sitting), once a play, opening You. Its need
      is LEAD_RATE reports a minute for what is left of the title, to the reset at most; with one request counted in twenty (a limit of
      EXACT_UNDER or more) it may add about sqrt(19 x need) more than that, so that much is added. Every app alike: a play under way runs
      to its end, so it is their last of the day. No limit, or past it already: nothing (the gate says so then). */

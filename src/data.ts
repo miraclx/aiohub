@@ -296,7 +296,7 @@ export const MEMBER_KINDS: readonly {id: string; title: string; optIn?: true}[] 
   {id: 'near', title: 'Nearing your daily limit'},
   {id: 'limit', title: 'Daily limit reached'},
   // A play starting that may use up the rest of their daily limit: likely their last today (worker/members.ts, lastPlay; owner, 30 Dec:
-  // learned:D-CO-5).
+  // learned:D-CO-7).
   {id: 'last', title: 'Your last play today'},
   {id: 'trakt', title: 'Trakt needs you to sign in again'},
   // Trakt refusing their own account (worker/trakt.ts, ACCOUNT_REFUSED: locked, or a list or the watchlist full), theirs alone to put right.
@@ -304,7 +304,7 @@ export const MEMBER_KINDS: readonly {id: string; title: string; optIn?: true}[] 
   {id: 'silent', title: 'An app isn’t sending your progress'},
   // A player of theirs left on one spot, paused or saying it plays, and still reporting, that would use up the rest of their daily limit or
   // has been left 2 hours (worker/members.ts, `paused`; owner, 12 and 25 Dec: learned:D-NT-2); and, widened 30 Dec, their apps busy while
-  // nothing of theirs plays, by the same two moments (learned:D-CO-5).
+  // nothing of theirs plays, by the same two moments (learned:D-CO-7).
   {id: 'paused', title: 'An app left paused or busy'},
   // Watching together (worker/together.ts): asked to join one; and their watch session: for whoever started it, who joined or left and who a
   // title isn't counted for; for everyone else in it, that the starter ended it; for anyone in it, a play refused while it runs, and how to leave,
@@ -427,7 +427,7 @@ export interface Hub {
      added to the hub's budget for today (`extra` beside them). Estimates. With them, today's pace (`pace`: worker/requests.ts, paceOf;
      learned:D-CO-4): about where today's count ends (`end`), and when it would reach the budget with what was added (`out`, unix seconds)
      when it ends past it; null without a budget or before enough of the day is done. Each person's last three UTC hours (`hours`: this
-     one, the one before, the one before that), as of `at` (unix seconds), for their lead (leadOf; learned:D-CO-5). */
+     one, the one before, the one before that), as of `at` (unix seconds), for their lead (leadOf; learned:D-CO-7). */
   today?: {apps: {app: string; count: number}[]; people: {id: string; count: number; extra?: number; hours?: [number, number, number]}[]; extra?: number; pace?: {end: number; out: number | null} | null; at?: number};
   /* Manager only, when it did: the hub reached its daily budget today (worker/requests.ts, the cap), with what was added for today
      (`today.extra`). Plays wait for the reset; Needs a look says so, with Add 10% today for the hub. */
@@ -536,7 +536,7 @@ export interface Hub {
   circles?: Circle[]; circleInvites?: CircleInvite[];
   // A member's own Needs a look, on their own page alone (worker/api.ts, state; learned:D-NT-8). Never in the manager's view.
   ownNeeds?: OwnNeed[];
-  /* A member's own, with a daily limit (worker/api.ts, state; owner, 30 Dec: learned:D-CO-5): how much of it today's count has used, as a
+  /* A member's own, with a daily limit (worker/api.ts, state; owner, 30 Dec: learned:D-CO-7): how much of it today's count has used, as a
      whole percent, and their lead (leadOf), its end as a percent of the limit too (`ends`), never a count or the hub's budget. */
   ownToday?: {used: number; lead?: Omit<Lead, 'end'> & {ends: number}};
   // forYouHour: the UTC hour the day's For you picking starts.
@@ -1964,7 +1964,7 @@ export const inAbout = (seconds: number) => seconds < 3600 ? 'in under an hour' 
 /* Today's pace past the day's limit (worker/requests.ts, paceOf; learned:D-CO-4): when the hub's count would reach it, `out` (unix seconds),
    from `time`, said as a length of time as the reset is. */
 export const paceSaid = (out: number, time: number) => `At today’s pace, it runs out ${inAbout(out - time)}.`;
-/* ---------- A person's lead (owner, 30 Dec: learned:D-CO-5) ---------- */
+/* ---------- A person's lead (owner, 30 Dec: learned:D-CO-7) ---------- */
 /* Where a person's count will be once what they are doing now runs its course, and, when that passes their daily limit (with what was
    added for today) before the count starts again, the moment it would: the faint stretch on their bar and the one line under it (the
    manager's Today, By person: src/pages.tsx; their own bar under You), and the rule a member's notification for an app busy while

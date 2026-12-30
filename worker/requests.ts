@@ -168,7 +168,7 @@ export async function count(env: Env, request: Request) {
 }
 
 /* A person's count in this UTC hour (`hn`), the one before (`hp`) and the one before that (`hq`), as columns of their row today (0 for an
-   hour before the day began): their pace now, for their lead (src/data.ts, leadOf, busyOf; learned:D-CO-5). Read beside the count, in
+   hour before the day began): their pace now, for their lead (src/data.ts, leadOf, busyOf; learned:D-CO-7). Read beside the count, in
    the statement that reads it anyway. */
 export const hoursAsked = (ms = Date.now()) => {const hour = new Date(ms).getUTCHours(), col = (at: number) => at >= 0 ? HOURS[at] : '0'; return `${col(hour)} AS hn, ${col(hour - 1)} AS hp, ${col(hour - 2)} AS hq`;};
 /* For a hub's manager (api.ts, state; needsNow): today's rows, this hub's per app and per person, each person's with their last hours. */

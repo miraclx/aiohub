@@ -742,7 +742,7 @@ function ServerTrouble({hub}: {hub: Hub}) {
 }
 // Whether they ever played or downloaded anything, as far as the hub noted it.
 const lastOf = (seen: Seen | null, id: string) => seen?.last[id] || seen?.down[id] || seen?.watching.has(id) || seen?.paused.has(id);
-/* Each person's lead (src/data.ts, leadOf; owner, 30 Dec: learned:D-CO-5), on the manager's page: from today's counts with their last
+/* Each person's lead (src/data.ts, leadOf; owner, 30 Dec: learned:D-CO-7), on the manager's page: from today's counts with their last
    hours (as of when they were read, `today.at`), their limit with what was added today, the sittings Activity reads, and their apps seen
    lately. Only someone with a limit, playing on (not paused, not left), and not past it. */
 function leadsOf(hub: Hub, seen: Seen | null): Map<string, Lead> {
@@ -759,7 +759,7 @@ function leadsOf(hub: Hub, seen: Seen | null): Map<string, Lead> {
   return leads;
 }
 /* The Needs a look line for someone whose play now likely runs out their limit before it ends (their lead, playing: leadsOf), with Add 10%
-   today (owner, 30 Dec: learned:D-CO-5). On the page alone: no notification to the manager until it has come up for real a few times
+   today (owner, 30 Dec: learned:D-CO-7). On the page alone: no notification to the manager until it has come up for real a few times
    (Fable, 30 Dec). It goes as the play ends, enough is added, or the day starts again. */
 const lastNeeds = (hub: Hub, leads: Map<string, Lead>): Need<Person>[] => [...leads].flatMap(([id, lead]) => {const person = hub.people.find(one => one.id === id); return person && lead.kind === 'playing' && lead.out ? [{person, key: 'last', text: `Last play today, likely: their limit runs out before ${lead.title || 'it'} ends.`, to: '#/hub/status', extra: true}] : [];});
 /* How lately each person used the hub (lately, above), from the same answer Activity reads: watching now (playing, and still on as
@@ -2250,7 +2250,7 @@ function Today({props, live, leads}: {props: EditorProps; live: Live; leads: Map
         const name = names.get(person.id), link = name ? <a className="link" href={`#/person/${person.id}`}>{name}</a> : 'Someone removed', {cap} = person;
         if (!cap) return <li key={person.id}><div className="level-head"><span>{link}</span><span className="muted small">about {roughly(person.count)} · no limit</span></div></li>;
         // Near their limit (NEAR of it) or past it, the manager can give them a tenth more for today (AddToday).
-        // Their lead (leadsOf; learned:D-CO-5): a faint stretch to where it ends, and, when that runs out their limit, one line; Add 10% today
+        // Their lead (leadsOf; learned:D-CO-7): a faint stretch to where it ends, and, when that runs out their limit, one line; Add 10% today
         // beside it only for a play (Fable, 30 Dec: for an app left or busy, more for today feeds it), else past NEAR as ever.
         const used = Math.min(100, Math.round(person.count / cap * 100)), who = hub.people.find(item => item.id === person.id), lead = leads.get(person.id), ends = lead ? Math.min(100, Math.round(lead.end / cap * 100)) : 0;
         const more = who && (person.count >= cap * NEAR || (lead?.kind === 'playing' && !!lead.out));
@@ -2273,7 +2273,7 @@ function Today({props, live, leads}: {props: EditorProps; live: Live; leads: Map
     </>}
   </section>;
 }
-/* A member's own bar under You, Daily limit (worker/api.ts, state, ownToday; owner, 30 Dec: learned:D-CO-5): how much of their limit today
+/* A member's own bar under You, Daily limit (worker/api.ts, state, ownToday; owner, 30 Dec: learned:D-CO-7): how much of their limit today
    has used, with their lead's faint stretch and, when it runs out their limit, its line in their words (src/data.ts, leadSaid). Shares of
    their own limit alone: never a count, never the hub's budget (learned:D-UI-1). Drawn again every 30 seconds, so "in about 5 hours"
    counts down. */
