@@ -9,8 +9,8 @@ import {Activity, PeoplePick, Picker, daysAgo, heardNow, span, weeksInBrief} fro
 import {YearCard} from './year';
 import {FindMe, TogetherBar, TogetherCard, WithAsks} from './together';
 import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, STARTING_BUDGET, STEP_JOBS, TRAKT_REFUSED, addonTroubleSaid, addonWhen, backSaid, hubNear, hubNearSaid, hubNeedsOf, hubReached, inGroups, leftOf, needsOf, paceSaid, readsToday, refusedOf, roughly} from './data';
-import {pinWaitSaid, waitSaid} from './data';
-import type {AddonTrouble, Left, Need, OwnNeed} from './data';
+import {BUSY_SEEN, leadOf, leadSaid, leadTo, pinWaitSaid, waitSaid} from './data';
+import type {AddonTrouble, Lead, Left, Need, OwnNeed} from './data';
 import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
@@ -657,7 +657,7 @@ function CirclesAdmin({page}: {page: PageProps}) {
 /* Under each name, how lately they used the hub, and a dot that says the same at a glance: green while they watch, grey when they
    watched or downloaded something today, none before that. The words say what: watching now, watched or downloaded (whichever was
    later) today, yesterday, a number of days up to 30, or longer ago; then how long they watched this week, if at all. Days are this device's own (as on Activity). */
-type Seen = {now: number; watching: Set<string>; paused: Map<string, number>; left: Left[]; last: Record<string, number>; down: Record<string, number>; week: Record<string, string>};
+type Seen = {now: number; watching: Set<string>; paused: Map<string, number>; left: Left[]; last: Record<string, number>; down: Record<string, number>; week: Record<string, string>; sittings: Noted[]};
 function lately(seen: Seen, id: string): {text: string; dot: '' | 'ok' | 'today'} {
   if (seen.watching.has(id)) return {text: 'Watching now', dot: 'ok'};
   // A player left paused, still on (as Activity says it: paused for so long), is not someone watching.
@@ -742,6 +742,26 @@ function ServerTrouble({hub}: {hub: Hub}) {
 }
 // Whether they ever played or downloaded anything, as far as the hub noted it.
 const lastOf = (seen: Seen | null, id: string) => seen?.last[id] || seen?.down[id] || seen?.watching.has(id) || seen?.paused.has(id);
+/* Each person's lead (src/data.ts, leadOf; owner, 30 Dec: learned:D-CO-5), on the manager's page: from today's counts with their last
+   hours (as of when they were read, `today.at`), their limit with what was added today, the sittings Activity reads, and their apps seen
+   lately. Only someone with a limit, playing on (not paused, not left), and not past it. */
+function leadsOf(hub: Hub, seen: Seen | null): Map<string, Lead> {
+  const leads = new Map<string, Lead>(), budget = budgetOf(hub), at = hub.today?.at ?? (seen?.now ?? 0);
+  if (!seen || !budget || !at) return leads;
+  for (const row of hub.today?.people ?? []) {
+    const person = hub.people.find(one => one.id === row.id), group = person && hub.groups.find(one => one.id === person.groupId);
+    if (!person || person.left || person.paused || group?.paused) continue;
+    const own = shareLimit(resolve(hub, group, person).values.dailyShare ?? 0, budget), limit = own ? own + (row.extra ?? 0) : 0;
+    const [now, last, before] = row.hours ?? [0, 0, 0], devices = person.devices.filter(device => at - device.used < BUSY_SEEN).map(device => [device.app, device.name].filter(Boolean).join(' · '));
+    const lead = leadOf({count: row.count, limit, hours: {now, last, before, at}, plays: seen.sittings.filter(play => play.person === row.id), seen: devices}, at);
+    if (lead) leads.set(row.id, lead);
+  }
+  return leads;
+}
+/* The Needs a look line for someone whose play now likely runs out their limit before it ends (their lead, playing: leadsOf), with Add 10%
+   today (owner, 30 Dec: learned:D-CO-5). On the page alone: no notification to the manager until it has come up for real a few times
+   (Fable, 30 Dec). It goes as the play ends, enough is added, or the day starts again. */
+const lastNeeds = (hub: Hub, leads: Map<string, Lead>): Need<Person>[] => [...leads].flatMap(([id, lead]) => {const person = hub.people.find(one => one.id === id); return person && lead.kind === 'playing' && lead.out ? [{person, key: 'last', text: `Last play today, likely: their limit runs out before ${lead.title || 'it'} ends.`, to: '#/hub/status', extra: true}] : [];});
 /* How lately each person used the hub (lately, above), from the same answer Activity reads: watching now (playing, and still on as
    Activity counts it), paused with the player still on, or when they last played or downloaded (`last` and `down`, worker/api.ts).
    Until it comes, the line is left blank rather than saying they never watched. With it, the paused players Needs a look says. */
@@ -750,7 +770,7 @@ function useSeen(live: Live, v: number | undefined): Seen | null {
   useEffect(() => {void live.call<{now: number; sittings: Noted[]; last?: Record<string, number>; down?: Record<string, number>}>('GET', '/api/activity').then(found => {
     // A pause under ten minutes is a short break: still watching.
     const on = found.sittings.filter(play => heardNow(play, found.now)), held = (play: typeof on[number]) => !!play.paused && found.now - (play.since ?? found.now) >= 600, watching = new Set(on.filter(play => !held(play)).map(play => play.person));
-    setSeen({now: found.now, watching, paused: new Map(on.filter(play => held(play) && !watching.has(play.person)).map(play => [play.person, play.since ?? 0])), left: leftOf(found.sittings, found.now), last: found.last ?? {}, down: found.down ?? {}, week: weeksInBrief(found.sittings, found.now)});
+    setSeen({now: found.now, watching, paused: new Map(on.filter(play => held(play) && !watching.has(play.person)).map(play => [play.person, play.since ?? 0])), left: leftOf(found.sittings, found.now), last: found.last ?? {}, down: found.down ?? {}, week: weeksInBrief(found.sittings, found.now), sittings: found.sittings});
   }, () => {});}, [live, v]);
   return seen;
 }
@@ -761,7 +781,7 @@ export function PeoplePage(page: PageProps) {
   const [adding, setAdding] = useState<string | null>(null), [name, setName] = useState(''), [from, setFrom] = useState(''), [ordering, setOrdering] = useState(false);
   // A new group's own name and where it starts from, apart from Add someone's.
   const [groupName, setGroupName] = useState(''), [groupFrom, setGroupFrom] = useState('');
-  const seen = useSeen(page.live, hub.v), needs = needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : Date.now(), hub.groups);
+  const seen = useSeen(page.live, hub.v), needs = [...needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : Date.now(), hub.groups), ...lastNeeds(hub, leadsOf(hub, seen))];
   // Each group's + Add someone opens the Add someone sheet; closed (or someone added), focus goes back to the button it came from, as every
   // add's does (learned:D-UI-6).
   const openers = useRef(new Map<string, HTMLButtonElement>()), came = useRef<string | null>(null);
@@ -1963,10 +1983,10 @@ function forYouJob(jobs: NonNullable<Hub['jobs']>, now: number, time: (ms: numbe
 function Status({hub, live, toast, update, props}: {hub: Hub; live: Live; toast: Toast; update?: PageProps['update']; props: EditorProps}) {
   const [now, setNow] = useState(Date.now()), seen = useSeen(live, hub.v);
   useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
-  const needs = needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : now, hub.groups);
+  const leads = leadsOf(hub, seen), needs = [...needsOf(hub.people, seen?.left ?? [], seen ? seen.now * 1000 : now, hub.groups), ...lastNeeds(hub, leads)];
   return <>
     <NeedsLook needs={needs} hub={hub} servers={hub.failover?.needs} addons={hub.addonTrouble} live={live} toast={toast} update={update}/>
-    <Today props={props} live={live}/>
+    <Today props={props} live={live} leads={leads}/>
     <Servers hub={hub} live={live} toast={toast}/>
     <Background hub={hub} live={live}/>
     <Notifications hub={hub} live={live} toast={toast} now={now}/>
@@ -2197,7 +2217,7 @@ function Background({hub, live}: {hub: Hub; live: Live}) {
    offers it by, hubNear or reached), said in place once pressed and kept there until the page is left. The counts are estimates (one request in twenty, above a small daily limit), so each is said as
    about, rounded to two figures. */
 const APP_NAMES: Record<string, string> = {site: 'This site', other: 'Other'}, NEAR = 0.8;
-function Today({props, live}: {props: EditorProps; live: Live}) {
+function Today({props, live, leads}: {props: EditorProps; live: Live; leads: Map<string, Lead>}) {
   const {hub, update, toast} = props, {apps, people} = hub.today ?? {apps: [], people: []}, total = apps.reduce((sum, app) => sum + app.count, 0), budget = budgetOf(hub);
   const extra = hub.today?.extra ?? 0, whole = budget + extra, site = hub.allowance ?? 0, names = new Map(hub.people.map(person => [person.id, person.name]));
   // Shown or folded by a tap; until one, it follows how things stand: open while the hub is near its budget or past it.
@@ -2209,7 +2229,8 @@ function Today({props, live}: {props: EditorProps; live: Live}) {
   const line = (key: string, name: ReactNode, label: string, count: number, all: number, hint?: string) => {const share = all ? Math.round(count / all * 100) : 0;
     return <li key={key}><div className="level-head"><span>{name}</span><span className="muted small">about {roughly(count)} · {share}%</span></div>
       <span className="bar" role="progressbar" aria-valuenow={share} aria-valuemin={0} aria-valuemax={100} aria-label={`${label}: ${share}%`}><i style={{width: `${share}%`}}/></span>{hint && <p className="muted small">{hint}</p>}</li>;};
-  const counted = people.map(person => {const own = limitFor(person.id); return {...person, cap: own + (own ? person.extra ?? 0 : 0)};}), shown = open ? counted : counted.filter(person => person.cap && person.count >= person.cap * NEAR);
+  // (Someone whose lead runs out their limit is shown with Today folded too, as someone near it is: leadsOf.)
+  const counted = people.map(person => {const own = limitFor(person.id); return {...person, cap: own + (own ? person.extra ?? 0 : 0)};}), shown = open ? counted : counted.filter(person => person.cap && (person.count >= person.cap * NEAR || !!leads.get(person.id)?.out));
   // Those whose apps have made too few for one to be among the one in twenty counted.
   const uncounted = hub.people.length > people.length, share = budget ? Math.min(100, Math.round(total / whole * 100)) : 0;
   // Today's pace (worker/requests.ts, paceOf; learned:D-CO-4): a faint stretch of the bar to where the day ends if the rest of it goes as
@@ -2229,10 +2250,14 @@ function Today({props, live}: {props: EditorProps; live: Live}) {
         const name = names.get(person.id), link = name ? <a className="link" href={`#/person/${person.id}`}>{name}</a> : 'Someone removed', {cap} = person;
         if (!cap) return <li key={person.id}><div className="level-head"><span>{link}</span><span className="muted small">about {roughly(person.count)} · no limit</span></div></li>;
         // Near their limit (NEAR of it) or past it, the manager can give them a tenth more for today (AddToday).
-        const used = Math.min(100, Math.round(person.count / cap * 100)), who = hub.people.find(item => item.id === person.id);
+        // Their lead (leadsOf; learned:D-CO-5): a faint stretch to where it ends, and, when that runs out their limit, one line; Add 10% today
+        // beside it only for a play (Fable, 30 Dec: for an app left or busy, more for today feeds it), else past NEAR as ever.
+        const used = Math.min(100, Math.round(person.count / cap * 100)), who = hub.people.find(item => item.id === person.id), lead = leads.get(person.id), ends = lead ? Math.min(100, Math.round(lead.end / cap * 100)) : 0;
+        const more = who && (person.count >= cap * NEAR || (lead?.kind === 'playing' && !!lead.out));
         return <li key={person.id}><div className="level-head"><span>{link}</span><span className="muted small">about {roughly(person.count)} of {cap.toLocaleString()}{person.extra ? `, ${person.extra.toLocaleString()} added today` : ''}</span></div>
-          <span className="bar" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} aria-label={`${name}: ${used}% of their daily limit`}><i style={{width: `${used}%`}}/></span>
-          {who && person.count >= cap * NEAR && <div className="today-more"><AddToday person={who} live={live} toast={toast}/></div>}</li>;})}{open && uncounted && <li className="muted small">Others: too few to count yet</li>}</ul></>}
+          <span className="bar" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} aria-label={`${name}: ${used}% of their daily limit used${lead && ends > used ? `, about ${ends}% ${leadTo(lead)}` : ''}`}>{lead && ends > used && <b className="pace" style={{width: `${ends}%`}}/>}<i style={{width: `${used}%`}}/></span>
+          {lead?.out ? <p className="today-pace lead-line">{leadSaid(lead, Date.now() / 1000, 'their')}</p> : null}
+          {more && <div className="today-more"><AddToday person={who} live={live} toast={toast}/></div>}</li>;})}{open && uncounted && <li className="muted small">Others: too few to count yet</li>}</ul></>}
       {open && apps.length > 0 && <><h4>By app</h4><ul>{apps.map(app => {const name = APP_NAMES[app.app] ?? app.app; return line(app.app, name, name, app.count, total, app.app === 'other' ? 'Posters and the like, asked for by apps that don’t say which they are.' : undefined);})}</ul></>}
       <button type="button" className="link small today-toggle" aria-expanded={open} onClick={() => setAsked(!open)}>{open ? 'Show less' : 'Show everyone, apps and the budget'}</button>
     </div>
@@ -2247,6 +2272,18 @@ function Today({props, live}: {props: EditorProps; live: Live}) {
       </div>
     </>}
   </section>;
+}
+/* A member's own bar under You, Daily limit (worker/api.ts, state, ownToday; owner, 30 Dec: learned:D-CO-5): how much of their limit today
+   has used, with their lead's faint stretch and, when it runs out their limit, its line in their words (src/data.ts, leadSaid). Shares of
+   their own limit alone: never a count, never the hub's budget (learned:D-UI-1). Drawn again every 30 seconds, so "in about 5 hours"
+   counts down. */
+function OwnToday({hub}: {hub: Hub}) {
+  const [now, setNow] = useState(Date.now()); useEffect(() => {const timer = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(timer);}, []);
+  const own = hub.ownToday;
+  if (!own) return null;
+  const {used, lead} = own, ends = lead && lead.ends > used ? lead.ends : 0, whole = lead ? {...lead, end: 0} : null;
+  return <div className="own-today"><span className="bar" role="progressbar" aria-valuenow={used} aria-valuemin={0} aria-valuemax={100} aria-label={`Today: ${used}% of your daily limit used${whole && ends ? `, about ${ends}% ${leadTo(whole)}` : ''}`}>{ends > 0 && <b className="pace" style={{width: `${ends}%`}}/>}<i style={{width: `${used}%`}}/></span>
+    {whole?.out ? <p className="lead-line">{leadSaid(whole, now / 1000, 'your')}</p> : null}</div>;
 }
 /* The accents' names, as the swatches are read out (Account, Appearance). */
 const ACCENT_NAMES: Record<string, string> = {violet: 'Violet', amber: 'Amber', sky: 'Sky', teal: 'Teal', rose: 'Rose'};
@@ -2986,7 +3023,7 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       <h3 className="sub">Watching</h3>
       <FindMe hub={hub} live={live} toast={toast} me={id}/>
       <TogetherCard hub={hub} live={live} toast={toast} me={id}/>
-      <div className="card settings"><DailyLimit {...editor(page, hub.groups.find(item => item.id === person.groupId), person, true)}/></div>
+      <div className="card settings"><DailyLimit {...editor(page, hub.groups.find(item => item.id === person.groupId), person, true)}/><OwnToday hub={hub}/></div>
       <h3 className="sub">Signing in</h3>
       <div className="card settings">
         <Setting title="Password" hint="For this page. Your apps use their own password, under Connect."><button type="button" className="ghost small" onClick={() => setChanging(true)}>Change</button></Setting>

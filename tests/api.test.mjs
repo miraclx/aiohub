@@ -848,7 +848,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   await say('/Sessions/Playing/Stopped', {ItemId: 'ep-7', PositionTicks: 1500 * 1e7}, 'Lagos');
   let seen; for (let i = 0; i < 20 && (seen = (await owner('GET', '/api/activity')).body.sittings[0])?.position !== 1500; i++) await new Promise(done => setTimeout(done, 150));
   assert.ok(seen.since >= held.since, 'stopped at, from the stop');
-  assert.ok(seen.started > 0 && seen.started <= held.since); assert.ok(seen.played > 0 && seen.played <= held.since, 'last played when it was paused, not at the stop (learned:D-ON-1)'); assert.deepEqual({...seen, started: 0, updated: 0, since: 0, idle: 0, played: 0}, {person: 'ada', item: 'ep-7', started: 0, played: 0, moved: 0, title: 'Harbor Lights', detail: 'Season 2 · Episode 4', position: 1500, duration: 3000, device: 'Test · Living room', playing: 0, paused: 0, since: 0, updated: 0, art: 'show-3', place: 'Lagos, NG', net: 'Example Fibre, Inc.', parts: '0-700', pauses: 0, idle: 0}, 'an episode is pictured by its show, and kept where it was last reported from');
+  assert.ok(seen.started > 0 && seen.started <= held.since); assert.ok(seen.played > 0 && seen.played <= held.since, 'last played when it was paused, not at the stop (learned:D-ON-1)'); assert.equal(seen.sent, 4, 'every report its app sent in the sitting, for its own rate (learned:D-CO-5)'); assert.deepEqual({...(({sent: _, ...rest}) => rest)(seen), started: 0, updated: 0, since: 0, idle: 0, played: 0}, {person: 'ada', item: 'ep-7', started: 0, played: 0, moved: 0, title: 'Harbor Lights', detail: 'Season 2 · Episode 4', position: 1500, duration: 3000, device: 'Test · Living room', playing: 0, paused: 0, since: 0, updated: 0, art: 'show-3', place: 'Lagos, NG', net: 'Example Fibre, Inc.', parts: '0-700', pauses: 0, idle: 0}, 'an episode is pictured by its show, and kept where it was last reported from');
   assert.equal((await guest('GET', '/api/activity')).body.sittings.length, 1); assert.equal((await stranger('GET', '/api/activity')).status, 401);
   // A report that names its title as `itemId`, as AIOMetadata takes it too, is noted; one whose title the person's server will not
   // name then is noted all the same, with no name until a later report's look-up gives one; neither is ever lost (learned:L-RP-05:
@@ -3017,6 +3017,124 @@ test('a member’s own notifications, in words: nearing the daily limit (the sha
     assert.deepEqual(sent.filter(one => one[1] !== 'paused').map(one => one[1]), ['near'], 'and her 80% as ever (the limit came after 15:55)');
   }
 });
+test('a person’s lead (learned:D-CO-5): their bar’s stretch while playing, with an app left, with apps busy while nothing plays, or none; the busy rule quiet after an Odin play, in the day’s first half hour and early in an hour; the line in their words and the manager’s; the busy notification once a day for each limit; the last-play warning', async () => {
+  const {leadOf, leadSaid, leadTo, busyOf, leadRate, BUSY_FOR, BUSY_LONG} = await bundled("export {leadOf, leadSaid, leadTo, busyOf, leadRate, BUSY_FOR, BUSY_LONG} from './src/data';");
+  const {linesOf, pick, lastPlay, lastPlayNote} = await bundled("export {linesOf, pick, lastPlay, lastPlayNote} from './worker/members';");
+  const day = Date.UTC(2026, 11, 9) / 1000, T = (h, m = 0, s = 0) => day + h * 3600 + m * 60 + s, quiet = {now: 0, last: 0, before: 0};
+  const play = (more = {}) => ({person: 'ada', item: 'ep', device: 'Strand · Mac', title: 'Severance', started: T(18), updated: T(18, 30), played: T(18, 30), playing: 1, paused: 0, position: 1800, duration: 3000, sent: 180, ...more});
+  // A play's own rate: its reports over its time once it has 5 minutes; 6 a minute before then.
+  assert.equal(leadRate(play()), 6); assert.equal(leadRate(play({sent: 348})), 11.6); assert.equal(leadRate(play({updated: T(18, 4), sent: 40})), 6, 'under 5 minutes: 6');
+  // Playing: to where it ends, 20 minutes on at its own rate: 120 more. Short of the limit, no line; near it, the line.
+  const at = T(18, 30, 0);
+  assert.deepEqual(leadOf({count: 500, limit: 1000, plays: [play()]}, at), {kind: 'playing', title: 'Severance', devices: ['Strand · Mac'], end: 620, until: T(18, 50), out: 0});
+  const close = leadOf({count: 940, limit: 1000, plays: [play()]}, at);
+  assert.deepEqual([close.kind, close.end, close.out], ['playing', 1060, T(18, 40)]);
+  assert.equal(leadSaid(close, at, 'their'), 'At this pace, their limit runs out before Severance ends.'); assert.equal(leadSaid(close, at, 'your'), 'At this pace, your limit runs out before Severance ends.');
+  assert.equal(leadTo(close), 'by the end of Severance');
+  // Its position moves on by the time since it was last heard playing; a pause under 10 minutes is still watching.
+  assert.equal(leadOf({count: 500, limit: 1000, plays: [play()]}, at + 60).end, 614);
+  assert.equal(leadOf({count: 500, limit: 1000, plays: [play({paused: 1, since: T(18, 25), updated: T(18, 30)})]}, at).kind, 'playing');
+  // Left: paused 10 minutes or more, or saying it plays from one spot that long: to the reset (00:00 UTC) at its own rate.
+  const left = leadOf({count: 500, limit: 1000, plays: [play({paused: 1, since: T(18, 15)})]}, at);
+  assert.deepEqual([left.kind, left.until, left.devices, left.end, left.out], ['paused', T(24), ['Strand · Mac'], Math.round(500 + 6 * 330), T(19, 53, 20)]);
+  assert.equal(leadSaid(left, at, 'their'), 'Strand on their Mac is left paused. Leaving the player saves their limit, which runs out in about an hour at this pace.');
+  assert.equal(leadSaid(left, at, 'your'), 'Strand on your Mac is left paused. Leave the player to save your limit, which runs out in about an hour at this pace.');
+  assert.equal(leadTo(left), 'by the time it starts again');
+  assert.equal(leadOf({count: 500, limit: 1000, plays: [play({still: T(18, 15)})]}, at).kind, 'stuck');
+  // Playing with another left: the left one adds its rate for the play's minutes, to the play's end.
+  assert.equal(leadOf({count: 500, limit: 1000, plays: [play(), play({item: 'film', device: 'Odin · iPad', paused: 1, since: T(17), started: T(16), sent: 1740})]}, at).end, 500 + 120 + Math.round(11.6 * 20));
+  // None: no limit, past it, a title of no length, nothing on.
+  for (const none of [{limit: 0}, {count: 1000}, {plays: [play({duration: 0})]}, {plays: [play({updated: T(17)})]}]) assert.equal(leadOf({count: 500, limit: 1000, plays: [play()], ...none}, at), null, JSON.stringify(none));
+  // Busy while nothing plays: 30 minutes at 10 a minute or more, by the hour counts, with no report of a play of theirs then.
+  const hours = (h, m, now, last, before = 0) => ({now, last, before, at: T(h, m)});
+  assert.equal(busyOf(hours(7, 40, 1600, 3041), []), 1600 * 30 / 40 / 30, 'a loop: 40 a minute');
+  const busy = leadOf({count: 2000, limit: 16000, hours: hours(7, 40, 1600, 3041), plays: [], seen: ['Nuvio · Mac']}, T(7, 40));
+  assert.deepEqual([busy.kind, busy.devices, busy.until], ['busy', ['Nuvio · Mac'], T(24)]); assert.ok(busy.out > T(7, 40) && busy.out < T(14));
+  assert.equal(leadSaid(busy, T(7, 40), 'their'), 'Nuvio on their Mac is busy while nothing plays. Leaving that screen or closing the app saves their limit, which runs out in about 6 hours at this pace.');
+  assert.equal(leadSaid(busy, T(7, 40), 'your'), 'Nuvio on your Mac is busy while nothing plays. Leave that screen or close the app to save your limit, which runs out in about 6 hours at this pace.');
+  assert.equal(leadSaid({...busy, devices: ['Nuvio · Mac', 'Odin · iPad']}, T(7, 40), 'their').split('. ')[0], 'Their apps are busy while nothing plays');
+  // Fable's three false alarms stay quiet (30 Dec):
+  // - after an Odin play: 18:00 to 18:58, about 743 in the hour; 30 minutes on, the last half hour holds the hour's tail alone.
+  const odin = [play({device: 'Odin · iPad', started: T(18), updated: T(18, 58)})];
+  assert.equal(busyOf(hours(19, 10, 20, 743), odin), 0, 'a play reported in the last half hour'); assert.equal(busyOf(hours(19, 29, 30, 743), odin), 0, 'its tail alone');
+  assert.equal(busyOf(hours(19, 15, 20, 1024), [play({started: T(18), updated: T(18, 40)})]), 0, 'even a busy hour of play, 35 minutes on');
+  // - the day's first hour: 100 of browsing by 00:10 (nothing said before the day is half an hour old), and 100 by 00:30.
+  assert.equal(busyOf(hours(0, 10, 100, 0), []), 0); assert.equal(busyOf(hours(0, 30, 100, 0), []), 0);
+  // - early in an hour: one request counted in twenty in the first 2 minutes, after a quiet hour.
+  assert.equal(busyOf(hours(9, 2, 20, 60), []), 0);
+  // And the long one, for someone with nothing left to save: 2 hours, each whole hour at the pace.
+  assert.ok(busyOf(hours(8, 30, 1500, 3000, 3000), [], BUSY_LONG) > 0); assert.equal(busyOf(hours(8, 30, 1500, 300, 3000), [], BUSY_LONG), 0);
+  assert.equal(BUSY_FOR, 1800);
+  // The words: curly apostrophes, no dashes, no clock time.
+  for (const line of [close, left, busy].flatMap(one => [leadSaid(one, at, 'their'), leadSaid(one, at, 'your')])) assert.ok(!/['—–]|\d:\d\d/.test(line), line);
+  // The member's notification for apps busy while nothing plays: under the paused switch, at the moment it would use up what is left, once a
+  // day for each limit they have that day (Add 10% today makes it another); with nothing left to save, once busy 2 hours.
+  const ada = {id: 'ada', count: 2000, limit: 16000, needs: []}, nuvio = {pace: 40, long: false, devices: ['Nuvio · Mac']};
+  const said = lines => lines.map(line => [line.kind, line.key, line.title, line.body, line.open]);
+  assert.deepEqual(said(linesOf({...ada, busy: nuvio}, T(7, 40))), [['paused', 'busy 2026-12-09 16000', 'Your Apps', 'Nuvio on your Mac is busy while nothing plays. Leave that screen or close the app to save your daily limit.', '#/me/connect']]);
+  assert.deepEqual(linesOf({...ada, busy: {...nuvio, pace: 10}}, T(1)), [], '10 a minute for 23 hours: 13,800, short of the 14,000 left');
+  assert.deepEqual(said(linesOf({...ada, limit: 0, busy: nuvio}, T(7, 40))), [], 'no limit, not 2 hours yet');
+  assert.deepEqual(said(linesOf({...ada, limit: 0, busy: {...nuvio, long: true, devices: []}}, T(7, 40))).map(line => line[3]), ['Your apps are busy while nothing plays. Leave that screen or close the app if you’re done.']);
+  let kept = {}; const step = (lines, time) => {const got = pick(lines, kept, time); kept = got.kept; return got.send.map(line => line.key);};
+  assert.deepEqual(step(linesOf({...ada, busy: nuvio}, T(7, 40)), T(7, 40)), ['busy 2026-12-09 16000']); assert.deepEqual(step(linesOf({...ada, busy: nuvio}, T(7, 55)), T(7, 55)), [], 'once');
+  assert.deepEqual(step(linesOf({...ada, count: 14000, limit: 17600, busy: nuvio}, T(11, 55)), T(11, 55)), ['busy 2026-12-09 17600'], 'more added, still busy: told again');
+  for (const away of [{paused: true}, {left: true}]) assert.deepEqual(linesOf({...ada, ...away, busy: nuvio}, T(7, 40)), [], JSON.stringify(away));
+  // The last-play warning, as a play starts (worker/front.ts, lastPlayed): what it needs against what is left, with the one-in-twenty
+  // margin above a small limit, and none below it; in their words, for every app.
+  assert.equal(lastPlay(150, 200, true), true, '150 give or take about 53'); assert.equal(lastPlay(150, 210, true), false); assert.equal(lastPlay(150, 160, false), false, 'counted exactly');
+  assert.equal(lastPlay(150, 0, false), false, 'past it already: the gate says so');
+  assert.deepEqual(lastPlayNote('Severance'), {title: 'Daily Limit', body: 'Severance is likely your last play today. Your daily limit runs out while it plays, and it still plays to the end.', open: '#/me/you'});
+});
+/* 29 Dec, replayed from what was saved of it (learned:D-CO-5; the Workers logs' count of one person's requests by UTC hour, every request; their
+   plays as the hub noted them; their limit of 16,000 with 12,800 added at 11:55 and 1,600 at 14:13). A quarter hour at a time: the stretch
+   and its line as the manager's page would have had them, and the notifications. Two counts: the logs' own, and the hub's estimate, about
+   3.6% higher by evening (one request counted in twenty; the gate turned that person's reports away from 19:35, so the count it held them
+   to reached 30,400 then, which is why their paused Strand's sitting was last noted at 19:31:44; Fable, 30 Dec, change 1). */
+test('29 Dec replayed: the morning’s busy app said from 00:30, the paused Strand’s line from 17:15 to the run-out, gone only while it played, and the limit told again when reached after more was added', async () => {
+  const {leadOf, busyOf, BUSY_FOR, BUSY_LONG} = await bundled("export {leadOf, busyOf, BUSY_FOR, BUSY_LONG} from './src/data';");
+  const {linesOf, pick} = await bundled("export {linesOf, pick} from './worker/members';");
+  const HOURS = [1888, 3756, 1714, 311, 328, 549, 696, 3041, 3796, 1754, 1158, 1961, 2955, 1633, 451, 1394, 1009, 345, 363, 409, 391, 2385, 0, 0];
+  const day = Date.UTC(2026, 11, 29) / 1000, T = (h, m = 0, s = 0) => day + h * 3600 + m * 60 + s, fmt = t => new Date(t * 1000).toISOString().slice(11, 16);
+  const run = scale => {
+    const countAt = t => {const into = t - day, h = Math.floor(into / 3600); return scale * (HOURS.slice(0, h).reduce((a, b) => a + b, 0) + HOURS[h] * (into - h * 3600) / 3600);};
+    const hoursAt = t => {const into = t - day, h = Math.floor(into / 3600); return {now: scale * HOURS[h] * (into - h * 3600) / 3600, last: h >= 1 ? scale * HOURS[h - 1] : 0, before: h >= 2 ? scale * HOURS[h - 2] : 0, at: t};};
+    const limitAt = t => 16000 + (t >= T(11, 55) ? 12800 : 0) + (t >= T(14, 13) ? 1600 : 0);
+    // The night before's last play, and the day's: a film twice, then episodes one after another; each heard from its start to its last report.
+    const night = {person: 'p', item: 'film', device: 'Strand · Mac', title: 'A film', started: T(-1, 20), updated: T(-1, 53, 59), played: T(-1, 53, 59), playing: 0, paused: 0, position: 2580, duration: 2580};
+    const DAY = [[[12, 14, 46], [13, 4, 45], 2580], [[13, 4, 56], [14, 12, 33], 3480], [[14, 13, 27], [14, 29, 15], 1440], [[14, 29, 22], [14, 29, 32], 1440], [[14, 29, 46], [14, 55, 55], 1440], [[14, 56, 2], [15, 22, 20], 1440], [[15, 22, 40], [15, 51, 32], 1440], [[15, 52, 0], [16, 22, 25], 1440], [[16, 22, 32], [16, 46, 11], 1440]];
+    const others = t => DAY.flatMap(([from, to, duration], n) => {const a = T(...from), b = T(...to); return t < a ? [] : [{person: 'p', item: `e${n}`, device: 'Strand · Mac', title: 'A show', started: a, updated: Math.min(t, b), played: Math.min(t, b), playing: t <= b ? 1 : 0, paused: 0, position: Math.min(duration, Math.min(t, b) - a), duration, sent: Math.round((Math.min(t, b) - a) / 10)}];});
+    // The episode left on Strand on the Mac: opened 16:46:54, paused at 16:51:50, played 19:07:50 to 19:11:29 (56 to 274), paused there; a
+    // report every ten seconds throughout, noted every ten minutes while paused.
+    const strand = t => {
+      const started = T(16, 46, 54); if (t < started) return [];
+      const phase = t < T(16, 51, 50) ? {paused: 0, since: started, position: t - started, updated: t} : t < T(19, 7, 50) ? {paused: 1, since: T(16, 51, 50), position: 240, updated: t - (t - T(16, 51, 50)) % 600}
+        : t < T(19, 11, 29) ? {paused: 0, since: T(19, 7, 50), position: 56 + (t - T(19, 7, 50)), updated: t} : {paused: 1, since: T(19, 11, 29), position: 274, updated: t - (t - T(19, 11, 29)) % 600};
+      return [{person: 'p', item: 'ep14', device: 'Strand · Mac', title: 'A show', started, playing: 1, played: phase.paused ? phase.since : t, duration: 1440, sent: Math.round((phase.updated - started) / 10), ...phase}];
+    };
+    let kept = {}; const said = [], told = [];
+    for (let t = T(0, 15); t <= T(21, 0); t += 900) {
+      const plays = [night, ...others(t), ...strand(t)], count = Math.round(countAt(t)), limit = limitAt(t), hours = hoursAt(t);
+      const lead = leadOf({count, limit, hours, plays, seen: [t < T(14, 30) ? 'Nuvio · Mac' : 'Strand · Mac']}, t), pace = busyOf(hours, plays, BUSY_FOR);
+      if (lead?.out) said.push(`${fmt(t)} ${lead.kind}`);
+      const got = pick(linesOf({id: 'p', count, limit, needs: [], ...(pace ? {busy: {pace, long: busyOf(hours, plays, BUSY_LONG) > 0, devices: ['Nuvio · Mac']}} : {})}, t), kept, t); kept = got.kept;
+      told.push(...got.send.map(line => `${fmt(t)} ${line.kind}`));
+    }
+    return {said, told};
+  };
+  const quarters = (from, to, kind) => {const out = []; for (let t = T(...from); t <= T(...to); t += 900) out.push(`${fmt(t)} ${kind}`); return out;};
+  // The logs' count: the loop said from 00:30 until it slowed at 03:00, again from 06:15 to the limit at 09:00, and after 11:55's 12,800 until
+  // the first play at 12:14; the paused Strand from 17:15 to 21:00, gone at 19:15 alone, while it played (that play alone would not have
+  // run it out).
+  const logs = run(1);
+  assert.deepEqual(logs.said, [...quarters([0, 30], [3, 0], 'busy'), ...quarters([6, 15], [8, 45], 'busy'), '12:00 busy', ...quarters([17, 15], [19, 0], 'paused'), ...quarters([19, 30], [21, 0], 'paused')]);
+  // Told: the busy app at 00:30 (8.5 hours ahead of the limit at 09:00) and again once more was added at 11:55, as the loop went on.
+  assert.deepEqual(logs.told, ['00:30 paused', '08:15 near', '09:00 limit', '12:00 paused']);
+  // The hub's own count, which the gate held them to: the Strand's line from 17:15 says the limit comes about 19:43; it came 19:35. Reaching
+  // the raised limit is told now (before, a limit's key held only its day, and nobody heard until a play stopped at 21:03).
+  const hub = run(1.0361);
+  assert.deepEqual(hub.said.filter(one => one >= '17'), [...quarters([17, 15], [19, 0], 'paused'), '19:30 paused']);
+  assert.deepEqual(hub.told.filter(one => one >= '17'), ['19:45 limit']);
+});
 test('a member is told on their devices: nearing their limit, then reaching it, each once that day, to the devices with that kind on, never while they or their group are paused; their manager’s lines go only to the manager', async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, pushed = () => fake.pushed ?? [], day = new Date().toISOString().slice(0, 10);
   const step = async () => {sql(`UPDATE rows_cache SET at = at - 1000 WHERE hub = '${hubId}' AND kind = 'needs'`); assert.equal((await fetch(`${BASE}/api/__test/step?name=needs`, {method: 'POST'})).status, 200);};
@@ -3726,9 +3844,12 @@ test('requests are counted per day, hub and app, and per person, never what; the
   // (And how much of the count came in each UTC hour, h0 to h23, for Today's pace: learned:D-CO-4. Counts, never what.)
   assert.deepEqual(Object.keys(sql('SELECT * FROM requests LIMIT 1')[0]).sort(), ['app', 'count', 'day', ...Array.from({length: 24}, (_, hour) => `h${hour}`), 'hub'].sort());
   // Each person's apps on a row of their own, for the daily limits: the day, the hub, the person and a count, with what the manager
-  // added to their limit that day, nothing else. The sign-in itself is nobody's yet.
+  // added to their limit that day, and how much of it came in each UTC hour (their pace now, for their lead: learned:D-CO-5), nothing
+  // else. The sign-in itself is nobody's yet.
   assert.deepEqual(sql(`SELECT person, count FROM requests_people WHERE day = '${day}'`), [{person: 'ben', count: 3}]);
-  assert.deepEqual(Object.keys(sql('SELECT * FROM requests_people LIMIT 1')[0]).sort(), ['count', 'day', 'extra', 'hub', 'person']);
+  assert.deepEqual(Object.keys(sql('SELECT * FROM requests_people LIMIT 1')[0]).sort(), ['count', 'day', 'extra', ...Array.from({length: 24}, (_, hour) => `h${hour}`), 'hub', 'person'].sort());
+  // The same statement adds to their hour's column: the whole day's count is in today's hours.
+  assert.deepEqual(sql(`SELECT ${Array.from({length: 24}, (_, hour) => `h${hour}`).join(' + ')} AS hours, count FROM requests_people WHERE day = '${day}'`), [{hours: 3, count: 3}]);
   // A count deletes nothing: days older than a week go in the day's clear-out (worker/forget.ts, REQUESTS_KEEP; its own test).
   sql(`INSERT INTO requests (day, hub, app, count) VALUES ('${daysAgo(8)}', '${id}', 'Odin', 5), ('${daysAgo(7)}', '${id}', 'Odin', 5); INSERT INTO requests_people (day, hub, person, count) VALUES ('${daysAgo(8)}', '${id}', 'ben', 5), ('${daysAgo(7)}', '${id}', 'ben', 5)`);
   await owner('GET', '/api/state'); await idle();

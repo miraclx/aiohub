@@ -295,13 +295,17 @@ export interface Tier {role: 'next' | 'standby'; failing?: {since: number; why: 
 export const MEMBER_KINDS: readonly {id: string; title: string; optIn?: true}[] = [
   {id: 'near', title: 'Nearing your daily limit'},
   {id: 'limit', title: 'Daily limit reached'},
+  // A play starting that may use up the rest of their daily limit: likely their last today (worker/members.ts, lastPlay; owner, 30 Dec:
+  // learned:D-CO-5).
+  {id: 'last', title: 'Your last play today'},
   {id: 'trakt', title: 'Trakt needs you to sign in again'},
   // Trakt refusing their own account (worker/trakt.ts, ACCOUNT_REFUSED: locked, or a list or the watchlist full), theirs alone to put right.
   {id: 'refused', title: 'Trakt isn’t taking your plays'},
   {id: 'silent', title: 'An app isn’t sending your progress'},
   // A player of theirs left on one spot, paused or saying it plays, and still reporting, that would use up the rest of their daily limit or
-  // has been left 2 hours (worker/members.ts, `paused`; owner, 12 and 25 Dec: learned:D-NT-2).
-  {id: 'paused', title: 'A player left paused'},
+  // has been left 2 hours (worker/members.ts, `paused`; owner, 12 and 25 Dec: learned:D-NT-2); and, widened 30 Dec, their apps busy while
+  // nothing of theirs plays, by the same two moments (learned:D-CO-5).
+  {id: 'paused', title: 'An app left paused or busy'},
   // Watching together (worker/together.ts): asked to join one; and their watch session: for whoever started it, who joined or left and who a
   // title isn't counted for; for everyone else in it, that the starter ended it; for anyone in it, a play refused while it runs, and how to leave,
   // whose play it is now ("Ada is playing ..."), and that they lead it once they take it.
@@ -422,8 +426,9 @@ export interface Hub {
      'other' for an app not known, last) and by person, most first, with what was added to their limit for today (`extra`), and what was
      added to the hub's budget for today (`extra` beside them). Estimates. With them, today's pace (`pace`: worker/requests.ts, paceOf;
      learned:D-CO-4): about where today's count ends (`end`), and when it would reach the budget with what was added (`out`, unix seconds)
-     when it ends past it; null without a budget or before enough of the day is done. */
-  today?: {apps: {app: string; count: number}[]; people: {id: string; count: number; extra?: number}[]; extra?: number; pace?: {end: number; out: number | null} | null};
+     when it ends past it; null without a budget or before enough of the day is done. Each person's last three UTC hours (`hours`: this
+     one, the one before, the one before that), as of `at` (unix seconds), for their lead (leadOf; learned:D-CO-5). */
+  today?: {apps: {app: string; count: number}[]; people: {id: string; count: number; extra?: number; hours?: [number, number, number]}[]; extra?: number; pace?: {end: number; out: number | null} | null; at?: number};
   /* Manager only, when it did: the hub reached its daily budget today (worker/requests.ts, the cap), with what was added for today
      (`today.extra`). Plays wait for the reset; Needs a look says so, with Add 10% today for the hub. */
   reached?: boolean;
@@ -531,6 +536,9 @@ export interface Hub {
   circles?: Circle[]; circleInvites?: CircleInvite[];
   // A member's own Needs a look, on their own page alone (worker/api.ts, state; learned:D-NT-8). Never in the manager's view.
   ownNeeds?: OwnNeed[];
+  /* A member's own, with a daily limit (worker/api.ts, state; owner, 30 Dec: learned:D-CO-5): how much of it today's count has used, as a
+     whole percent, and their lead (leadOf), its end as a percent of the limit too (`ends`), never a count or the hub's budget. */
+  ownToday?: {used: number; lead?: Omit<Lead, 'end'> & {ends: number}};
   // forYouHour: the UTC hour the day's For you picking starts.
   // syncEvery: about how many minutes pass between one person's looks at Trakt while they use their apps (worker/sync.ts, turnEvery;
   // about an hour otherwise). subsource: the hub keeps a SubSource key (worker/api.ts, subsourceKey); never the key itself.
@@ -1956,6 +1964,104 @@ export const inAbout = (seconds: number) => seconds < 3600 ? 'in under an hour' 
 /* Today's pace past the day's limit (worker/requests.ts, paceOf; learned:D-CO-4): when the hub's count would reach it, `out` (unix seconds),
    from `time`, said as a length of time as the reset is. */
 export const paceSaid = (out: number, time: number) => `At today’s pace, it runs out ${inAbout(out - time)}.`;
+/* ---------- A person's lead (owner, 30 Dec: learned:D-CO-5) ---------- */
+/* Where a person's count will be once what they are doing now runs its course, and, when that passes their daily limit (with what was
+   added for today) before the count starts again, the moment it would: the faint stretch on their bar and the one line under it (the
+   manager's Today, By person: src/pages.tsx; their own bar under You), and the rule a member's notification for an app busy while
+   nothing plays goes by (worker/members.ts). Worked out from what is read anyway: their count and its last three UTC hours
+   (worker/requests.ts, hoursAsked), and their sittings as Activity has them. Three cases, in this order:
+   - playing: a sitting of theirs still on (heardNow), playing, or paused under LEAD_HELD (a short break is still watching). The stretch
+     goes to where they will be when it ends: its own rate (leadRate) times what is left of the title, the position moved on by the time
+     since it was last heard playing. Several at once add, to the latest end; anything of theirs left (below) adds its own rate for the
+     same minutes. A title of no known length says nothing.
+   - left: a sitting of theirs still on, paused LEAD_HELD or more, or saying it plays from one spot that long (`still`). To the reset, at
+     its own rate.
+   - busy: nothing of theirs on, and their apps have asked at BUSY_PACE a minute or more for the last BUSY_FOR with no report of a play of
+     theirs in that time (busyOf). To the reset, at that pace.
+   Capped at the reset (00:00 UTC), when the count starts again. None with no limit, or once they are past it (the gate says so then).
+   `end`: the count at the stretch's end; `until`: when that is (unix seconds); `out`: when the count reaches the limit, 0 if it does not
+   before `until`. `devices`: the app or apps it is about (as sittings name them, "Strand · Mac"), for left and busy. */
+export const LEAD_RATE = 6, LEAD_KNOWN = 300, LEAD_HELD = 600, BUSY_PACE = 10, BUSY_FOR = 1800, BUSY_LONG = 7200, BUSY_SEEN = 900;
+export interface LeadPlay extends Heard {title?: string; position: number; duration: number; over?: number | null; since?: number | null; sent?: number; still?: number}
+/* A person's counts in this UTC hour (`now`), the one before (`last`) and the one before that (`before`), as of `at` (unix seconds). */
+export interface LeadHours {now: number; last: number; before: number; at: number}
+export interface Lead {kind: 'playing' | 'paused' | 'stuck' | 'busy'; end: number; until: number; out: number; title?: string; devices: string[]}
+/* A play's own rate, in reports a minute: every report its app sent in it (`sent`: worker/front.ts, note) over its time, once it has
+   LEAD_KNOWN of it; until then LEAD_RATE, about what Strand, Nuvio and the AIOStreams apps send (Odin about twice that). Its own, so an app
+   that changes how often it reports, or one never measured, is read as it is. */
+export const leadRate = (play: {started: number; updated: number; sent?: number}) => play.sent && play.updated - play.started >= LEAD_KNOWN ? play.sent / ((play.updated - play.started) / 60) : LEAD_RATE;
+/* Whether a person's apps are busy while nothing of theirs plays, and at what pace (requests a minute; 0 for no): over the last `span`
+   seconds to `hours.at`, they asked at BUSY_PACE a minute or more by their hour counts (each hour taken as even within itself), with no
+   report of a play of theirs in that time (any sitting heard from: `updated`), and steadily: this hour at that pace once it is ten
+   minutes in (before then the whole last hour), and each whole hour the span covers too. Nothing before the day is `span` old: the
+   hours before 00:00 UTC are another day's. Strict on purpose (Fable, 30 Dec): the hour after an Odin play holds a play's worth, a
+   few minutes of browsing in the day's first hour would read as a day's runaway, and one request counted in twenty early in an hour
+   reads as twenty. */
+export function busyOf(hours: LeadHours | undefined, plays: {updated: number; undone?: number | boolean | null}[], span = BUSY_FOR): number {
+  if (!hours) return 0;
+  const into = ((hours.at % 3600) + 3600) % 3600, sinceDay = ((hours.at % 86400) + 86400) % 86400;
+  if (sinceDay < span || span > into + 7200) return 0;
+  if (plays.some(play => !play.undone && play.updated > hours.at - span)) return 0;
+  let got = 0, rest = span;
+  for (const [count, length] of [[hours.now, into], [hours.last, 3600], [hours.before, 3600]]) {const take = Math.min(rest, length); if (length > 0) got += count * take / length; rest -= take;}
+  const steady = (into >= 600 ? hours.now >= BUSY_PACE * into / 60 : hours.last >= BUSY_PACE * 60) && (span <= into + 3600 || hours.last >= BUSY_PACE * 60);
+  const pace = got / (span / 60);
+  return steady && pace >= BUSY_PACE ? pace : 0;
+}
+/* Their lead now (`time`: when their count was read, unix seconds); `seen`: their apps seen in the last BUSY_SEEN, for naming a busy one. */
+export function leadOf(person: {count: number; limit: number; hours?: LeadHours; plays: LeadPlay[]; seen?: string[]}, time: number): Lead | null {
+  if (!(person.limit > 0) || person.count >= person.limit) return null;
+  const reset = time + untilReset(time), on = person.plays.filter(play => heardNow(play, time));
+  const rests = (play: LeadPlay) => play.paused ? time - (play.since ?? time) >= LEAD_HELD : !!play.still && time - play.still >= LEAD_HELD;
+  const left = on.filter(rests), playing = on.filter(play => !rests(play)).map(play => {
+    const whole = play.over || play.duration, at = play.position + (play.paused ? 0 : Math.max(0, time - play.updated));
+    return {play, to: whole > 0 ? Math.min(reset, time + Math.max(0, whole - at)) : 0};
+  }).filter(one => one.to > time);
+  const devicesOf = (plays: LeadPlay[]) => [...new Set(plays.map(play => play.device))];
+  let flows: {rate: number; to: number}[], lead: Pick<Lead, 'kind' | 'title' | 'devices'>, until = reset;
+  if (playing.length) {
+    const last = playing.reduce((a, b) => b.to > a.to ? b : a); until = last.to;
+    flows = [...playing.map(one => ({rate: leadRate(one.play), to: one.to})), ...left.map(play => ({rate: leadRate(play), to: until}))];
+    lead = {kind: 'playing', title: last.play.title ?? '', devices: devicesOf(playing.map(one => one.play))};
+  } else if (left.length) {
+    flows = left.map(play => ({rate: leadRate(play), to: reset}));
+    lead = {kind: left.some(play => play.paused) ? 'paused' : 'stuck', devices: devicesOf(left)};
+  } else {
+    const pace = busyOf(person.hours, person.plays);
+    if (!pace) return null;
+    flows = [{rate: pace, to: reset}]; lead = {kind: 'busy', devices: [...new Set(person.seen ?? [])]};
+  }
+  const end = person.count + flows.reduce((sum, flow) => sum + flow.rate * (flow.to - time) / 60, 0);
+  // When it reaches the limit: through each stretch of time in which the same flows run, in order.
+  let out = 0;
+  if (end >= person.limit) {
+    let count = person.count, from = time;
+    for (const to of [...new Set(flows.map(flow => flow.to))].sort((a, b) => a - b)) {
+      const rate = flows.filter(flow => flow.to >= to).reduce((sum, flow) => sum + flow.rate, 0) / 60;
+      if (rate > 0 && count + rate * (to - from) >= person.limit) {out = Math.round(from + (person.limit - count) / rate); break;}
+      count += rate * (to - from); from = to;
+    }
+  }
+  return {...lead, end: Math.round(end), until, out};
+}
+/* An app as a person's line names it: "Strand on their Mac" ("on your Mac" on their own page and in their notifications); with no
+   device known, "One of their apps". */
+export const appOn = (device: string, whose: 'their' | 'your') => {const [app, on] = device.split(' · '); return !device ? `One of ${whose} apps` : on ? `${app || 'An app'} on ${whose} ${on}` : app;};
+/* The one line under a person's bar when their lead runs out their limit (`lead.out`), said as a length of time as the reset is
+   (learned:D-CO-2): to whoever runs the hub ('their'), or to them on their own page ('your'). Playing: before what they watch ends (Add 10%
+   today beside it, on the manager's page). An app left or busy: the app first and what stops it (Fable, 30 Dec), the player for one left in
+   it (only the player screen reports: owner, 12 Dec), that screen or the app for one busy with nothing playing. */
+export function leadSaid(lead: Lead, time: number, whose: 'their' | 'your') {
+  if (lead.kind === 'playing') return `At this pace, ${whose} limit runs out before ${lead.title || 'this play'} ends.`;
+  const one = lead.devices.length === 1, app = one ? appOn(lead.devices[0], whose) : `${whose === 'your' ? 'Your' : 'Their'} apps`;
+  const state = `${one ? 'is' : 'are'} ${lead.kind === 'busy' ? 'busy while nothing plays' : lead.kind === 'stuck' ? 'stopped at the same spot' : 'left paused'}`;
+  const busy = lead.kind === 'busy', when = `runs out ${inAbout(lead.out - time)} at this pace`;
+  return whose === 'your' ? `${app} ${state}. ${busy ? 'Leave that screen or close the app' : 'Leave the player'} to save your limit, which ${when}.`
+    : `${app} ${state}. ${busy ? 'Leaving that screen or closing the app' : 'Leaving the player'} saves their limit, which ${when}.`;
+}
+/* Where the stretch goes, for a screen reader beside the share used: "about 100% by the end of Attack on Titan", or by the reset. */
+export const leadTo = (lead: Lead) => lead.kind === 'playing' && lead.title ? `by the end of ${lead.title}` : lead.kind === 'playing' ? 'by the end of this play' : 'by the time it starts again';
+
 /* The hub's database past 70% of today's reads (worker/reads.ts): on Needs a look and told once a day, `when` the day starts again
    (inAbout). Every hub on this copy shares the database, so it is the copy's day, whichever hub reads most. */
 // The Today card's line, on the Free plan, whatever the share: so the manager can see the day coming before it is a Needs a look line.

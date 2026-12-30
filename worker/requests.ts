@@ -160,25 +160,32 @@ export async function count(env: Env, request: Request) {
   }
   if (to && add) {
     const kept = tallies.get(tallyKey(to.hub, to.person)); if (kept?.day === day) kept.count += add;
-    statements.push(env.DB.prepare('INSERT INTO requests_people (day, hub, person, count) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (day, hub, person) DO UPDATE SET count = requests_people.count + excluded.count').bind(day, to.hub, to.person, add));
+    // Their UTC hour's column too, in the same statement (migrations/0129_person_hours.sql: their pace now, for their lead: src/data.ts, leadOf).
+    const hour = HOURS[new Date(at).getUTCHours()];
+    statements.push(env.DB.prepare(`INSERT INTO requests_people (day, hub, person, count, ${hour}) VALUES (?1, ?2, ?3, ?4, ?4) ON CONFLICT (day, hub, person) DO UPDATE SET count = requests_people.count + excluded.count, ${hour} = requests_people.${hour} + excluded.${hour}`).bind(day, to.hub, to.person, add));
   }
   await env.DB.batch(statements);
 }
 
-/* For a hub's manager (api.ts, state; needsNow): today's rows, this hub's per app and per person. */
-export const countsQuery = (env: Env, hub: string) => env.DB.prepare("SELECT hub, app, count, '' AS person, 0 AS extra FROM requests WHERE day = ?1 AND hub = ?2 UNION ALL SELECT hub, '', count, person, extra FROM requests_people WHERE day = ?1 AND hub = ?2").bind(today(), hub);
-export type CountRow = {hub: string; app: string; count: number; person: string; extra?: number};
+/* A person's count in this UTC hour (`hn`), the one before (`hp`) and the one before that (`hq`), as columns of their row today (0 for an
+   hour before the day began): their pace now, for their lead (src/data.ts, leadOf, busyOf; learned:D-CO-5). Read beside the count, in
+   the statement that reads it anyway. */
+export const hoursAsked = (ms = Date.now()) => {const hour = new Date(ms).getUTCHours(), col = (at: number) => at >= 0 ? HOURS[at] : '0'; return `${col(hour)} AS hn, ${col(hour - 1)} AS hp, ${col(hour - 2)} AS hq`;};
+/* For a hub's manager (api.ts, state; needsNow): today's rows, this hub's per app and per person, each person's with their last hours. */
+export const countsQuery = (env: Env, hub: string, ms = Date.now()) => env.DB.prepare(`SELECT hub, app, count, '' AS person, 0 AS extra, 0 AS hn, 0 AS hp, 0 AS hq FROM requests WHERE day = ?1 AND hub = ?2 UNION ALL SELECT hub, '', count, person, extra, ${hoursAsked(ms)} FROM requests_people WHERE day = ?1 AND hub = ?2`).bind(today(ms), hub);
+export type CountRow = {hub: string; app: string; count: number; person: string; extra?: number; hn?: number; hp?: number; hq?: number};
 /* Today on this hub so far, for the manager's Today card (Hub, Status), from the same rows: the hub's own
    requests by app (one line for each app name, however many rows it came in) and by person (only people still on the hub), each
-   with its count, most first, with 'other' (an app not known) last. Estimates, as counted: one in twenty above a small limit. */
+   with its count, most first, with 'other' (an app not known) last. Estimates, as counted: one in twenty above a small limit. Each
+   person's with their last three hours (`hours`: this one, the one before, the one before that), when any has some, for their lead. */
 export function todayOf(rows: CountRow[], hub: string, people: Set<string>) {
-  const apps = new Map<string, number>(), persons = new Map<string, number>(), extras = new Map<string, number>();
+  const apps = new Map<string, number>(), persons = new Map<string, number>(), extras = new Map<string, number>(), hours = new Map<string, [number, number, number]>();
   for (const row of rows) {
-    if (row.person) {if (people.has(row.person)) {persons.set(row.person, (persons.get(row.person) ?? 0) + row.count); if (row.extra) extras.set(row.person, row.extra);}}
+    if (row.person) {if (people.has(row.person)) {persons.set(row.person, (persons.get(row.person) ?? 0) + row.count); if (row.extra) extras.set(row.person, row.extra); if (row.hn || row.hp || row.hq) hours.set(row.person, [row.hn ?? 0, row.hp ?? 0, row.hq ?? 0]);}}
     else if (row.hub === hub && row.app) apps.set(row.app, (apps.get(row.app) ?? 0) + row.count);
   }
   const sorted = (map: Map<string, number>, last = '') => [...map].filter(([, count]) => count > 0).sort((a, b) => Number(a[0] === last) - Number(b[0] === last) || b[1] - a[1] || a[0].localeCompare(b[0]));
-  return {apps: sorted(apps, 'other').map(([app, count]) => ({app, count})), people: sorted(persons).map(([id, count]) => ({id, count, ...(extras.get(id) ? {extra: extras.get(id)} : {})}))};
+  return {apps: sorted(apps, 'other').map(([app, count]) => ({app, count})), people: sorted(persons).map(([id, count]) => ({id, count, ...(extras.get(id) ? {extra: extras.get(id)} : {}), ...(hours.has(id) ? {hours: hours.get(id)} : {})}))};
 }
 /* Who is past their daily limit today, from the same rows: each person with their limit (limitOf) and what was added to it today,
    against their own count. */

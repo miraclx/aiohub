@@ -99,8 +99,11 @@ main { display: block; }
 .card.today { margin-top: 14px; }
 .card.today > p { margin: 8px 0 0; }
 /* Today's pace: the bar's faint stretch to where the day ends at today's pace, under what is used; its line when that is past the budget. */
-.card.today .bar .pace { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 28%, transparent); border-radius: 999px; }
-.card.today .bar i { position: relative; }
+/* (And each person's lead on their bar, By person and their own under You: learned:D-CO-5.) */
+.card.today .bar .pace, .own-today .bar .pace { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 28%, transparent); border-radius: 999px; }
+.card.today .bar i, .own-today .bar i { position: relative; }
+.own-today { padding: 0 0 14px; }
+.own-today > p { margin: 8px 0 0; font-size: 14px; }
 .card.today > p.today-pace { font-size: 14px; }
 .card.today li > p { margin: 4px 0 0; }
 .card.today h4 { margin: 12px 0 6px; font-size: 13px; font-weight: 600; }

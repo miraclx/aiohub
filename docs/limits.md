@@ -36,6 +36,33 @@ that share of their own, so shares may add up to more than 100%. A new hub gives
   and reaches their apps within 20 seconds. Pressed again, it’s **Add 10% more**. Past 80% of their new limit, they hear how much
   is left, and when they reach it, you both hear again.
 
+### Seeing it coming
+
+Each person’s bar on **Hub → Status → Today** has a faint stretch past what they’ve used: where their count will be when what
+they’re doing now runs its course. When that passes their limit before the day starts again, one line under the bar says so:
+
+- While they watch: “At this pace, their limit runs out before The Long Night ends.” with **Add 10% today** beside it. The same line
+  is in **Needs a look**, so Sam can give Theo the ending before it’s needed.
+- With an app left paused: “Strand on their iPad is left paused. Leaving the player saves their limit, which runs out in about 5
+  hours at this pace.” A paused app still asks the hub for its spot every few seconds, and that counts.
+- With an app busy while nothing plays: “Nuvio on their Mac is busy while nothing plays. Leaving that screen or closing the app
+  saves their limit, which runs out in about 8 hours at this pace.” Said once an app of theirs has asked at 10 a minute or more
+  for half an hour with nothing of theirs playing.
+
+Someone whose line shows is listed even with **Today** folded. A play’s pace is its own app’s: about 6 requests a minute for most
+apps, about 12 for Odin.
+
+Theo sees the same bar under **You → Daily limit**, as a share of their own limit with no numbers, and the line in their words:
+“Strand on your iPad is left paused. Leave the player to save your limit, which runs out in about 5 hours at this pace.”
+
+With notifications on, Theo also hears:
+
+- **Your last play today**, as a play starts that will likely use up the rest of the limit: “The Long Night is likely your last
+  play today. Your daily limit runs out while it plays, and it still plays to the end.”
+- **An app left paused or busy**, when an app of theirs, busy while nothing plays, would use up the rest of the limit before
+  midnight UTC: “Nuvio on your Mac is busy while nothing plays. Leave that screen or close the app to save your daily limit.”
+- Reaching the limit again after **Add 10% today**, as well as the first time.
+
 Each person sees their own limit as hours of watching, never the hub’s budget. What they see when it applies is on
 [Press play](playing.md#when-a-limit-applies).
 

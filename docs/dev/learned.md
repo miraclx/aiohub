@@ -1079,6 +1079,63 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   own index (sittings_title) for each request of a person the gate holds that names a title, and one more for a read naming a version.
 - Code: `worker/front.ts` (finishing, front), `tests/api.test.mjs`, `tests/aiom.test.mjs`
 
+### D-CO-5 A person's lead: where their count is headed, said before their limit runs out
+- Decided: 30 Dec, by the owner: of the person's-lead design (.private/evals/person-lead-20261230.md, with members seeing their own bar
+  and the busy-app notification, both proposed by the agent), "if fable thinks yes then sure". Fable's verdict, YES WITH CHANGES, is
+  what was built; its changes are the owner's rule through that answer. Then, 30 Dec, the owner said yes to "let a play already under
+  way finish past the limit" (built on its own branch), which unblocked the warning at a play's start (Fable's changes 5 and 6).
+- Reason: on 29 Dec a person's limit ran out twice with little watched. From 00:00 Nuvio on a Mac, sitting on one show's page, asked
+  the hub up to 63 times a minute and used 16,000 by 09:00; they heard "86% used" at 08:15. In the afternoon Strand on the same Mac was
+  left paused and reported every ten seconds, and the limit came again at about 19:35 by the hub's count; nobody heard, and a play
+  pressed at 21:00 stopped at 21:03 when Strand reached the end of what it had loaded. Both were apps busy with nothing playing,
+  which nothing on the page showed. The Nuvio loop is a Nuvio bug, traced separately (30 Dec): its page for a title opened from the
+  server's own lists reloads itself about once a second. It was no answer of the hub's; the busy-app rule here is the net for it and
+  for whatever app does the same next.
+- Rule:
+  - Counts: each person's row for the day keeps its UTC hours, h0 to h23 (migrations/0129), added by the same upsert that adds to the
+    day, as `requests` got them (D-CO-4); read beside the count by the statements that read it already (countsQuery, the member's own),
+    as this hour, the one before and the one before that. Each sitting keeps `sent`, every report its app sent in it, playing or paused,
+    added by the write a note makes anyway. Nothing exempt: every request counts (owner's ruling).
+  - The stretch (src/data.ts, leadOf), in this order: playing (a sitting on, playing or paused under 10 minutes), to where the title
+    ends at the play's own rate; left (paused 10 minutes or more, or saying it plays from one spot that long), to the reset at its own
+    rate; busy (busyOf), to the reset at that pace. Capped at the reset; none with no limit or once past it. A play's rate is its
+    reports over its time once it has 5 minutes, 6 a minute before then (Fable change 3: no per-app table).
+  - Busy (Fable change 2): 30 minutes at 10 a minute or more by the hour counts, each hour taken as even within itself, with no report
+    of a play of theirs in that time; steady (this hour at that pace once it is 10 minutes in, else the whole last hour); nothing before
+    the day is half an hour old. Quiet after an Odin play, in the day's first half hour and early in an hour (Fable's three).
+  - The line, when the stretch passes their limit: playing, "At this pace, their limit runs out before Severance ends." with Add 10%
+    today beside it (Fable change 4: beside the playing line only; Add 10% past 80% stays as it was); an app left or busy leads with
+    the app and what stops it (Fable change 8): "Nuvio on their Mac is busy while nothing plays. Leaving that screen or closing the app
+    saves their limit, which runs out in about 8 hours at this pace." Someone with a line is listed with Today folded.
+  - Members: their own bar under You, Daily limit, shares of their own limit only (no counts, never the hub's budget: D-UI-1), with
+    the same stretch and the line in their words.
+  - Notifications to the person: `paused` widened to apps busy while nothing plays, at the same two moments (it would use up what is
+    left before the reset; or 2 hours busy with nothing left to save), "Leave that screen or close the app" (Fable change 8); and
+    `last`, as a play starts (the report that opens a sitting) that likely uses up the rest: "Severance is likely your last play today.
+    Your daily limit runs out while it plays, and it still plays to the end." Need is 6 a minute for the rest of the title (to the reset
+    at most), with sqrt(19 x need) added above a small limit (one counted in twenty). Every app alike; the resume-after-30-minutes rule
+    is gone (Fable change 5). For the manager, a Needs a look line with Add 10% today, on the page alone: no push and no renamed switch
+    until it has come up for real a few times (Fable change 6).
+  - Mine (agent's own choices): the left case starts at 10 minutes paused for the stretch (the push keeps its 30); the busy push is once
+    a day for each limit that day (when a busy spell began can't be told from hour counts); the long busy rule reads three hour
+    columns; the limit notification comes again when a raised limit is reached (its key holds the limit), found by the trace below; the
+    manager's last-play line is the playing lead's own, with no margin.
+- Evidence (Fable change 1, traced 30 Dec, prod D1 SELECT only and Workers logs, counts and timings only): the paused Strand's sitting
+  was last noted at 19:31:44 while its reports went on every ten seconds to 21:05. From 19:35:12 the gate answered them (1 to 3 ms,
+  against 90 to 220 ms when passed on; the person was not paused, in no watch session, and the hub at about 48,000 of its 68,000): the
+  person's count, as the hub estimates it, had reached their 30,400 then, about 1,060 (3.6%) above the logs' own count. A report the gate
+  answers is dropped before anything is noted (front.ts, gateFor), so the sitting stood still. The playersOf rule was never the cause:
+  its 10 is reports in a fading quarter hour, where a paused Strand holds about 77 to 90. The limit line had been sent at 09:00 with a key
+  holding only the day, so the second time went untold. The design's premise that the limit came at 21:04 was wrong: that was the
+  first file read the gate turned away. Replayed (tests/api.test.mjs, from the logs' hour counts and the sittings): the busy app said
+  from 00:30, 8.5 hours ahead; the paused Strand's line from 17:15 on, gone only while it played from 19:07 to 19:11 (that play alone
+  would not have run it out); by the hub's own count, the line until 19:30 and the limit told at 19:45.
+- Code: `worker/requests.ts` (count, hoursAsked, countsQuery, todayOf), `worker/front.ts` (note: `sents`, lastPlayed),
+  `worker/api.ts` (needsNow: busy; state: ownToday; sittingsOf: `sent`, `still`), `worker/members.ts` (linesOf, pick, lastPlay,
+  lastPlayNote), `src/data.ts` (leadOf, busyOf, leadRate, leadSaid, leadTo, appOn, MEMBER_KINDS), `src/pages.tsx` (leadsOf, lastNeeds,
+  Today, OwnToday), `migrations/0129_person_hours.sql`, `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [limits.md](../limits.md), Seeing it coming.
+
 ## Failover
 
 ### D-FO-1 Tiered readiness: the place on the list is the role
@@ -1238,6 +1295,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   paused Odin, on another Mac since 13:27, had been told, and `pick` sends one line of a kind a person a day, so Strand's was never
   sent. Measured: the hub's kept `told` and `last` keys, the sittings and requests_people rows (counts only).
 - Code: `worker/members.ts`, `worker/needs.ts`, `worker/util.ts` (pausedSql, pausedOf), `src/data.ts` (pausedOf, needsOf), `worker/front.ts` (seatFor, note: `still`), `worker/kept.ts` (DUE), `worker/api.ts` (needsNow, Usage `players`, `paused`, sittingsOf `often`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer), `migrations/0111_sittings_still.sql`
+- Amended 30 Dec (owner, through Fable: learned:D-CO-5): `paused` widens to their apps busy while nothing of theirs plays, under the same
+  switch, now called "An app left paused or busy"; and a new kind, `last`, "Your last play today". The limit line comes again when a
+  raised limit is reached (mine, same entry).
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
 
 ### D-NT-3 A film saved before it was out: told once, when it can be played

@@ -30,16 +30,23 @@
      hours, or minutes under one (src/data.ts, spanSaid).
    Not while they play nothing (`paused`: Pause playing, theirs or their group's, or they left: the one rule, util.ts, pausedOf,
    beside the seat's pausedSql), and never about any of it: every kind here is about playing, and a group's pause is a pause too.
+   - paused, widened (owner, 30 Dec: learned:D-CO-5): their apps busy while nothing of theirs plays (`busy`: src/data.ts, busyOf, at 10 a
+     minute or more for half an hour with no report of a play of theirs), at the same two moments by that pace: "Nuvio on your Mac is busy
+     while nothing plays. Leave that screen or close the app to save your daily limit." That screen or the app, as what stops one differs
+     by app (Fable, 30 Dec). Once a day for each limit they have that day.
    Each kind but the two limits and `paused` at most once a day for each person (by `last`, the kind's last send); the two limits once for
    each day and whole (their key holds both); `paused` once for each player each time it is left; the others once while they stay, as
    Needs a look lines are told, and again only a day after going. Pure: what to send, and what is kept, from what is given. */
-import {inAbout, spanSaid, untilReset} from '../src/data';
+import {appOn, inAbout, spanSaid, untilReset} from '../src/data';
 export const NEAR = 0.8, DAY = 86400;
 /* A player of theirs left on one spot and still reporting often (api.ts, needsNow), by device: since when it has been at that spot and when it
    was last heard (unix seconds), its reports there, and `stuck` when it says it plays (else it is paused). */
 export interface Player {device: string; since: number; heard: number; reports: number; stuck?: boolean}
+/* Their apps busy while nothing of theirs plays (api.ts, needsNow; src/data.ts, busyOf): at what pace (requests a minute) over the last
+   half hour, whether for BUSY_LONG (2 hours) too, and the apps of theirs seen lately ("Nuvio · Mac"). */
+export interface Busy {pace: number; long: boolean; devices: string[]}
 /* `limit`: their daily limit with what was added to it today (0: none); `extra`: what was added today (requests_people, `extra`). */
-export interface Facts {id: string; count: number; limit: number; extra?: number; paused?: boolean; left?: boolean; needs: string[]; refused?: number; players?: Player[]}
+export interface Facts {id: string; count: number; limit: number; extra?: number; paused?: boolean; left?: boolean; needs: string[]; refused?: number; players?: Player[]; busy?: Busy}
 // A player is left once its reports have kept one spot for over LEFT (seconds): a shorter stop is someone stepping away. Told whatever
 // their limit once left LONG.
 export const LEFT = 1800, LONG = 7200;
@@ -50,7 +57,7 @@ const usesUp = (person: Facts, player: Player, time: number) => room(person) && 
 const told = (person: Facts, player: Player, time: number) => time - player.since > LEFT && player.heard > player.since && (usesUp(person, player, time) || time - player.since >= LONG);
 export interface Line {person: string; kind: 'near' | 'limit' | 'trakt' | 'silent' | 'refused' | 'paused'; key: string; title: string; body: string; open: string}
 // A paused player's device as a member reads it: "Strand · Mac" is "Strand on your Mac"; no device, "One of your apps".
-const yourDevice = (device: string) => {const [app, on] = device.split(' · '); return !device ? 'One of your apps' : on ? `${app || 'An app'} on your ${on}` : app;};
+const yourDevice = (device: string) => appOn(device, 'your');
 // What Trakt refusing their account is said as, by its status.
 export const REFUSED_SAID: Record<number, string> = {423: 'Trakt isn’t taking your plays: your Trakt account is locked.', 420: 'Trakt isn’t taking your plays: a list or your watchlist is full on Trakt.'};
 const day = (time: number) => new Date(time * 1000).toISOString().slice(0, 10);
@@ -72,8 +79,23 @@ export function linesOf(person: Facts, time: number): Line[] {
     const how = player.stuck ? 'has been stopped at the same spot for' : 'has been paused for', leave = room(person) ? 'Leave the player to save your daily limit' : 'Leave the player if you’re done';
     line('paused', `paused ${player.device} ${player.since}`, 'Your Apps', `${yourDevice(player.device)} ${how} ${spanSaid(time - player.since)}. ${leave}; you’ll pick up where you left off.`, '#/me/connect');
   }
+  // Their apps busy while nothing plays (owner, 30 Dec: learned:D-CO-5), under the same switch: at the first of the same two moments, by
+  // the same pace over the last half hour, or busy for LONG with none left to save. Once a day for each limit they have that day (Add 10%
+  // today makes it another), as when it began cannot be told from hour counts.
+  const busy = person.busy;
+  if (busy && busy.pace > 0 && (room(person) ? busy.pace / 60 * untilReset(time) >= person.limit - person.count : busy.long)) {
+    const app = busy.devices.length === 1 ? `${yourDevice(busy.devices[0])} is` : 'Your apps are';
+    line('paused', `busy ${day(time)} ${person.limit}`, 'Your Apps', `${app} busy while nothing plays. ${room(person) ? 'Leave that screen or close the app to save your daily limit.' : 'Leave that screen or close the app if you’re done.'}`, '#/me/connect');
+  }
   return out;
 }
+/* - last: a play starting that may use up the rest of their daily limit (owner, 30 Dec, "let a play already under way finish past the
+     limit": yes; learned:D-CO-5), told as it starts (front.ts, note: the report that opens a sitting), once a play, opening You. Its need
+     is LEAD_RATE reports a minute for what is left of the title, to the reset at most; with one request counted in twenty (a limit of
+     EXACT_UNDER or more) it may add about sqrt(19 x need) more than that, so that much is added. Every app alike: a play under way runs
+     to its end, so it is their last of the day. No limit, or past it already: nothing (the gate says so then). */
+export const lastPlay = (need: number, left: number, sampled: boolean) => left > 0 && need + (sampled ? Math.sqrt(19 * need) : 0) >= left;
+export const lastPlayNote = (title: string) => ({title: 'Daily Limit', body: `${title || 'This'} is likely your last play today. Your daily limit runs out while it plays, and it still plays to the end.`, open: '#/me/you'});
 /* What is kept between looks, by person and key (`told`) and by person and kind (`last`). */
 export interface Told {told: Record<string, number>; last: Record<string, number>}
 /* Which of `lines` to send now, and what is kept after: a line already told while it stays is not sent again; nor is a kind sent within a

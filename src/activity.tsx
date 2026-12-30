@@ -12,6 +12,8 @@ import type {Toast} from './ui';
 export interface Noted {art?: string; person: string; item: string; started: number; title: string; detail: string; position: number; duration: number; device: string; playing: number; paused?: number; since?: number; updated: number; place?: string | null; net?: string | null; parts?: string; pauses?: number; idle?: number; over?: number; reached?: number; moved?: number;
   /* Paused and still reporting often: how many requests this pause has used so far (worker/api.ts; the manager's only). */
   used?: number;
+  /* Still on: every report its app sent in it, and, saying it plays from one spot, since when (worker/api.ts, sittingsOf; its lead: src/data.ts, leadOf). */
+  sent?: number; still?: number;
   /* A line of its own for a title marked unwatched after it was played here (worker/front.ts, unmarked): nothing was played in it. */
   undone?: number; reopened?: number;
   /* The version played in this sitting, in brief: its resolution and size ("1080p · 12.4 GB"; worker/front.ts, versionOf), and where it
