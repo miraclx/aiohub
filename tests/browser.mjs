@@ -787,8 +787,8 @@ await openWork(); await work.locator('.group-head p').getByText('Nobody has a sy
         await line.getByText('At this pace, their limit runs out before The Long Night ends.', {exact: true}).waitFor(); assert.equal(await lean.evaluate(el => el.style.width), '100%');
         await adaLi.getByRole('progressbar', {name: 'Ada: 70% of their daily limit used, about 100% by the end of The Long Night', exact: true}).waitFor();
         await adaLi.getByRole('button', {name: 'Add 10% today for Ada'}).waitFor();
-        const last = owner.locator('.card.needs li', {hasText: 'Last play today, likely'}); await last.getByText('Last play today, likely: their limit runs out before The Long Night ends.').waitFor();
-        await last.getByRole('button', {name: 'Add 10% today for Ada'}).waitFor(); assert.ok(!/—/.test(await today.innerText()));
+        const last = owner.locator('.card.needs li.with-action', {hasText: 'Last play today, likely'}); await last.getByText('Last play today, likely: their limit runs out before The Long Night ends.').waitFor();
+        await last.getByRole('button', {name: 'Add 10% today for Ada'}).waitFor(); assert.equal(await last.count(), 1, 'one line'); assert.ok(!/—/.test(await today.innerText()));
         for (const size of SIZES) await looked(owner, '5g-today-lead', ...size, today.locator('xpath=..'));}],
       ['busy', {hours: [10_000, 10_000, 10_000], sittings: [], devices: [{id: 'nuvio-mac', app: 'Nuvio', name: 'Mac', seen: 'now', used: now - 60}]}, async () => {
         if (early) return; // The day's first half hour: never busy (Fable's false alarms; tests/api.test.mjs).
