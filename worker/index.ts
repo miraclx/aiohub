@@ -3,7 +3,7 @@ import {api} from './api';
 import {front} from './front';
 import {failover} from './failover';
 import {STEPS} from './steps';
-import {count, countAs, pick} from './requests';
+import {clipCharge, count, countAs, pick} from './requests';
 import {READS, flush, tracked} from './reads';
 import {streams} from './streams';
 import type {Env} from './util';
@@ -27,7 +27,8 @@ export default {
       }
       // The gate's clip (front.ts, gateFor) from here, not as a plain file: the file server answers a request for part of a file
       // with the whole of it, and iPhone players want the part they asked for. 46 KB, so a few requests a play at most.
-      if (isClip(url.pathname)) return await gateClip(request, env, url.pathname);
+      // Each read counts on the person it was sent to, from its link (requests.ts, clipCharge; learned:D-CO-6).
+      if (isClip(url.pathname)) {clipCharge(env, request, url.searchParams.get('for')); return await gateClip(request, env, url.pathname);}
       // A person's streams (streams.ts), read by their AIOMetadata setup: before the API, which decodes a path, as this one goes on as it came.
       // Counted as the hub's whose streams they are, under AIOMetadata, which asks (requests.ts), as their rows are.
       if (url.pathname.startsWith('/api/streams/')) return await streams(request, env, ctx, url, hub => countAs(request, hub, 'AIOMetadata'));

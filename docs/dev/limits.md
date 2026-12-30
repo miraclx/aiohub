@@ -273,7 +273,8 @@ count starts again at midnight UTC. A play already under way on a device when it
 title, through the hub as before, every request of it counted (front.ts, finishing; learned:D-CO-5): under way is that device's
 latest sitting of the title, on by the one meaning (learned:D-ON-1) or stopped within a minute, and heard playing in the last half
 hour, in the version it plays. The next episode, another title or device, a download, the same title reopened later, and a pause of
-over half an hour carried on meet the gate. The hub at its budget lets one finish the same way. A pause says its own words, and plays its own clip, instead. A limit under 2,000 requests is
+over half an hour carried on meet the gate. The hub at its budget lets one finish the same way. A pause says its own words, and plays its own clip, instead. Every request an app makes counts
+on the person it is for, the clip's own reads too (its link carries who it was sent to, sealed) and posters (learned:D-CO-6). A limit under 2,000 requests is
 counted to the request until it is reached; a larger one is estimated from one request in twenty. People shows who is past theirs,
 and Needs a look has a line for each, with Add 10% today: a tenth of that person's limit more, for today only (kept on their row for
 the day, so it goes by itself at midnight UTC), as often as pressed; Today offers it too beside anyone at 80% of theirs. It reaches
@@ -284,8 +285,8 @@ hour of watching, on days with both), or at 400 requests an hour until three hou
 
 Under the budget, a card says how much of it is used today and how long until the count starts again, then the hub's requests by app and by
 person. The counts are estimates, so it says "about" and rounds them; someone whose apps made only a few requests may have
-no count yet. A poster is fetched without a sign-in, so it counts to the app its user agent names, if that is one signed in
-to the hub; the rest is under Other.
+no count yet. A poster fetched with a sign-in counts on that person and their app, as their other requests do; one fetched
+without counts to the app its user agent names, if that is one signed in to the hub, and the rest is under Other.
 
 When daily limits were numbers of requests, a hub that had any got a daily budget of the largest of them, and each number
 became its share of that budget, rounded to 5% (at least 5%).

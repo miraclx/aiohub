@@ -23,6 +23,11 @@ Newest first. Dates are the commit dates on `main`.
 - **Add several rows at once.** **+ Add a row** now stays open after each pick, so you can add Movies and Shows from Nigeria, a
   ready-made row and a shared list in one go. Each row you add is ticked; tap it again to take it off. Press **Done** to close it. It
   works the same in the country and language lists, on every Home. learned:D-HM-6.
+- **Every request counts on whoever made it.** Two kinds of request went on nobody’s count: an app reading the limit’s message clip
+  (on 29 Dec one app read it about 2,250 times), and posters asked with a sign-in the hub hadn’t looked up yet. Both now count on
+  that person and on the hub’s budget, as the rule says: whatever an app does counts. The clip’s link says who it was sent to,
+  sealed so nobody can read it or make one for someone else. The estimate itself was checked against Cloudflare’s own logs for a
+  week and is unbiased: within 0.4% over 220,000 requests. learned:D-CO-6.
 - **Switching streams counts.** When someone starts a stream and switches to another partway, the hub now keeps every stream they
   started, in order. Activity says them in the details, such as “1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library”, and
   **Hub → Sources** says in amber how often each source’s streams were left for another, and how many of those before they played:

@@ -25,7 +25,7 @@ import {HUB_OWNER, SOURCE_SAID} from './native';
 import {TMDB_OWNER, limitOf as contentLimitOf, unfinished} from './foryou';
 import {marks, spread} from './graph';
 import {where as whereKey} from './places';
-import {EXACT_UNDER, budgetOf, charge, countAs, counting, exact, hubKnown, hubPast, known as knownCount, limitOf, past, shareOf, today, used, whole} from './requests';
+import {EXACT_UNDER, budgetOf, charge, clipLink, countAs, counting, exact, hubKnown, hubPast, known as knownCount, later as whoseLater, limitOf, past, shareOf, today, used, whole} from './requests';
 import type {Facts, Kin, Listed, Pair, Source} from './versions';
 import {airedYears, arranged, canonical, episodeFacts, exchanged, itemFacts, reportedId, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
@@ -185,7 +185,7 @@ const DEFAULT_NAME = 'AIOHub';
 export const forgetHub = (code: string) => hubs.delete(code);
 /* Someone's connections or settings changed: their apps here are looked up again on their next request (other copies within twenty
    seconds). With no person, everyone's on the hub (a group's or the hub's settings saved). */
-export const forgetSeats = (hub: string, person?: string) => {for (const [id, seat] of seats) if (seat.hub === hub && (person === undefined || seat.person === person)) seats.delete(id); for (const key of standbys.keys()) if (key.startsWith(person === undefined ? `${hub}/` : `${hub}/${person}/`)) standbys.delete(key);};
+export const forgetSeats = (hub: string, person?: string) => {for (const map of [seats, whose]) for (const [id, seat] of map) if (seat.hub === hub && (person === undefined || seat.person === person)) map.delete(id); for (const key of standbys.keys()) if (key.startsWith(person === undefined ? `${hub}/` : `${hub}/${person}/`)) standbys.delete(key);};
 // A hub looked up over a minute ago, but not ten, answers this request and is looked up again beside it, so nobody waits for that.
 async function hubOf(env: Env, code: string, ctx: ExecutionContext): Promise<Found | null> {
   const known = hubs.get(code), age = known ? Date.now() - known.at : Infinity;
@@ -249,7 +249,20 @@ async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, row.person, row.jf, upstream, kind) : null;
   if (!answer) return null;
   const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, circle: row.circle ?? '', subs: languagesOf(row.subs), audio: languagesOf(row.audio), mode: modeOf(row.mode), sound: soundOf(row.sound), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), screen: row.ref, app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID, alias: row.alias ?? '', avatar: row.avatar ?? ''};
-  if (seats.size > 2000) seats.clear(); if (!row.circle) seats.set(id, seat); return seat;
+  if (seats.size > 2000) seats.clear(); if (!row.circle) seats.set(id, seat);
+  if (whose.size > 2000) whose.clear(); whose.set(id, seat); return seat;
+}
+/* Whose a request answered before its sign-in is looked up is (a poster, an avatar: front, below), when this copy does not remember the
+   sign-in (`seats`, held): found after the answer, for their count (learned:D-CO-6). Each copy keeps every seat it looked up WHOSE_KEEP,
+   circle ones too (which `seats` never keeps, as they are checked live), for this alone: a profile switched in a circle counts its posters
+   on the profile before until the app's next other request here, at most that long. A sign-in not kept is looked up as the rest of the
+   path does (seatOf), once at a time however many posters ask together (`whoseAsked`): one read for a page of posters, which the app's next
+   request finds kept. */
+const WHOSE_KEEP = 600_000, whose = new Map<string, Seat>(), whoseAsked = new Map<string, Promise<Seat | null>>();
+async function whoseIs(env: Env, hub: string, id: string) {
+  const kept = whose.get(id); if (kept && kept.hub === hub && Date.now() - kept.at < WHOSE_KEEP) return kept;
+  let got = whoseAsked.get(id); if (!got) {got = seatOf(env, hub, id).catch(() => null).finally(() => whoseAsked.delete(id)); whoseAsked.set(id, got);}
+  return got;
 }
 /* Home per request (docs/dev/failover.md, step 5). A person's setup kept ready on each other listed Home server (native.ts, homesReady:
    `aiom@<host>`) holds their settings, their Jellyfin user name and their app password (`client`), and gives the apps the same ids as the
@@ -1558,7 +1571,8 @@ const PLAYS = /\/playbackinfo|\/mediasources|\/download|^\/(videos|audio)\//;
 interface Clip {path: string; video: number; audio: number; whole: number; seconds: number}
 // (`together`: watching together's, whose lines name whoever's play holds the session (together.ts, heldBy), as the note a refused play
 // sends says them: together.ts, refusedPlay.)
-interface Says {lines: [string, string]; video: string; audio: string; clip: Clip; together?: true}
+/* `link`: the clip's link for this person (requests.ts, clipLink), so each read of it counts on them; the clip's plain path without. */
+interface Says {lines: [string, string]; video: string; audio: string; clip: Clip; together?: true; link?: string}
 export const GATE_CLIP = '/api/gate.mp4', LIMIT_CLIP = '/api/limit.mp4', TOGETHER_CLIP = '/api/together.mp4';
 // Each clip as worker/clips.json has it (watching together's, apart: one fixed video for everyone, while the version's name says who
 // leads: together.ts, heldBy).
@@ -1607,7 +1621,7 @@ const gateStreams = (says: Says) => [
   {Type: 'Audio', Index: 1, Codec: 'aac', Profile: 'LC', Channels: 2, ChannelLayout: 'stereo', SampleRate: 48000, BitRate: says.clip.audio, Language: 'und', IsDefault: true, ...flags, Title: says.audio, DisplayTitle: says.audio},
 ];
 // Shaped as their server shapes a version (AIOStreams, through AIOMetadata), with the address of the clip on this site.
-const gateSource = (origin: string, says: Says) => ({Protocol: 'Http', Id: GATE_ID, Path: origin + says.clip.path, DirectStreamUrl: origin + says.clip.path, Type: 'Default', Container: 'mp4', Name: says.lines.join('\n'), IsRemote: true,
+const gateSource = (origin: string, says: Says) => ({Protocol: 'Http', Id: GATE_ID, Path: origin + (says.link ?? says.clip.path), DirectStreamUrl: origin + (says.link ?? says.clip.path), Type: 'Default', Container: 'mp4', Name: says.lines.join('\n'), IsRemote: true,
   RunTimeTicks: says.clip.seconds * 1e7, Bitrate: says.clip.whole, ReadAtNativeFramerate: false, IgnoreDts: false, IgnoreIndex: false, GenPtsInput: false, HasSegments: false, IsInfiniteStream: false, SupportsTranscoding: false,
   SupportsDirectStream: true, SupportsDirectPlay: true, SupportsProbing: false, RequiresOpening: false, RequiresClosing: false, RequiresLooping: false, VideoType: 'VideoFile', MediaAttachments: [],
   Formats: [], RequiredHttpHeaders: {}, MediaStreams: gateStreams(says), DefaultAudioStreamIndex: 1});
@@ -1707,7 +1721,7 @@ function gateFor(url: URL, lower: string, says: Says): Response | null {
   const file = FETCH.exec(lower), unchanging = {...CORS, 'cache-control': 'no-store'};
   if (lower.startsWith('/sessions/playing') || LEGACY.test(lower)) return new Response(null, {status: 204, headers: CORS});
   if (GATE_ANSWER.test(lower)) return new Response(JSON.stringify({MediaSources: [gateSource(url.origin, says)], PlaySessionId: GATE_PLAY + [...crypto.getRandomValues(new Uint8Array(8))].map(byte => byte.toString(16).padStart(2, '0')).join('')}), {status: 200, headers: {'content-type': 'application/json', ...unchanging}});
-  if (file?.[1]) return new Response(null, {status: 302, headers: {...unchanging, location: url.origin + says.clip.path}});
+  if (file?.[1]) return new Response(null, {status: 302, headers: {...unchanging, location: url.origin + (says.link ?? says.clip.path)}});
   if (file?.[2] || PLAYS.test(lower)) return new Response(JSON.stringify({Message: says.lines.join(' ')}), {status: 403, headers: {'content-type': 'application/json', ...unchanging}});
   // A player asks a title's intro and credits times as it opens it: there are none, and nothing is noted (see opened).
   if (SEGMENTS.test(lower)) return new Response(JSON.stringify({Items: [], TotalRecordCount: 0, StartIndex: 0}), {status: 200, headers: {'content-type': 'application/json', ...unchanging}});
@@ -2689,6 +2703,12 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const token = tokenOf(request, url), id = token ? await sha(token) : '', remembered = id ? seats.get(id) : undefined, held = remembered?.hub === hub ? remembered : undefined;
   if (counting(request)) countAs(request, hub, held?.app);
   if (held) {charge(request, hub, held.person, exact(held.limit, knownCount(hub, held.person, held.limit))); whole(request, exact(held.cap, hubKnown(hub, held.cap)));}
+  // A sign-in this copy does not remember, on a request answered before it is looked up (a poster, an avatar): whose it is is found after
+  // the answer, and it counts on them as the rest do (whoseIs). Taken back where the path looks it up itself, or finds a circle's gate.
+  if (token && !held) whoseLater(request, async () => {
+    const seat = await whoseIs(env, hub, id); if (!seat || seat.hub !== hub) return;
+    countAs(request, hub, seat.app); charge(request, hub, seat.person, exact(seat.limit, knownCount(hub, seat.person, seat.limit))); whole(request, exact(seat.cap, hubKnown(hub, seat.cap)));
+  });
   const lower = path.toLowerCase(), base = `${url.origin}/h/${code}`, started = Date.now(), reading = request.method === 'GET' || request.method === 'HEAD';
   // What this request's work after the answer logs says which kind of request it came with (util.ts, routeOf).
   const logged = (what: string, work: Promise<unknown>) => loggedOn(what, work, lower);
@@ -2715,6 +2735,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (token && !held) {
     const gate = await gateOf(env, hub, id);
     if (gate) {
+      whoseLater(request, undefined);
       if (lower === '/sessions/logout' && request.method === 'POST') {await env.DB.prepare('DELETE FROM circle_gates WHERE id = ? AND hub = ?').bind(gate.id, hub).run(); return new Response(null, {status: 204, headers: CORS});}
       if (aioUsers && request.method === 'GET') return json(200, await circleRoster(env, hub, gate.circle, found.name, base));
       if (aioToken && request.method === 'POST') return await circleToken(request, env, hub, found, base, {kind: 'gate', gate}, token, work => ctx.waitUntil(logged('opened', work)));
@@ -2731,6 +2752,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (kept && kept.until > Date.now()) return new Response(null, {status: 302, headers: {...CORS, location: kept.location, 'cache-control': PICTURE_KEEP}});
   if (found.pictures && picture && AIOM_ITEM.test(lower)) return new Response(null, {status: 302, headers: {...CORS, location: found.pictures + path + url.search, 'cache-control': PICTURE_KEEP}});
 
+  if (token) whoseLater(request, undefined);
   const seat = token ? await seatOf(env, hub, id) : null;
   if (token && !seat) return json(401, {Message: 'Unauthorized'});
   if (aioUsers && !seat) return json(401, {Message: 'Unauthorized'});
@@ -2764,7 +2786,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (seat && opening) ctx.waitUntil(logged('shown', noteOpen(env, seat, opening, whenOf(request, env))));
   // Watching together, one play at a time (apart): another title asked to play, or its details opened, while the session's play is
   // live meets the gate too. `gateSays`: either gate, which the rest of this request answers alike.
-  const byId = oneById(url, lower), elsewhere = seat && !says ? await apart(env, hub, seat, lower, byId, work => ctx.waitUntil(logged('together', work))) : null, gateSays = says ?? elsewhere;
+  const byId = oneById(url, lower), elsewhere = seat && !says ? await apart(env, hub, seat, lower, byId, work => ctx.waitUntil(logged('together', work))) : null, gating = says ?? elsewhere;
+  // The gate's clip for them, by a link of their own: each read of it counts on them (requests.ts, clipLink).
+  const linkFor = (path: string) => seat ? clipLink(env, path, hub, seat.person, seat.app, exact(seat.limit, ownSpent), exact(seat.cap, hubSpent)) : Promise.resolve(path);
+  const gateSays = gating ? {...gating, link: await linkFor(gating.clip.path)} : null;
   // A play it refused (its versions or its file; never a title's page): they are told how to play something else (together.ts, refusedPlay).
   if (seat && elsewhere?.together && (GATE_ANSWER.test(lower) || FETCH.test(lower))) ctx.waitUntil(logged('together', refusedPlay(env, hub, seat.person, elsewhere.lines)));
   // Who asked, for the copy owner's own request log at Cloudflare, which blanks sign-ins and ids itself: the person's id within
@@ -2790,7 +2815,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     // The gate's version played from an app still holding it after the pause (or the day) ended: the clip again, never their server.
     if (sameId(MEDIASOURCEID(url), GATE_ID) && FETCH.exec(lower)?.[1]) {
       await clipServed(env, hub, seat.person, id, FETCH.exec(lower)![1]!).catch(() => null);
-      return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: url.origin + GATE_CLIP}});
+      return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: url.origin + await linkFor(GATE_CLIP)}});
     }
     if (seat.kind === VIA && AIOM_PRIVATE.test(lower)) return json(403, {Message: 'Not available here'});
     if (request.method === 'GET' && await rowScoped(seat, url, lower)) return json(200, {Items: [], TotalRecordCount: 0, StartIndex: 0});

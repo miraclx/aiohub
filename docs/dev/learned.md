@@ -1078,6 +1078,36 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Cost: at most the rest of each title under way, in its requests: about 350 an hour of watching on Strand or Nuvio, about 620 on Odin (L-CO-01). One read by the sittings'
   own index (sittings_title) for each request of a person the gate holds that names a title, and one more for a read naming a version.
 - Code: `worker/front.ts` (finishing, front), `tests/api.test.mjs`, `tests/aiom.test.mjs`
+### D-CO-6 Every request an app makes counts on whoever it was for: the gate's clip and posters too
+- Decided: the rule by the owner, 29 Dec: limits count every request apps make, retries included, "whatever they do, they did"; never
+  exempt anything. Two gaps in it found on prod and closed 30 Dec.
+- Found (measured, 23 to 29 Dec, the database's counts against the Workers logs): the one-in-twenty estimate is unbiased. Every request
+  over 24 to 29 Dec: 220,820 counted against 220,012 answered (+0.37%, 0.4 standard deviations of √(19n)), each day within 1.4. A person's
+  count against their own log lines ran a little high (27 to 29 Dec, 24 person-days: +2.2%, 1.6 standard deviations), as posters
+  answered from a remembered sign-in count on them but log no line. Its spread is the sampling's: at a limit of 30,400, about ±760 (2.5%)
+  for one standard deviation, and the gate closes on the limit on average, as the count steps by twenty. Two kinds of request went on
+  nobody's count:
+  - Reads of the gate's clips (/api/limit.mp4, gate.mp4, together.mp4): its link carried nothing of who it was sent to, so each read
+    went on the copy's total alone, not the person's or the hub's. 29 Dec: about 2,250 reads of the limit's clip, one person's app
+    reading it over and over (learned:L-PL-12).
+  - A poster or profile picture asked with a sign-in the running copy did not remember (answered before the sign-in is looked up):
+    on the hub's total, not the person's. 29 Dec: about 1,700 posters carried a sign-in, some of them on copies that did not know it.
+- Rule: each clip link the gate hands out (its version's Path, its file's redirect, the gate's version played again) carries `?for=`,
+  who it was for, sealed with the vault key (util.ts, seal: AES-GCM tied to `clip-for`): the hub, the person, their app, and whether
+  their limit and the hub's budget were counted exactly then. Each read of it counts as the gate's other answers do, on that person
+  (in their hours too, learned:D-CO-7), that hub and that app, after the answer. A link changed, made up, or from before this, plays the same and counts as nobody's. A
+  request answered before its sign-in is looked up, with a sign-in the copy does not remember, is looked up after the answer, the way
+  the rest of the path looks it up (seatOf), and counts on its person.
+- Mine (labelled): carrying who it was for on the link rather than charging more at the redirect, because a redirect cannot know how
+  many reads follow (one, a few parts, or 1,700 in a loop) and a count of reads is what the app did. Sealed rather than signed, so the
+  link names neither the hub nor the person to whoever sees it, and nobody can make one that counts on someone else; with no expiry, as a
+  stale link read later is still that person's app. The lookup for posters: once at a time per sign-in however many posters ask together,
+  then kept by the copy (`seats` as before, and for counting alone `whose`, ten minutes, circle sign-ins too), so a page of posters costs
+  one read and the next page none; the read is the one the app's next other request would have made, and like it can make their sign-in
+  at their server when none is kept. A circle device that switched profile counts its posters on the profile before until its next other
+  request here, at most ten minutes. An exact count, written in batches by each copy, was weighed and is the owner's to decide.
+- Code: `worker/requests.ts` (later, clipLink, clipCharge, count), `worker/front.ts` (front, whoseIs, forgetSeats, gateSource,
+  gateFor), `worker/index.ts`, `tests/api.test.mjs`, `tests/aiom.test.mjs`
 
 ### D-CO-7 A person's lead: where their count is headed, said before their limit runs out
 - Decided: 30 Dec, by the owner: of the person's-lead design (.private/evals/person-lead-20261230.md, with members seeing their own bar

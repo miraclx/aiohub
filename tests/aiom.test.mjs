@@ -2488,7 +2488,7 @@ test('a clip served in place of a title is not that title (learned:L-MK-03): pau
     // Paused: the film's versions are the gate's alone, and that it was handed to this Mac is kept.
     await paused(true);
     const mac = await strand(1);
-    const gate = await versions(mac); assert.deepEqual(gate.map(source => source.Id), [GATE]); assert.ok(gate[0].Path.endsWith('/api/gate.mp4'));
+    const gate = await versions(mac); assert.deepEqual(gate.map(source => source.Id), [GATE]); assert.ok(gate[0].Path.split('?')[0].endsWith('/api/gate.mp4'));
     assert.deepEqual(clips(), [{device: sql("SELECT id FROM devices WHERE device = 'clip-aiom-1'")[0].id, item: CLIPPED.replace(/-/g, '')}]);
     // The clip played to its end while she is still paused: Strand ticks the film. Answered, and dropped.
     assert.equal((await mac.ask('POST', `/Users/${jf}/PlayedItems/${CLIPPED}`, {})).status, 204);
@@ -2519,7 +2519,7 @@ test('a clip served in place of a title is not that title (learned:L-MK-03): pau
     let spent;
     try {
       spent = await strand(3);
-      const file = await spent.ask('GET', `/Videos/${CLIPPED}/stream?static=true`); assert.equal(file.status, 302); assert.ok(file.location.endsWith('/api/limit.mp4'), file.location);
+      const file = await spent.ask('GET', `/Videos/${CLIPPED}/stream?static=true`); assert.equal(file.status, 302); assert.ok(file.location.split('?')[0].endsWith('/api/limit.mp4'), file.location);
       assert.equal(clips().length, 1);
       // Still past it, the tick at the clip's end: dropped.
       assert.equal((await spent.ask('POST', `/Users/${jf}/Items/${CLIPPED}/UserData`, {Played: true})).status, 204);
@@ -2527,7 +2527,7 @@ test('a clip served in place of a title is not that title (learned:L-MK-03): pau
       // and Strand asked again some 1,700 times. Now the clip answers at the place asked for, the whole length ending there, a part an
       // app can read to its end, so it stops asking.
       for (let n = 0; n < 3; n++) {
-        const resumed = await spent.ask('GET', `/Videos/${CLIPPED}/stream?static=true`, undefined, {range: 'bytes=69206016-'}); assert.equal(resumed.status, 302); assert.ok(resumed.location.endsWith('/api/limit.mp4'), resumed.location);
+        const resumed = await spent.ask('GET', `/Videos/${CLIPPED}/stream?static=true`, undefined, {range: 'bytes=69206016-'}); assert.equal(resumed.status, 302); assert.ok(resumed.location.split('?')[0].endsWith('/api/limit.mp4'), resumed.location);
         const read = await fetch(resumed.location, {headers: {range: 'bytes=69206016-'}}), bytes = (await read.arrayBuffer()).byteLength;
         assert.deepEqual([read.status, read.headers.get('content-range')], [206, `bytes 69206016-${69206016 + bytes - 1}/${69206016 + bytes}`]); assert.ok(bytes > 10_000, `${bytes} bytes`);
       }
@@ -2569,7 +2569,7 @@ test('finish what’s playing (owner, 30 Dec; learned:D-CO-5): Strand mid-episod
   };
   const versions = async (app, item) => (JSON.parse((await app.ask('POST', `/Items/${item}/PlaybackInfo?UserId=${jf}`, {DeviceProfile: {}})).text).MediaSources ?? []).map(source => source.Id);
   // A read through the hub from a point in the file, as Strand reconnects (learned:L-DL-04): the episode's file, or the limit's clip.
-  const read = async (app, item, from) => {const got = await app.ask('GET', `/Videos/${item}/stream.mkv?static=true&MediaSourceId=${item}`, undefined, {range: `bytes=${from}-`}); assert.equal(got.status, 302); return got.location.endsWith('/api/limit.mp4') ? 'clip' : got.location.startsWith('https://addon.test/play/k1/') ? 'episode' : got.location;};
+  const read = async (app, item, from) => {const got = await app.ask('GET', `/Videos/${item}/stream.mkv?static=true&MediaSourceId=${item}`, undefined, {range: `bytes=${from}-`}); assert.equal(got.status, 302); return got.location.split('?')[0].endsWith('/api/limit.mp4') ? 'clip' : got.location.startsWith('https://addon.test/play/k1/') ? 'episode' : got.location;};
   const report = (app, path, item, minutes, extra = {}) => app.ask('POST', path, {ItemId: item, MediaSourceId: item, PositionTicks: minutes * 6e8, PlayMethod: 'DirectPlay', ...extra});
   const mine = () => sql(`SELECT coalesce(sum(count), 0) AS n FROM requests_people WHERE day = '${day}' AND hub = '${hubId}' AND person = 'ada'`)[0].n;
   const sent = item => (fake.reportedBy ?? []).filter(one => one.item === item).map(one => one.at);
@@ -10351,9 +10351,9 @@ test('watching together is one play at a time: while the session’s play holds 
     // Ben starts an episode on his TV: it is the session's play, live.
     await benSays('/Sessions/Playing', {ItemId: TG.ep1, PositionTicks: 0}); await untilSo(() => sql(`SELECT lead_item FROM together WHERE id = '${id}'`)[0].lead_item === TG.ep1, 'his play leads');
     const held = await offered(adaAsks, TG.other); assert.equal(held?.Id, GATE, 'another title, for the starter too');
-    assert.equal(held.Name, `${nameIs('ben')} is leading your watch session.\nLeave the session to play something else.`); assert.ok(held.Path.endsWith('/api/together.mp4'), held.Path); assert.equal(held.MediaStreams[0].Title, `${nameIs('ben')} is leading your watch session`);
+    assert.equal(held.Name, `${nameIs('ben')} is leading your watch session.\nLeave the session to play something else.`); assert.ok(held.Path.split('?')[0].endsWith('/api/together.mp4'), held.Path); assert.equal(held.MediaStreams[0].Title, `${nameIs('ben')} is leading your watch session`);
     assert.equal(held.MediaStreams[1].Title, 'Leave the session to play something else'); assert.equal(held.RunTimeTicks, 6e7, 'its clip runs 6 s');
-    const file = await raw(`/Videos/${TG.other}/stream?static=true`, token); assert.equal(file.status, 302); assert.ok(file.location.endsWith('/api/together.mp4'), file.location);
+    const file = await raw(`/Videos/${TG.other}/stream?static=true`, token); assert.equal(file.status, 302); assert.ok(file.location.split('?')[0].endsWith('/api/together.mp4'), file.location);
     // The clip is the site's own, served whole and in parts as the others are.
     const clip = await fetch(file.location, {headers: {range: 'bytes=0-99'}}); assert.equal(clip.status, 206); assert.equal(clip.headers.get('content-type'), 'video/mp4'); assert.equal((await clip.arrayBuffer()).byteLength, 100);
     assert.notEqual((await offered(adaAsks, TG.ep1))?.Id, GATE, 'the same episode goes on'); assert.notEqual((await offered(adaAsks, TG.ep2))?.Id, GATE, 'and the show’s next');
@@ -10401,7 +10401,7 @@ test('a clip served in place of a title is not that title (learned:L-MK-03), wat
     await benSays('/Sessions/Playing', {ItemId: TG.ep1, PositionTicks: 0});
     for (let i = 0; i < 80 && sql(`SELECT lead_item FROM together WHERE id = '${id}'`)[0].lead_item !== TG.ep1; i++) await pause(150);
     // Her film asked for on her phone: the gate's version, playing watching together's 3 s clip.
-    const held = await offered(HERS); assert.equal(held?.Id, GATE); assert.ok(held.Path.endsWith('/api/together.mp4'), held.Path);
+    const held = await offered(HERS); assert.equal(held?.Id, GATE); assert.ok(held.Path.split('?')[0].endsWith('/api/together.mp4'), held.Path);
     await idle(); trakt.calls = []; const before = kept(), was = reached();
     // Her app plays it to its end and ticks the film: the clip's, all of it.
     await theClips();
@@ -10424,7 +10424,7 @@ test('watching together, a stop lets go at once (owner, 14 Dec, “only a play l
   const hubId = await tgReady(), ada = siteAs('ada'), ben = siteAs('ben'), GATE = '6a7e0000000000000000000000000000';
   const tv = {authorization: `MediaBrowser Client="Test", Device="TV", DeviceId="tg-tv", Token="${benTv}"`};
   const offered = async (as, item) => {const got = await raw(`/Items/${item}/PlaybackInfo`, as, {method: 'POST', body: '{}', ...(as === benTv ? {headers: tv} : {})}); try {return JSON.parse(got.text).MediaSources?.[0]?.Id ?? null;} catch {return null;}};
-  const clipped = async (as, item) => ((await raw(`/Videos/${item}/stream?static=true`, as, as === benTv ? {headers: tv} : {})).location ?? '').endsWith('/api/together.mp4');
+  const clipped = async (as, item) => ((await raw(`/Videos/${item}/stream?static=true`, as, as === benTv ? {headers: tv} : {})).location ?? '').split('?')[0].endsWith('/api/together.mp4');
   const lead = id => sql(`SELECT lead_person, lead_item, lead_on, lead_stopped, lead_paused FROM together WHERE id = '${id}'`)[0];
   // (How far a title got in someone's history in this test: those of a test before left aside.)
   const since = sql('SELECT unixepoch() AS at')[0].at, position = (person, item) => sql(`SELECT max(position) AS at FROM sittings WHERE person = '${person}' AND item = '${item}' AND undone = 0 AND updated >= ${since}`)[0].at;
@@ -10492,13 +10492,13 @@ test('watching together, only a play leads (owner, 14 Dec; Odin asks for a title
     // him, its file too, which takes nothing from him.
     await benSays('/Sessions/Playing/Stopped', {ItemId: TG.film, PositionTicks: 60e7}); await idle();
     await say('/Sessions/Playing/Stopped', {ItemId: TG.other, PositionTicks: 60e7}); await untilSo(() => lead(id).lead_stopped === 1, 'her stop heard');
-    const file = await raw(`/Videos/${TG.film}/stream?static=true`, benTv, {headers: tv}); assert.ok(!(file.location ?? '').endsWith('/api/together.mp4'), 'his file, not held');
+    const file = await raw(`/Videos/${TG.film}/stream?static=true`, benTv, {headers: tv}); assert.ok(!(file.location ?? '').split('?')[0].endsWith('/api/together.mp4'), 'his file, not held');
     assert.deepEqual([lead(id).lead_person, lead(id).lead_stopped], ['ada', 1], 'a file read leads nothing');
     assert.notEqual((await offered(benTv, TG.film))?.Id, GATE); await benSays('/Sessions/Playing', {ItemId: TG.film, PositionTicks: 60e7});
     await untilSo(() => lead(id).lead_person === 'ben' && lead(id).lead_stopped === 0, 'his start takes it');
     assert.notEqual((await offered(token, TG.other))?.Id, GATE, 'hers, carrying on');
     const held = await offered(token, TG.pg); assert.equal(held?.Id, GATE); assert.equal(held.Name, BEN);
-    const heldFile = await raw(`/Videos/${TG.pg}/stream?static=true`, token); assert.ok((heldFile.location ?? '').endsWith('/api/together.mp4'), 'her file of another title held');
+    const heldFile = await raw(`/Videos/${TG.pg}/stream?static=true`, token); assert.ok((heldFile.location ?? '').split('?')[0].endsWith('/api/together.mp4'), 'her file of another title held');
     assert.equal(lead(id).lead_person, 'ben', 'and it takes nothing');
     // Left by the loose hold of before (lead_stopped 2, written no more): free, so anyone's start takes it.
     sql(`UPDATE together SET lead_person = 'ada', lead_item = '${TG.other}', lead_on = '${screenOf('ada', 'phone-1')}', lead_stopped = 2, lead_paused = 0, lead_at = unixepoch() WHERE id = '${id}'`);
@@ -10608,7 +10608,7 @@ test('watching together, a title’s page: while the session’s play is live, a
     // Another title's page, for the starter: its own details from her server, the gate's version alone, with whom she is watching.
     const before = looked(), held = await page(other);
     assert.equal(held.Name, 'Away'); assert.deepEqual(ids(held), [GATE]);
-    assert.equal(held.MediaSources[0].Name, `${nameIs('ben')} is leading your watch session.\nLeave the session to play something else.`); assert.ok(held.MediaSources[0].Path.endsWith('/api/together.mp4'));
+    assert.equal(held.MediaSources[0].Name, `${nameIs('ben')} is leading your watch session.\nLeave the session to play something else.`); assert.ok(held.MediaSources[0].Path.split('?')[0].endsWith('/api/together.mp4'));
     assert.equal(held.MediaStreams[0].Title, `${nameIs('ben')} is leading your watch session`);
     // None of the hub's own work on versions: no episode list looked up, no name searched (given time to show).
     await pause(400); assert.deepEqual(looked(), before, 'no look-up for a title held');

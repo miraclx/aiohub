@@ -28,6 +28,8 @@ beforeEach(() => offMidnight());
 // AIOMetadata: setups by id, each also a Jellyfin server once it has an app password; it counts sign-ins (`signIns`), accepts only
 // the token it last gave out for a setup, and can be told to refuse everything (`refuseAll`) or to refuse making anyone a
 // setup of their own (`refusePlayers`).
+// A clip's link without who it was sent to (worker/requests.ts, clipLink: `?for=`, sealed).
+const bare = link => link?.split('?')[0];
 const uuidOf = n => `${String(n).padStart(8, '0')}-0000-4000-8000-0000000000aa`, AIOM_ITEM = 'a1110100-0000-eaf7-78ff-ffffff010000';
 // Every request the stand-ins are sent is logged (`asked`, method and path), so a test can say nothing was asked of them.
 const fake = {signIns: 0, upSignIns: 0, upValid: '', creates: 0, made: 0, refuseAll: false, refusePlayers: false, configs: new Map(), homes: new Map(), asked: [], playbackBodies: [], introdb: [], introdbMode: 'ok'};
@@ -1425,7 +1427,7 @@ test('paused, a person or their whole group is offered one version that says it 
   // What a paused person's app is offered, wherever it looks: the one version, named with the message, playing the clip.
   const offered = sources => {
     assert.equal(sources.length, 1); const [gate] = sources;
-    assert.deepEqual([gate.Id, gate.Name, gate.Path, gate.DirectStreamUrl, gate.Protocol, gate.IsRemote, gate.Container, gate.SupportsDirectPlay, gate.RunTimeTicks], [GATE, SAYS.replace('. ', '.\n'), CLIP, CLIP, 'Http', true, 'mp4', true, clipsMade.clips.gate.seconds * 1e7]);
+    assert.deepEqual([gate.Id, gate.Name, bare(gate.Path), bare(gate.DirectStreamUrl), gate.Protocol, gate.IsRemote, gate.Container, gate.SupportsDirectPlay, gate.RunTimeTicks], [GATE, SAYS.replace('. ', '.\n'), CLIP, CLIP, 'Http', true, 'mp4', true, clipsMade.clips.gate.seconds * 1e7]);
     assert.equal(clipsMade.clips.gate.seconds, 6);
     assert.deepEqual(gate.MediaStreams.map(stream => [stream.Type, stream.Codec, stream.Index]), [['Video', 'h264', 0], ['Audio', 'aac', 1]]);
     assert.deepEqual([gate.MediaStreams[0].Width, gate.MediaStreams[0].Height], [1280, 720]);
@@ -1435,7 +1437,7 @@ test('paused, a person or their whole group is offered one version that says it 
     for (const path of ['/Items/film-gate/PlaybackInfo?UserId=x', '/Items/film-gate/MediaSources']) {const got = await ask(app, 'GET', path); assert.equal(got.status, 200, path); offered(got.body.MediaSources); assert.equal(got.cache, 'no-store');}
     const info = await ask(app, 'POST', `/Items/film-gate/PlaybackInfo?UserId=${app.me}`, {DeviceProfile: {}, MediaSourceId: 'src10000000000000000000000000000'}); offered(info.body.MediaSources);
     // Playing it, however the app asks (a whole-file play cannot be told from a download as it is asked for): the clip.
-    for (const path of [`/Videos/film-gate/stream?static=true&MediaSourceId=${GATE}&PlaySessionId=${info.body.PlaySessionId}`, '/Videos/film-gate/stream.mp4?Static=true', '/Videos/film-gate/stream']) {const got = await ask(app, 'GET', path); assert.deepEqual([got.status, got.location], [302, CLIP], path);}
+    for (const path of [`/Videos/film-gate/stream?static=true&MediaSourceId=${GATE}&PlaySessionId=${info.body.PlaySessionId}`, '/Videos/film-gate/stream.mp4?Static=true', '/Videos/film-gate/stream']) {const got = await ask(app, 'GET', path); assert.deepEqual([got.status, bare(got.location)], [302, CLIP], path);}
     // A download stays a plain refusal, so nobody keeps the clip as the film; so does any other way of playing it.
     for (const path of ['/Items/film-gate/Download', '/Items/film-gate/File', '/Videos/film-gate/master.m3u8', '/Audio/film-gate/stream']) {const got = await ask(app, 'GET', path); assert.deepEqual([got.status, got.body?.Message], [403, SAYS], path);}
     // Its intro times: none. Its reports: answered, and dropped.
@@ -1467,7 +1469,7 @@ test('paused, a person or their whole group is offered one version that says it 
   assert.ok(served(asked).some(call => call.endsWith('/Items/film-gate/PlaybackInfo')) && served(asked).some(call => call.endsWith('/Videos/film-gate/stream')));
   // An app still on the gate's version after the pause ended: the clip again, and its reports dropped; never their server.
   const still = fake.asked.length;
-  const again = await ask(back, 'GET', `/Videos/film-gate/stream?MediaSourceId=${GATE}`); assert.deepEqual([again.status, again.location], [302, CLIP]);
+  const again = await ask(back, 'GET', `/Videos/film-gate/stream?MediaSourceId=${GATE}`); assert.deepEqual([again.status, bare(again.location)], [302, CLIP]);
   assert.equal((await ask(back, 'POST', '/Sessions/Playing/Stopped', {ItemId: 'film-gate', MediaSourceId: GATE, PositionTicks: 8e7})).status, 204);
   assert.equal((await ask(back, 'POST', '/Sessions/Playing/Progress', {ItemId: 'film-gate', PlaySessionId: play, PositionTicks: 4e7})).status, 204);
   await new Promise(done => setTimeout(done, 1000));
@@ -4141,7 +4143,7 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   const gate = (sources, lines) => {
     assert.equal(sources.length, 1); const [one] = sources;
     // (Past the limit, a clip of its own; paused, the neutral one.)
-    assert.deepEqual([one.Id, one.Name, one.Path], [GATE, lines.join('\n'), lines === PAUSED ? CLIP : LIMIT]);
+    assert.deepEqual([one.Id, one.Name, bare(one.Path)], [GATE, lines.join('\n'), lines === PAUSED ? CLIP : LIMIT]);
     assert.deepEqual(one.MediaStreams.map(stream => [stream.Title, stream.DisplayTitle]), lines.map(line => line.replace(/\.$/, '')).map(line => [line, line]));
   };
   const plays = async app => assert.deepEqual((await versions(app)).map(source => source.Name).sort(), ['1080p', '2160p']);
@@ -4185,7 +4187,7 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   gate((await ask(app, 'GET', '/Items/film-gate/PlaybackInfo?UserId=x')).body.MediaSources, back());
   gate((await ask(app, 'GET', '/Items/film-gate/MediaSources')).body.MediaSources, back());
   // Playing it: the clip. A download: refused, in the same words. Its reports: answered and dropped. Nothing asked of her server.
-  const clip = await ask(app, 'GET', `/Videos/film-gate/stream?static=true&MediaSourceId=${GATE}`); assert.deepEqual([clip.status, clip.location], [302, LIMIT]);
+  const clip = await ask(app, 'GET', `/Videos/film-gate/stream?static=true&MediaSourceId=${GATE}`); assert.deepEqual([clip.status, bare(clip.location)], [302, LIMIT]);
   // The limit's clip is one of the site's files, handed out whole and in parts as the paused one is: "Today's limit is reached. Try again later."
   const file = readFileSync(new URL('../public/limit.mp4', import.meta.url)), whole = await fetch(LIMIT), part = await fetch(LIMIT, {headers: {range: 'bytes=0-99'}});
   assert.deepEqual([whole.status, whole.headers.get('content-type'), Buffer.compare(Buffer.from(await whole.arrayBuffer()), file)], [200, 'video/mp4', 0]);
@@ -4195,10 +4197,25 @@ test('a daily limit: a share of the hub’s daily budget, set by the manager for
   // An app paused partway into a play carries on past the limit (learned:L-PL-12): its read from the middle goes to the clip, which
   // answers at the place asked for, and it is asked no more.
   for (let n = 0; n < 3; n++) {
-    const resumed = await ask(app, 'GET', '/Videos/film-gate/stream.mkv?static=true', undefined, {range: 'bytes=69000000-'}); assert.deepEqual([resumed.status, resumed.location], [302, LIMIT]);
+    const resumed = await ask(app, 'GET', '/Videos/film-gate/stream.mkv?static=true', undefined, {range: 'bytes=69000000-'}); assert.deepEqual([resumed.status, bare(resumed.location)], [302, LIMIT]);
     const read = await fetch(resumed.location, {headers: {range: 'bytes=69000000-'}}); assert.deepEqual([read.status, read.headers.get('content-range')], [206, `bytes 69000000-${69_000_000 + file.length - 1}/${69_000_000 + file.length}`]); await read.arrayBuffer();
   }
   await idle(); assert.deepEqual(served(asked), [], 'nothing asked of her server'); assert.equal(noted(), was, 'nothing noted');
+  // Each read of the clip counts on her and her hub, as the gate's other answers do (learned:D-CO-6; 29 Dec on prod, about 2,250 reads of
+  // it went on nobody's count): its link carries who it was sent to, sealed, so it names neither her nor the hub, and one changed or made
+  // up is played all the same and counted as nobody's.
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, hubs = () => sql(`SELECT coalesce(sum(count), 0) AS n FROM requests WHERE day = '${day}' AND hub = '${hubId}'`)[0].n;
+  const nobody = () => sql(`SELECT coalesce(sum(count), 0) AS n FROM requests WHERE day = '${day}' AND hub = ''`)[0].n;
+  const link = new URL(clip.location); assert.match(link.searchParams.get('for'), /^v1\./); assert.ok(!clip.location.includes('ada') && !clip.location.includes(hubId) && !clip.location.includes(hub.code), clip.location);
+  const [herClip, ours] = [mine(), hubs()];
+  for (let n = 0; n < 2; n++) await (await fetch(clip.location, {headers: {range: 'bytes=0-'}})).arrayBuffer();
+  await idle(); assert.deepEqual([mine() - herClip, hubs() - ours], [2, 2], 'each read on her count and the hub’s');
+  // (In her hours too, as any request of hers: learned:D-CO-7.)
+  assert.deepEqual(sql(`SELECT count - (${Array.from({length: 24}, (_, hour) => `h${hour}`).join(' + ')}) AS off FROM requests_people WHERE day = '${day}' AND person = 'ada'`), [{off: 0}]);
+  const sealed = link.searchParams.get('for'), changed = new URL(link); changed.searchParams.set('for', sealed.slice(0, 12) + (sealed[12] === 'A' ? 'B' : 'A') + sealed.slice(13));
+  const [herNow, oursNow, nobodyNow] = [mine(), hubs(), nobody()];
+  for (const other of [changed.href, `${LIMIT}?for=v1.made-up`, LIMIT]) assert.equal((await fetch(other)).status, 200, other);
+  await idle(); assert.deepEqual([mine(), hubs(), nobody() - nobodyNow], [herNow, oursNow, 3], 'changed, made up or without: nobody’s');
   // Browsing answers as before; a title's own details come from her server with the gate as its only version.
   const browsing = await ask(app, 'GET', `/Users/${app.me}/Items/film-9`); assert.equal(browsing.status, 200); assert.equal(browsing.body.Name, 'Paper Kites');
   const details = await ask(app, 'GET', `/Users/${app.me}/Items/film-gate`); assert.equal(details.body.Name, 'Lantern Road'); gate(details.body.MediaSources, back());
@@ -4282,7 +4299,7 @@ test('finish what’s playing (owner, 30 Dec; learned:D-CO-5): past the limit, a
   const served = since => fake.asked.slice(since).filter(call => call.includes(' /jellyfin/'));
   const versions = async (app, item = 'film-gate') => (await ask(app, 'POST', `/Items/${item}/PlaybackInfo?UserId=${app.me}`, {DeviceProfile: {}})).body.MediaSources.map(source => source.Id);
   // A read mid-file, as Strand reconnects (learned:L-DL-04): her server's file, or the limit's clip.
-  const read = async (app, version = ONE, item = 'film-gate') => {const got = await ask(app, 'GET', `/Videos/${item}/stream.mkv?static=true&MediaSourceId=${version}`, undefined, {range: 'bytes=400000000-'}); return got.status === 302 && got.location === LIMIT ? 'clip' : 'film';};
+  const read = async (app, version = ONE, item = 'film-gate') => {const got = await ask(app, 'GET', `/Videos/${item}/stream.mkv?static=true&MediaSourceId=${version}`, undefined, {range: 'bytes=400000000-'}); return got.status === 302 && bare(got.location) === LIMIT ? 'clip' : 'film';};
   const report = (app, path, ticks, extra = {}) => ask(app, 'POST', path, {ItemId: 'film-gate', MediaSourceId: ONE, PositionTicks: ticks * 1e7, PlayMethod: 'DirectPlay', ...extra});
   const film = device => sql(`SELECT started, position, playing, paused, updated, played FROM sittings WHERE person = 'ada' AND item = 'film-gate' AND device = 'Strand · ${device}' ORDER BY started DESC LIMIT 1`)[0];
   try {
@@ -5382,7 +5399,7 @@ test('the hub’s daily budget is a cap: at it, everyone’s new plays wait for 
   const ask = async (app, method, path, body, headers = {}) => {const got = await fetch(`${BASE}${at}${path}`, {method, headers: {'content-type': 'application/json', authorization: app.auth, ...headers}, body: body === undefined ? undefined : JSON.stringify(body)}); const text = await got.text(); let json = null; try {json = JSON.parse(text);} catch {/* not json */} return {status: got.status, body: json};};
   const versions = async app => (await ask(app, 'POST', `/Items/film-gate/PlaybackInfo?UserId=${app.me}`, {DeviceProfile: {}})).body.MediaSources;
   const plays = async app => assert.deepEqual((await versions(app)).map(source => source.Name).sort(), ['1080p', '2160p']);
-  const gated = async app => {const sources = await versions(app); assert.equal(sources.length, 1); assert.deepEqual([sources[0].Name, sources[0].Path], [spent().join('\n'), LIMIT]);};
+  const gated = async app => {const sources = await versions(app); assert.equal(sources.length, 1); assert.deepEqual([sources[0].Name, bare(sources[0].Path)], [spent().join('\n'), LIMIT]);};
   const state = async () => (await owner('GET', '/api/state')).body.hub;
   const hubAt = async (budget, dailyShare) => {const h = await state(); assert.equal((await owner('PUT', '/api/hub', {...h, budget, defaults: {...h.defaults, dailyShare}, order: h.groups.map(one => one.id), v: h.v})).status, 200);};
   const total = () => sql(`SELECT coalesce(sum(count), 0) AS n FROM requests WHERE day = '${day}' AND hub = '${id}'`)[0].n;
@@ -5565,6 +5582,38 @@ test('Today, under Background work: this hub’s requests so far by app (one lin
   // A person sees none of it.
   const theirs = (await guest('GET', '/api/state')).body.hub; assert.equal(theirs.today, undefined);
   sql(`DELETE FROM requests; DELETE FROM requests_people; DELETE FROM rows_keys WHERE hub = '${id}' AND person = 'ada' AND id = '${createHash('sha256').update(token).digest('hex')}'`);
+});
+test('a poster or profile picture asked with a sign-in this copy does not remember counts on whoever signed in, found after the answer, one lookup for a page of them; a sign-in nobody has counts on nobody (learned:D-CO-6)', async () => {
+  sql('DELETE FROM requests; DELETE FROM requests_people');
+  const {id} = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0], day = new Date().toISOString().slice(0, 10), at = `/h/${hub.code}`;
+  const ben = (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ben'), pass = (await owner('GET', '/api/people/ben/signin')).body.password;
+  const odin = token => ({authorization: `MediaBrowser Client="Odin", Device="Phone", DeviceId="poster-1"${token ? `, Token="${token}"` : ''}`});
+  const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: ben.name, Pw: pass}, odin()); assert.equal(signed.status, 200);
+  const token = signed.body.AccessToken, his = () => sql(`SELECT coalesce(sum(count), 0) AS n FROM requests_people WHERE day = '${day}' AND hub = '${id}' AND person = 'ben'`)[0].n;
+  const odins = () => sql(`SELECT coalesce(sum(count), 0) AS n FROM requests WHERE day = '${day}' AND hub = '${id}' AND app = 'Odin'`)[0].n;
+  // This copy forgets him (his settings saved: worker/front.ts, forgetSeats), as a copy that has had no request of his.
+  const forget = async () => {const p = (await owner('GET', '/api/state')).body.hub.people.find(one => one.id === 'ben'); assert.equal((await owner('PUT', '/api/people/ben', {name: p.name, groupId: p.groupId, rows: p.rows, settings: p.settings, can: p.can, trakt: p.trakt, lists: p.lists, paused: !!p.paused, v: p.v})).status, 200);};
+  // His profile picture and a page of posters, all at once, the sign-in in the header or the address, each answered before anyone is looked up.
+  const page = (sign, tag) => [`/Users/Me/Images/Primary`, ...Array.from({length: 5}, (_, n) => `/Items/${AIOM_ITEM}/Images/Primary?tag=${tag}${n}`)]
+    .map((path, n) => fetch(`${BASE}${at}${path}${n % 2 && sign ? `${path.includes('?') ? '&' : '?'}api_key=${sign}` : ''}`, {headers: n % 2 || !sign ? {} : odin(sign), redirect: 'manual'}));
+  await idle(); await forget(); await idle(); await readsLog();
+  const [before, apps] = [his(), odins()], answers = await Promise.all(page(token, 'a'));
+  assert.ok(answers.every(got => got.status === 200 || got.status === 302), JSON.stringify(answers.map(got => got.status)));
+  for (const got of answers) await got.arrayBuffer();
+  await idle(); assert.deepEqual([his() - before, odins() - apps], [6, 6], 'each on his count, under his app');
+  // Looked up once for them all, as the rest of the path looks him up (seatOf): never once a poster.
+  const lookups = log => log.filter(one => /^SELECT d\.person, d\.ref, d\.seen/.test(one.sql)).length;
+  assert.equal(lookups(await readsLog()), 1);
+  // Remembered now: the next page is his at once, with nothing looked up.
+  const again = his(); for (const got of await Promise.all(page(token, 'b'))) await got.arrayBuffer();
+  await idle(); assert.equal(his() - again, 6); assert.equal(lookups(await readsLog()), 0);
+  // (In his hours too, as any request of his: learned:D-CO-7.)
+  assert.deepEqual(sql(`SELECT count - (${Array.from({length: 24}, (_, hour) => `h${hour}`).join(' + ')}) AS off FROM requests_people WHERE day = '${day}' AND hub = '${id}' AND person = 'ben'`), [{off: 0}]);
+  // A sign-in nobody has, or none: answered as before, on nobody's count.
+  const everyone = () => sql(`SELECT coalesce(sum(count), 0) AS n FROM requests_people WHERE day = '${day}'`)[0].n, all = everyone();
+  for (const sign of ['not-anyones-token', '']) for (const got of await Promise.all(page(sign, sign.length))) await got.arrayBuffer();
+  await idle(); assert.equal(everyone(), all);
+  sql(`DELETE FROM requests; DELETE FROM requests_people; DELETE FROM devices WHERE hub = '${id}' AND person = 'ben' AND app = 'Odin' AND name = 'Phone'`);
 });
 /* A page works only on Homes kept as their changes (worker/api.ts, unread; worker/homes.ts): one sent as changes worked out on the page from
    a copy not kept so yet is refused, as the Home above on that page may hold what the hub never saved; reading the hub again keeps it. */

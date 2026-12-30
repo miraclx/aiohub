@@ -11,9 +11,10 @@
      agent names, by the names of the apps signed in to that hub (devices: the one list of app names there is); one that names none
      of them (a library or a browser: okhttp, Mozilla) stays 'other'. Nothing of the user agent is kept.
    - Per person (migrations/0044_requests_people.sql): a request from a signed-in person's app adds to their row for the day too,
-     which their daily limit is measured against. While that limit is small (under EXACT_UNDER) and not yet reached, every request
-     is written, as one, so a limit of a few hundred holds to the request; otherwise their row is estimated with the same one in
-     twenty.
+     which their daily limit is measured against. Every request an app makes is its person's (learned:D-CO-6): a read of the gate's
+     clip by its link (clipLink), and a poster asked with a sign-in this copy does not remember, found after the answer (later).
+     While that limit is small (under EXACT_UNDER) and not yet reached, every request is written, as one, so a limit of a few hundred
+     holds to the request; otherwise their row is estimated with the same one in twenty.
    - Per hub (the cap, learned:D-CO-1): the hub's daily budget (budgetOf) is the most it uses in a day. Its total is the per-app rows' for the hub
      (the Today card's), so a hub's apps meet the same gate as a person past their limit once it reaches the budget plus what the manager added
      for today (Add 10% today for the hub: `extra` on the hub's own row in requests_people, person HUB, as a person's is on theirs). While the
@@ -26,7 +27,7 @@
    anything watched. At 11,000 requests a day that is about 550 sampled writes, at 60,000 about 3,000; a small limit
    adds at most its own size a day for each person it covers, and a small hub budget its own size for the hub. */
 import type {Env} from './util';
-import {TESTING, allowance} from './util';
+import {TESTING, allowance, seal, unseal} from './util';
 
 export const EXACT_UNDER = 2000;
 /* One request in EVERY is counted, as EVERY. The test run counts every one, as one, unless a test says otherwise: x-test-every for
@@ -54,7 +55,7 @@ export const limitOf = (share: number, budget: number) => share > 0 && budget > 
 interface Charge {hub: string; person: string; exact: boolean}
 /* Who a request was for, filled in as it is answered: by front.ts (the hub, the app of the signed-in device, and the person) and
    api.ts (the hub of whoever is signed in; the app is this site). `sampled`: picked as one of the one in twenty. */
-interface Slot {hub: string; app: string; agent: string; sampled: boolean; weight: number; charge?: Charge; whole?: boolean}
+interface Slot {hub: string; app: string; agent: string; sampled: boolean; weight: number; charge?: Charge; whole?: boolean; later?: () => Promise<void>}
 const slots = new WeakMap<Request, Slot>();
 export const counting = (request: Request) => !!slots.get(request)?.sampled;
 export function countAs(request: Request, hub: string, app?: string) {
@@ -68,6 +69,27 @@ export function charge(request: Request, hub: string, person: string, exact: boo
 export const exact = (limit: number, over: boolean) => limit > 0 && limit < EXACT_UNDER && !over;
 /* The request goes on its hub's total as one, whatever the coin says: the hub's budget is small and not reached (`exact`). */
 export function whole(request: Request, yes: boolean) {const slot = slots.get(request); if (slot) slot.whole = yes;}
+/* Who a request was for, found after it is answered (`work`, which says it with countAs, charge and whole): a request answered before its
+   sign-in is looked up (front.ts: a poster), or a read of the gate's clip (clipCharge). Run before the count is written, only when nothing
+   charged the request meanwhile; undefined takes it back. (learned:D-CO-6: every request an app makes counts, on whoever it was for.) */
+export function later(request: Request, work: (() => Promise<void>) | undefined) {const slot = slots.get(request); if (slot) slot.later = work;}
+/* The gate's clip (front.ts: gateFor, gateClip) is read by the app from a link of its own, without the sign-in: the link carries who it
+   was sent to, sealed (util.ts, seal: encrypted and tied to this use, so nobody can read the hub or person in it, or make one that says
+   someone else), and each read of it counts on that hub and person, under their app, as the gate's other answers do. `exactly` and
+   `wholly`: whether their limit and the hub's budget were counted exactly when it was sent (exact). A link that cannot be sealed (no
+   vault key) is the clip's plain one, counted as nobody's. */
+const CLIP_FOR = 'clip-for';
+export async function clipLink(env: Env, path: string, hub: string, person: string, app: string, exactly: boolean, wholly: boolean) {
+  const sealed = await seal(env, CLIP_FOR, [hub, person, app, exactly ? 1 : 0, wholly ? 1 : 0]).catch(() => '');
+  return sealed ? `${path}?for=${encodeURIComponent(sealed)}` : path;
+}
+export function clipCharge(env: Env, request: Request, sealed: string | null) {
+  if (sealed) later(request, async () => {
+    const got = await unseal<unknown[]>(env, CLIP_FOR, sealed);
+    if (!Array.isArray(got) || typeof got[0] !== 'string' || typeof got[1] !== 'string' || !got[0] || !got[1]) return;
+    countAs(request, got[0], typeof got[2] === 'string' ? got[2] : undefined); charge(request, got[0], got[1], got[3] === 1); whole(request, got[4] === 1);
+  });
+}
 export const today = (ms = Date.now()) => new Date(ms).toISOString().slice(0, 10);
 // The days of counts kept (the last week's shape reads them all: shapeAsk); older ones go once a day (forget.ts).
 export const REQUESTS_KEEP = 7;
@@ -147,6 +169,8 @@ async function appsOf(env: Env, hub: string) {
    is added to this copy's tallies at once, before anything is written, so the next request already sees it. */
 export async function count(env: Env, request: Request) {
   const slot = slots.get(request); if (!slot) return;
+  // (Who it was for, when that is found only now: later. One that fails leaves it as it was.)
+  if (slot.later && !slot.charge) await slot.later().catch(() => null);
   slots.delete(request);
   const to = slot.charge, add = to ? (to.exact ? 1 : slot.sampled ? slot.weight : 0) : 0, app = slot.hub && slot.whole ? 1 : slot.sampled ? slot.weight : 0;
   if (!app && !add) return;
