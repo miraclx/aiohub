@@ -61,7 +61,6 @@ With notifications on, Theo also hears:
   play today. Your daily limit runs out while it plays, and it still plays to the end.”
 - **An app left paused or busy**, when an app of theirs, busy while nothing plays, would use up the rest of the limit before
   midnight UTC: “Nuvio on your Mac is busy while nothing plays. Leave that screen or close the app to save your daily limit.”
-- Reaching the limit again after **Add 10% today**, as well as the first time.
 
 Each person sees their own limit as hours of watching, never the hub’s budget. What they see when it applies is on
 [Press play](playing.md#when-a-limit-applies).

@@ -785,8 +785,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   theirs busy while nothing of theirs plays (30 minutes at 10 requests a minute or more; learned:D-CO-5), once a day for each limit,
   at the same two moments ("Nuvio on your Mac is busy while nothing plays. Leave that screen or close the app to save your daily
   limit."); Your last play today, as a play starts that likely uses up the rest of their limit ("The Long Night is likely your last
-  play today. Your daily limit runs out while it plays, and it still plays to the end.", every app alike); reaching their limit told
-  again when it was raised today; their account and circles (learned:D-NT-4): a new app sign-in as them
+  play today. Your daily limit runs out while it plays, and it still plays to the end.", every app alike); their account and circles (learned:D-NT-4): a new app sign-in as them
   ("Odin on Living Room TV signed in as you at 9:40 PM. Not you? Rotate your app password under Connect.", in the hub's time zone),
   whoever runs the hub setting, changing or taking off their profile PIN, being taken out of a circle by someone else ("You’re no longer
   in Living Room. Ada removed you from the circle, so your profile isn’t offered on its devices any more."), and, for a circle's

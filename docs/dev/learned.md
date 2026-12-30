@@ -1118,15 +1118,16 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     until it has come up for real a few times (Fable change 6).
   - Mine (agent's own choices): the left case starts at 10 minutes paused for the stretch (the push keeps its 30); the busy push is once
     a day for each limit that day (when a busy spell began can't be told from hour counts); the long busy rule reads three hour
-    columns; the limit notification comes again when a raised limit is reached (its key holds the limit), found by the trace below; the
-    manager's last-play line is the playing lead's own, with no margin.
+    columns; the manager's last-play line is the playing lead's own, with no margin.
+  - Not built here: the untold second reach the trace below found is D-NT-9's (29 Dec, on main first): near and reached keyed by the
+    day and the whole, so a raised limit reached is told.
 - Evidence (Fable change 1, traced 30 Dec, prod D1 SELECT only and Workers logs, counts and timings only): the paused Strand's sitting
   was last noted at 19:31:44 while its reports went on every ten seconds to 21:05. From 19:35:12 the gate answered them (1 to 3 ms,
   against 90 to 220 ms when passed on; the person was not paused, in no watch session, and the hub at about 48,000 of its 68,000): the
   person's count, as the hub estimates it, had reached their 30,400 then, about 1,060 (3.6%) above the logs' own count. A report the gate
   answers is dropped before anything is noted (front.ts, gateFor), so the sitting stood still. The playersOf rule was never the cause:
   its 10 is reports in a fading quarter hour, where a paused Strand holds about 77 to 90. The limit line had been sent at 09:00 with a key
-  holding only the day, so the second time went untold. The design's premise that the limit came at 21:04 was wrong: that was the
+  holding only the day, so the second time went untold (fixed since by D-NT-9). The design's premise that the limit came at 21:04 was wrong: that was the
   first file read the gate turned away. Replayed (tests/api.test.mjs, from the logs' hour counts and the sittings): the busy app said
   from 00:30, 8.5 hours ahead; the paused Strand's line from 17:15 on, gone only while it played from 19:07 to 19:11 (that play alone
   would not have run it out); by the hub's own count, the line until 19:30 and the limit told at 19:45.
@@ -1296,8 +1297,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   sent. Measured: the hub's kept `told` and `last` keys, the sittings and requests_people rows (counts only).
 - Code: `worker/members.ts`, `worker/needs.ts`, `worker/util.ts` (pausedSql, pausedOf), `src/data.ts` (pausedOf, needsOf), `worker/front.ts` (seatFor, note: `still`), `worker/kept.ts` (DUE), `worker/api.ts` (needsNow, Usage `players`, `paused`, sittingsOf `often`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer), `migrations/0111_sittings_still.sql`
 - Amended 30 Dec (owner, through Fable: learned:D-CO-5): `paused` widens to their apps busy while nothing of theirs plays, under the same
-  switch, now called "An app left paused or busy"; and a new kind, `last`, "Your last play today". The limit line comes again when a
-  raised limit is reached (mine, same entry).
+  switch, now called "An app left paused or busy"; and a new kind, `last`, "Your last play today".
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
 
 ### D-NT-3 A film saved before it was out: told once, when it can be played
