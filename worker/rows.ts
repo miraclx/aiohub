@@ -428,8 +428,8 @@ function stream(lists: [Source, Item[]][]): Seen[] {
    the fetch to ten after. One just made waits until `fresh` (two minutes ago: a play's first report can come after its file was
    asked for, learned:L-DL-08).
    - A download: asked for at the download address itself, played or not; or, no play heard, read from its start, more than a
-     peek (`whole`, migration 0045), and not the same device's player opened (it asked for the title's intro and credits times,
-     front.ts, opened) within a minute of it, which was a play closed before it began. How many reads it took says nothing (learned:D-DL-1): a Strand play reads mid-file every few
+     peek (`whole`, migration 0045), by an app that downloads that way (WHOLE_DOWNLOADS), and not the same device's player opened
+     (it asked for the title's intro and credits times, front.ts, opened) within a minute of it, which was a play closed before it began. How many reads it took says nothing (learned:D-DL-1): a Strand play reads mid-file every few
      minutes (learned:L-DL-04), and one it did not report looks like nothing else (learned:L-DL-05). Which version was asked for
      (PlaybackInfo) decides nothing: a downloader asks that too (learned:D-DL-A). A fetch from before reads were counted
      (`reads` 0) keeps the rule it was made under.
@@ -443,7 +443,15 @@ function stream(lists: [Source, Item[]][]): Seen[] {
    Anything else with no play heard was a player getting a title ready (learned:L-DL-03) or opening one, and is not listed. */
 export const SILENT_READS = 3, SILENT_SPAN = 300;
 export const PLAYED_ON = `(f.after_reads >= ${SILENT_READS} AND f.last - f.after_at >= ${SILENT_SPAN})`;
-export const DOWNLOADED = '(f.reads = 0 OR f.whole = 1)';
+/* The apps whose whole read (`whole`) with no play heard is a download: those measured to download so, Strand alone today
+   (learned:L-DL-01). Any other app's whole read is its player opening the file (Nuvio Web asks `bytes=0-` and may say nothing
+   after, learned:L-DL-10; D-DL-3), and its downloads, if it makes any, come by the download address (`asked`, as Streamyfin's do,
+   learned:L-DL-06). Read as a fetch is read, so a fetch made before this rule goes by it too. An app by its name as the fetch's
+   device begins with it (front.ts, Seat `on`: "Strand · Mac"), read as requests.ts reads a user agent (agentApp): "Strand Mac Lab"
+   is Strand, "Strands" is not. Another app goes on this list only once its downloads are measured to read so. */
+export const WHOLE_DOWNLOADS = ['Strand'];
+const WHOLE_APP = `(${WHOLE_DOWNLOADS.map(app => `(lower(substr(f.device, 1, ${app.length})) = '${app.toLowerCase()}' AND substr(f.device, ${app.length + 1}, 1) NOT GLOB '[a-z]')`).join(' OR ')})`;
+export const DOWNLOADED = `(f.reads = 0 OR (f.whole = 1 AND ${WHOLE_APP}))`;
 const SILENT = `(f.reads >= ${SILENT_READS} AND f.last - f.at >= ${SILENT_SPAN})`;
 // (The title as the index sittings_title has it, CAST and all, so the check reads that title's sittings alone: migration 0081,
 // learned:L-CO-02.)

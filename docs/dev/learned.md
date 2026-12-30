@@ -57,8 +57,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   00:37 to 00:38, and a paused one resumed after 01:27 (logs, database).
 - Confidence: measured, 5 cases, Strand for Mac.
 - Led to: a download is `asked` or `whole` (D-DL-1), which Strand's are; a cancelled one is said as downloaded (nothing tells it
-  apart); a resumed one is not counted twice.
-- Code: `worker/rows.ts` (interestRule), `worker/front.ts` (fromStart)
+  apart); a resumed one is not counted twice. Strand is the one app whose `whole` read is a download (D-DL-3).
+- Code: `worker/rows.ts` (interestRule, WHOLE_DOWNLOADS), `worker/front.ts` (fromStart)
 - Re-check: after a Strand update, and on another platform's Strand.
 
 ### L-DL-02 Strand opening a title
@@ -127,7 +127,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   512 KB of the start, then one mid-file read each time it seeks. Nuvio Web carrying on from the middle makes one mid-file read.
 - Evidence: 30 Nov 18:47 and 21:23 (logs).
 - Confidence: measured, a few plays each.
-- Led to: none of these is a download (fromStart: under 8 MB from the start is a peek).
+- Led to: none of these is a download (fromStart: under 8 MB from the start is a peek). Nuvio Web opening a title reads more
+  than a peek (L-DL-10).
 - Code: `worker/front.ts` (fromStart)
 
 ### L-DL-08 The first play report follows the file within seconds
@@ -148,6 +149,20 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Confidence: read from source, borne out by the logs.
 - Led to: what fetches keep (`reads`, `whole`, `furthest`, `size`); the user-agent is seen but not kept or used.
 - Code: `worker/front.ts` (fetched, fromStart, reachOf)
+
+### L-DL-10 Nuvio Web opens a file from its start, to the end
+- Tags: downloads, players
+- Seen: opening a title, Nuvio Web (a browser's player) reads the file with `bytes=0-`, as a browser's video asks, so the hub notes
+  the read as from the start and no peek (`whole`). It asks for no intro or credits times (MediaSegments), so nothing says a player
+  opened; closed before it reports a play, its stop comes with no sitting under way and opens none, so no play is heard either. Before
+  D-DL-3 each such open was "started a download" on Activity, a title seen, and interest for half a year.
+- Evidence: the shapes of Nuvio Web's opens, 25 Dec (logs); prod's fetches over the 14 days to 30 Dec, read 30 Dec: of 11 shown as
+  downloads, 7 were Nuvio Web's (by its sign-in), opens of this shape (5 sure from their logs, 2 very likely): 1 to 3 reads, or 9
+  within 37 seconds.
+- Confidence: measured, 7 opens, Nuvio Web (it signs in as the app "Nuvio" on the device "Web": the fetch's device is "Nuvio · Web").
+- Led to: D-DL-3.
+- Code: `worker/front.ts` (fromStart, fetched), `worker/rows.ts` (WHOLE_DOWNLOADS)
+- Re-check: if Nuvio Web gains downloads, or starts asking for intro times.
 
 ### D-DL-A Which version was asked for decides nothing
 - Decided: 30 Nov, by the owner.
@@ -177,6 +192,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   (front.ts, NOTED_READS).
 - Overrules: `reads >= 10` (L-DL-00).
 - Settled (8 Dec): a Strand download asks for the whole file with no Range, so it is `whole` and counts (L-DL-01).
+- Narrowed (30 Dec): `whole` counts only from an app that downloads so, Strand today (D-DL-3).
 - Code: `worker/rows.ts` (interestRule)
 
 ### D-DL-2 A play the app never reported is shown, as interest only
@@ -205,6 +221,30 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   a long pause can do it once (L-RP-02).
 - Code (widened): `worker/rows.ts` (PLAYED_ON), `worker/front.ts` (fetched, lastReport), `worker/api.ts` (silentQuery, sittingsOf),
   `src/activity.tsx` (playedOn, unreported), `src/data.ts` (needsOf), `migrations/0094_fetches_after.sql`
+
+### D-DL-3 A whole read is a download only from an app that downloads so
+- Decided: 30 Dec, the fix the owner asked for when Activity showed a download on an app that cannot make one (Odin, which has no
+  downloads: told by the owner).
+- Reason: of 11 fetches prod showed as downloads in the 14 days to 30 Dec, 8 were none: 7 Nuvio Web opens (L-DL-10) and 1 a check made by
+  hand, a command-line read (xh, no Range) with a person's Odin sign-in, 29 Dec. Each was "started a download" on Activity, and the
+  same rule made the title seen (dropped from suggestion rows) and interest for For you and Recommended for half a year. Two were real
+  (the download address, `asked`) and one is not known. Strand alone is measured to download with a whole read (L-DL-01); Streamyfin
+  downloads by the download address (L-DL-06); Odin and Nuvio Web make none.
+- Rule: a `whole` read with no play heard is a download only from an app on rows.ts's WHOLE_DOWNLOADS (Strand today), by the app the
+  fetch's device names. Any app's download address (`asked`) still counts. Read as each fetch is read, so every fetch made before goes
+  by it too, with no change to what is kept. Another app goes on the list once its downloads are measured to read so. A `whole` read
+  from another app is a player's: three reads or more over five minutes with no play heard is a play the app did not report (D-DL-2),
+  as from any app; less is nothing. None of the 8 was (each under 3 reads, or within a minute).
+- And (mine, 30 Dec): a command-line tool (curl, xh, HTTPie, Wget, by its user agent) is no app of the person's. Every request it makes
+  counts toward their limit and the hub's budget as any does (D-CO-6), but its file reads and opens are not noted, so it is never a
+  download, a play, interest or an Activity line. The one seen was a check; a person fetching a file by hand would not show either.
+- And (mine, 30 Dec): an app asking a title's intro times (front.ts, opened) moves its fetch's `last` only while no file was read, or
+  within half an hour of the fetch's last read (part of the same fetch, as a read then would be). A later open had stretched one fetch
+  (22 Dec) from 01:35 to 16:05, so a later play could hide it, a few reads look like a long play, and the next read carry the old fetch
+  on rather than start its own. The open kept is the latest, so the old fetch loses its own; that hid only a whole read, which now
+  counts only from Strand, whose downloads ask for no intro times.
+- Overrules: `whole` from any app (D-DL-1, settled 8 Dec).
+- Code: `worker/rows.ts` (WHOLE_DOWNLOADS, DOWNLOADED), `worker/front.ts` (BY_HAND, fetched, opened), `worker/requests.ts` (agentApp)
 
 ## Play reports
 

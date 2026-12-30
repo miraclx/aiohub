@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-30
 
+- **Downloads are downloads.** Activity no longer says someone “started a download” when they only opened a title in Nuvio Web, or
+  when someone checked a file by hand with their sign-in. Those titles also stop counting as seen, so they come back to suggestion
+  rows, and stop steering For you and Recommended. It applies to what’s already there, too: 8 of the last fortnight’s 11 downloads
+  were these and now leave Activity. A download from Strand, and any app’s download through the download address (Streamyfin’s, for one),
+  still shows. A command-line tool’s requests still count toward the person’s daily limit. learned:D-DL-3.
 - **A pause lets what’s playing finish.** Pause someone, or their group, in the middle of a film or an episode, and it now plays on
   to its end on that device, and it still counts, the way it does at a daily limit. Before, Strand and Nuvio were cut off mid-scene
   and showed the pause’s clip, while the setting already said it would play on. Anything new waits: the next episode, another title,

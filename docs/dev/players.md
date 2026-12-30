@@ -9,10 +9,10 @@ Each fact's evidence, confidence and what it led to is its entry in [learned.md]
 | | Strand | Odin | Nuvio | Nuvio Web | Streamyfin |
 |---|---|---|---|---|---|
 | Progress reports (learned:L-RP-01) | every 10 s while playing, and every 10 s while paused too | every 5 to 6 s, while playing and while paused | every 10 s while playing | not measured | not measured |
-| Opening a title (learned:L-DL-02, learned:L-DL-07) | PlaybackInfo, intro times, then a 64 KB read of the file's start | PlaybackInfo, a 1 KB peek; plays with no file reads through the hub | a 256 or 512 KB read of the start; one mid-file read each seek | | |
+| Opening a title (learned:L-DL-02, learned:L-DL-07, learned:L-DL-10) | PlaybackInfo, intro times, then a 64 KB read of the file's start | PlaybackInfo, a 1 KB peek; plays with no file reads through the hub | a 256 or 512 KB read of the start; one mid-file read each seek | one read from the start to the end (`bytes=0-`), no intro times; closed at once, its stop comes with no play heard | |
 | Playing (learned:L-DL-04) | an open-ended read from further into the file every 3 to 8 min, each with a 1 MB read elsewhere; reads straight from the stream between | none through the hub | | | |
 | Resume (learned:L-DL-07) | | | | one read from the middle | |
-| Download | one file request from the app's own side, not the player's, no Range; paused and resumed, or cancelled, sends nothing more (learned:L-DL-01) | | | | one `/Download` request; no pause; cancel throws the file away (learned:L-DL-06) |
+| Download | one file request from the app's own side, not the player's, no Range; paused and resumed, or cancelled, sends nothing more (learned:L-DL-01) | none (learned:D-DL-3) | | none (learned:D-DL-3) | one `/Download` request; no pause; cancel throws the file away (learned:L-DL-06) |
 | One version only | | picks it by itself (right-click to choose) | | | |
 | Drop / un-drop | `POST /Users/{u}/Items/{id}/Rating?Likes=false`, `Likes=true` or `DELETE` | | | | |
 | Clear from Continue Watching | `POST /Users/{u}/Items/{id}/UserData` | `POST /UserItems/{id}/UserData` | | | |
@@ -52,9 +52,10 @@ What this means for the hub:
 - **Requests** (learned:L-CO-01): about 350 an hour of watching on Strand or Nuvio, about 620 on Odin. A player left open and paused keeps
   sending reports: an Odin left overnight sent about 2,600. The hub answers them, so they count towards the day's requests.
   One on a sleeping Mac reports only as the Mac wakes, every 16 to 17 minutes (seen 2026-12-04): nothing to speak of.
-- **Downloads:** a fetch with no play around it counts as one only when the app asks for it (`/Download`, `/File`) or reads
-  from the start of the file (no Range, `bytes=0-`, or a first read of 8 MB or more); how many reads it took says nothing
-  (learned:D-DL-1). Short peeks from the start are not downloads.
+- **Downloads:** a fetch with no play around it counts as one only when the app asks for it (`/Download`, `/File`), or when
+  Strand, the one app measured to download so, reads from the start of the file (no Range, `bytes=0-`, or a first read of 8 MB
+  or more; learned:D-DL-3); how many reads it took says nothing (learned:D-DL-1). Short peeks from the start are not downloads,
+  nor is another app's player reading the whole file (Nuvio Web, learned:L-DL-10), nor a read by hand (curl, xh, HTTPie, Wget).
 - **Continue Watching under a row** (learned:D-CW-1): Plezy (read from its source, 19 Dec 2026) asks Continue Watching and Next Up
   for each library it shows (`ParentId`, "Continue Watching in <library>"); their server answers the whole list under every row. The
   hub answers those empty, and Plezy leaves the section out; asked without a row, as on its Home, it goes on as before.

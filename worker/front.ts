@@ -18,14 +18,14 @@ import type {Call, Clear, Quiet, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, briefRun, deliver, history, nextReads, playedOf, progressOf, queue, soon, stopQuiet, syncOn, taking, tooLittle} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
 import {heartKey, noteHeart} from './hearts';
-import {DOWNLOADED, SILENT_READS, STARTED, UNHEARD, forgetWatchlist, recheck} from './rows';
+import {DOWNLOADED, SILENT_READS, STARTED, UNHEARD, WHOLE_DOWNLOADS, forgetWatchlist, recheck} from './rows';
 import {begun} from './seenow';
 import {HUB_OWNER, SOURCE_SAID} from './native';
 // (A resend made while an app waits only marks a Home change; the cron then makes the call: notice.ts.)
 import {TMDB_OWNER, limitOf as contentLimitOf, unfinished} from './foryou';
 import {marks, spread} from './graph';
 import {where as whereKey} from './places';
-import {EXACT_UNDER, budgetOf, charge, clipLink, countAs, counting, exact, hubKnown, hubPast, known as knownCount, later as whoseLater, limitOf, past, shareOf, today, used, whole} from './requests';
+import {EXACT_UNDER, agentApp, budgetOf, charge, clipLink, countAs, counting, exact, hubKnown, hubPast, known as knownCount, later as whoseLater, limitOf, past, shareOf, today, used, whole} from './requests';
 import type {Facts, Kin, Listed, Pair, Source} from './versions';
 import {airedYears, arranged, canonical, episodeFacts, exchanged, itemFacts, reportedId, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
@@ -1455,10 +1455,10 @@ async function namedBefore(env: Env, hub: string, person: string, item: string) 
    fromStart). How apps read a file: Strand opening a title, learned:L-DL-02; getting the next episode ready, learned:L-DL-03;
    playing, mid-file in reconnects, learned:L-DL-04; Odin and Nuvio, learned:L-DL-07; a Streamyfin download, one `/Download`,
       learned:L-DL-06; what a read shows the hub, learned:L-DL-09. `asked`: the app used the download address itself.
-   Writes are held down (NOTED_READS): once a fetch is a download (asked, whole) or has NOTED_READS reads, a read within ten
-   minutes of the last one this copy noted is not noted again (so `last` may lag the last read by up to ten minutes); until
-   then each read is one write. A limit on writes, not a rule: how many reads a fetch took says nothing of what it was
-   (learned:D-DL-1). The title's name is asked for once.
+   Writes are held down (NOTED_READS): once a fetch is a download (asked, or whole from an app on rows.ts's WHOLE_DOWNLOADS) or has
+   NOTED_READS reads, a read within ten minutes of the last one this copy noted is not noted again (so `last` may lag the last read
+   by up to ten minutes); until then each read is one write. A limit on writes, not a rule: how many reads a fetch took says nothing
+   of what it was (learned:D-DL-1). The title's name is asked for once.
    How far the file was read (migration 0047): the furthest byte any read asked for (`furthest`, see reachOf), and the file's size
    as the app was told it (`size`, from the version record: offered), so Activity can tell a download that finished from one that
    stopped partway. Both come from what passes through here; the hub never reads the file, nor asks anyone its size. Within those
@@ -1470,6 +1470,11 @@ async function namedBefore(env: Env, hub: string, person: string, item: string) 
    for Activity.
    The title's name is asked for once at a time (`naming`), held NAMING at most, should the request asking be cut off (learned:L-CF-03). */
 const NOTED_READS = 10;
+/* A command-line tool, by its user agent (curl, xh, HTTPie, Wget): someone trying the hub by hand with a person's sign-in (checking it,
+   say), never one of that person's apps. Each of its requests counts toward their limit and the hub's budget as any request
+   does (learned:D-CO-6), but its file reads and opens are not noted (fetched, opened), so it is never a download,
+   a play, interest or a line on Activity (learned:D-DL-3: a probe's read of a whole file, 29 Dec, was "started a download"). */
+const BY_HAND = /^(?:curl|xh|httpie|wget2?)\//i;
 const FETCH = /^\/(?:videos\/([\w-]{1,80})\/stream(?:\.\w{1,8})?|items\/([\w-]{1,80})\/(?:download|file))$/, naming = new Map<string, number>(), NAMING = 60_000, SAME_FETCH = 1800, FOLLOW = 120;
 const fetchedAt = new Map<string, {at: number; furthest: number | null; size: number | null; wrote: number}>();
 /* A read from the start of the file that is no small peek: no Range at all, `bytes=0-` (to the end), or `bytes=0-N` of 8 MB or
@@ -1542,7 +1547,7 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
     .bind(hub, seat.person, item, seat.on, stamp, asked ? 1 : 0, where.place, where.net, whole ? 1 : 0, reach, open ? 1 : 0, said?.s ?? null, said?.d ?? null, said?.w ?? null).first<{title: string | null; asked: number; reads: number; whole: number; furthest: number | null; size: number | null}>();
   // A download now, one read NOTED_READS times, or one from before reads were counted: the next ten minutes of reads go unnoted,
   // but for how far they get (above).
-  if (row && (row.asked || row.whole || row.reads === 0 || row.reads >= NOTED_READS)) {if (fetchedAt.size > 5000) fetchedAt.clear(); fetchedAt.set(key, {at: stamp, furthest: row.furthest, size: row.size, wrote: stamp});}
+  if (row && (row.asked || (row.whole && agentApp(seat.app, WHOLE_DOWNLOADS)) || row.reads === 0 || row.reads >= NOTED_READS)) {if (fetchedAt.size > 5000) fetchedAt.clear(); fetchedAt.set(key, {at: stamp, furthest: row.furthest, size: row.size, wrote: stamp});}
   const named = `${hub}/${seat.person}/${item}/${seat.on}`;
   if (!row || row.title || (naming.get(named) ?? 0) > Date.now()) return;
   if (naming.size > 5000) naming.clear(); naming.set(named, Date.now() + NAMING);
@@ -1669,13 +1674,19 @@ async function asTitle(env: Env, seat: Seat, id: string): Promise<{kind: 'versio
 /* A title's intro and credits times asked for by an app (migration 0038): only a player asks for those, as it opens the title, so
    a file fetched by that device around then was a play, however soon it was closed, and never a download (api.ts; learned:L-DL-02). Kept on the
    title's own fetch row (`opened`; `at` 0 until its file is asked for). Matched by device and time rather than title, as an app
-   asks for the times under the title's id and may fetch another version's file. */
+   asks for the times under the title's id and may fetch another version's file. An open moves the row's `last` while no file has
+   been read (`at` 0, so the row is kept as long as the open), or within SAME_FETCH of the fetch's last read, as a read then would
+   (fetched): part of the same fetch. A later one leaves the fetch's end as it was: stretched to it, hours later perhaps (01:35 to
+   16:05 on prod, 22 Dec), a later sitting would hide the fetch, a few reads would look like a long play, and the next read would
+   carry the old fetch on instead of starting its own. That read starts one, which this open stands by (rows.ts, OPENED). The open
+   noted is the latest, so the old fetch no longer has its own: no matter now that only Strand's whole reads are downloads
+   (learned:D-DL-3), and Strand's downloads ask for no intro times. */
 const SEGMENTS = /^\/mediasegments\/([\w-]{1,80})$/;
 // A subtitle file of a subtitle source, as AIOMetadata addresses it (cue.ts): /Videos/<id>/<version>/Subtitles/<index>[/<start>]/Stream.<format>.
 const SUBTITLE_FILE = /^\/videos\/[^/]+\/[^/]+\/subtitles\/\d+\/(?:\d+\/)?stream\.\w{1,8}$/;
 async function opened(env: Env, hub: string, seat: Seat, id: string, when: number) {
   const item = id.toLowerCase().replace(/-/g, ''), stamp = Math.floor(when / 1000);
-  await env.DB.prepare('INSERT INTO fetches (hub, person, item, device, at, last, opened) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?5) ON CONFLICT (hub, person, item, device) DO UPDATE SET opened = excluded.opened, last = max(fetches.last, excluded.last)')
+  await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, opened) VALUES (?1, ?2, ?3, ?4, 0, ?5, ?5) ON CONFLICT (hub, person, item, device) DO UPDATE SET opened = excluded.opened, last = CASE WHEN fetches.at = 0 OR excluded.last - fetches.last <= ${SAME_FETCH} THEN max(fetches.last, excluded.last) ELSE fetches.last END`)
     .bind(hub, seat.person, item, seat.on, stamp).run();
 }
 /* A film's intro and credits times, from IntroDB (skips.ts), when the person's server answered with none (2xx, Items empty). The
@@ -3410,10 +3421,12 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const rated = live && upstream.ok ? RATING.exec(path) : null, likes = [...url.searchParams].find(([name]) => name.toLowerCase() === 'likes')?.[1]?.toLowerCase();
   const drop = !rated ? null : request.method === 'DELETE' ? 'off' : request.method === 'POST' && likes === 'false' ? 'on' : request.method === 'POST' && likes === 'true' ? 'off' : null;
   if (live && rated && drop) ctx.waitUntil(logged('dropped', dropped(env, hub, live, rated[1], drop === 'off', whenOf(request, env), whereOf(request, env))));
-  // A title's file handed over: noted, for the download lines on Activity (see fetched).
-  const file = live && request.method === 'GET' && upstream.status < 400 ? FETCH.exec(lower) : null;
+  // A title's file handed over: noted, for the download lines on Activity (see fetched). Not from a tool by hand (BY_HAND), nor its
+  // opens: it counts toward their limit as any request does, and is no app of theirs.
+  const byHand = BY_HAND.test(request.headers.get('user-agent') ?? '');
+  const file = live && !byHand && request.method === 'GET' && upstream.status < 400 ? FETCH.exec(lower) : null;
   if (live && file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(logged('fetched', fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env), request.headers.get('range'), version ?? versionNamed(env, live, path.split('/')[2], MEDIASOURCEID(url), 'first'))));
-  const segments = live && request.method === 'GET' ? SEGMENTS.exec(lower) : null;
+  const segments = live && !byHand && request.method === 'GET' ? SEGMENTS.exec(lower) : null;
   if (live && segments) ctx.waitUntil(logged('opened', opened(env, hub, live, segments[1], whenOf(request, env))));
   const out = new Headers(CORS), type = upstream.headers.get('content-type') ?? '';
   if (type) out.set('content-type', type);
