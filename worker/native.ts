@@ -14,7 +14,7 @@ import {SERVICES_ROUND, madeIn, serviceCatalog, serviceFor} from './services';
 import {TRENDING_RATED as TRENDING_SEARCH, everyoneOf, everyoneServed, folderOf, placeOf, placeServed} from './everyone';
 import {READY, STREAMS, SUBSOURCE_AT, manifestsStale, streamsOf, variantOf, type Streamed} from './streams';
 import {chartCountries, goingHere, placePick} from './foryou';
-import {codeIn, countriesOf, countryIn, keptCountryOf} from './limit';
+import {codeIn, countriesOf, countryIn, countryOf} from './limit';
 import {SETTLE, saved} from './kept';
 import {exported, keeping, keptFile, sent as sendHistory, sentState, switchedAll, switchedTo} from './history';
 import type {Going, Pick} from './foryou';
@@ -439,7 +439,7 @@ export function rowCatalogs(): {row: string; id: string; type: string}[] {
    rows that need neither: fills in rows.ts). `own`: their setup carries their own MDBList key (never while only the hub's
    shared key reads lists for it), so it can open their own MDBList lists. `services`: the Services folders the hub has made
    (services.ts). */
-/* `country`: where they watch (limit.ts, countriesOf: the kept two-letter code, '' for none yet), for the world's Trending rows (everyone.ts, placeOf). */
+/* `country`: where they watch (limit.ts, countriesOf: a two-letter code, '' for none), for the world's Trending rows (everyone.ts, placeOf). */
 interface Served {at: string; trakt: boolean; lists?: boolean; own?: boolean; services?: Set<string>; country?: string}
 /* A row shown shuffled on its Home (Row.shuffle; learned:D-RW-2). One the hub serves is asked for at its shuffled address (rows.ts,
    SHUFFLED: the whole row in the day's order). One AIOMetadata makes itself carries its own per-catalog choice, `randomizePerPage`
@@ -1061,8 +1061,8 @@ export async function previews(site: Env, hub: {id: string; data: string}, perso
     sharesQuery(env, hub.id),
     // What is going on, for the hub's own Home or a group's (moments.ts).
     env.DB.prepare('SELECT items FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub.id, HUB_OWNER, person ? '' : MOMENTS),
-    // Where they watch (limit.ts, keptCountryOf), for the world's Trending rows as their setup has them (plainOf).
-    keptCountryOf(env, hub.id, person ?? ''),
+    // Where they watch (limit.ts, countryOf), for the world's Trending rows as their setup has them (plainOf).
+    countryOf(env, hub.id, person ?? ''),
   ]);
   const picks = picked.results[0] ? JSON.parse((picked.results[0] as {picks: string}).picks) as Record<string, Pick> : undefined;
   let off: string[] = [];

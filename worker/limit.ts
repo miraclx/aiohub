@@ -133,20 +133,19 @@ export const passes = (type: 'movie' | 'series', record: string | undefined, lim
    stream picks, Before a big release's day in cinemas (foryou.ts, gathered) and the world's Trending rows (everyone.ts, placeOf). The
    country worked out for them each night (where.ts: where most of their plays and downloads came from over the last 30 days, else
    their devices', changing only when that majority does), kept by hub and person (rows_cache, WHERE: the two-letter code). Until
-   one is first worked out for them: where they last played something here, else where they last downloaded something, else none. `p`: the
-   person's own column (a statement for one person binds ?1 hub, ?2 person; one for a hub's people names p.hub, p.id). */
+   one is first worked out for them: where they last played something here, else where they last downloaded something, else none
+   (each of their latest few, by their own index, so a hub's setups read a few rows a person: SEEN_LAST). `p`: the person's own column
+   (a statement for one person binds ?1 hub, ?2 person; one for a hub's people names p.hub, p.id). */
 export const WHERE = 'country';
+const SEEN_LAST = 10, lastPlaced = (table: string, at: string, hub: string, person: string) =>
+  `(SELECT place FROM (SELECT place FROM ${table} WHERE hub = ${hub} AND person = ${person} ORDER BY ${at} DESC LIMIT ${SEEN_LAST}) WHERE place LIKE '%, __' LIMIT 1)`;
 export const whereSql = (hub: string, person: string) => `coalesce((SELECT items FROM rows_cache WHERE hub = ${hub} AND person = ${person} AND kind = '${WHERE}'),
-  (SELECT place FROM plays WHERE hub = ${hub} AND person = ${person} AND place LIKE '%, __' ORDER BY updated DESC LIMIT 1),
-  (SELECT place FROM fetches WHERE hub = ${hub} AND person = ${person} AND place LIKE '%, __' ORDER BY at DESC LIMIT 1))`;
+  ${lastPlaced('plays', 'updated', hub, person)}, ${lastPlaced('fetches', 'at', hub, person)})`;
 /* One statement, for a batch; read with `countryIn`. */
 export const countryOf = (env: Env, hub: string, person: string) => env.DB.prepare(`SELECT ${whereSql('?1', '?2')} AS place`).bind(hub, person);
-/* The country kept for each person in a hub ({person, place}, place null where none is yet; each read with `countryIn`), for the
-   world's Trending rows as the setups are sent (native.ts) and named on the site (api.ts): the kept one alone, a row a person, so
-   sending the setups reads no one's plays. Someone not placed yet has the world's until the night works theirs out (where.ts). */
-const keptSql = (hub: string, person: string) => `(SELECT items FROM rows_cache WHERE hub = ${hub} AND person = ${person} AND kind = '${WHERE}')`;
-export const countriesOf = (env: Env, hub: string) => env.DB.prepare(`SELECT p.id AS person, ${keptSql('p.hub', 'p.id')} AS place FROM people p WHERE p.hub = ?`).bind(hub);
-export const keptCountryOf = (env: Env, hub: string, person: string) => env.DB.prepare(`SELECT ${keptSql('?1', '?2')} AS place`).bind(hub, person);
+/* The same for each person in a hub ({person, place}; each read with `countryIn`), for the world's Trending rows as the setups are
+   sent (native.ts) and named on the site (api.ts): so from the first minute they go by the country their picks do. */
+export const countriesOf = (env: Env, hub: string) => env.DB.prepare(`SELECT p.id AS person, ${whereSql('p.hub', 'p.id')} AS place FROM people p WHERE p.hub = ?`).bind(hub);
 /* The two-letter code a place ends with ("Lagos, NG"), or is ("NG", as kept); '' for none. */
 export const codeIn = (place: string | null | undefined) => /(?:^|, )([A-Z]{2})$/.exec(place ?? '')?.[1] ?? '';
 export const countryIn = (row: unknown) => codeIn((row as {place?: string | null} | undefined)?.place);

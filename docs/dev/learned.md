@@ -3800,8 +3800,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     needs no lookup; stand-ins in order: that country's Top 10s, the world's, Trakt's trending chart, TMDB's trending of the week.
   - The country is worked out each night beside the measuring (worker/where.ts), kept by hub and person, a tie keeping the one
     held. Downloads count as plays (someone who only downloads has a country too), and a month with nothing to go on keeps the one
-    held. Sending the setups reads the kept country alone (no plays read then), so someone not yet placed has the world's Trending
-    until the night works theirs out; their picks and ratings go by their last play's or download's country until then, as before. The picks and ratings that went by the last play's
+    held. Until the night first works theirs out, Trending goes by the country their picks already use, their last play's or
+    download's (of their latest 10 of each), so the two agree from the first minute (a first night of "the world" for everyone,
+    while their picks named their country, was seen on the test hub, 30 Dec). The picks and ratings that went by the last play's
     country go by the same now (limit.ts, countryOf), so a place has one meaning.
   - The order note: written by the setups sync where it differs from the day's (native.ts, homeOrder), a daily row as its place and
     its pick's kind, a row with no pick or one that waits left out, a list of their own as `list`; the night carries the last to a

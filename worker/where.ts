@@ -6,7 +6,7 @@
    - It changes only when that majority changes: on a tie, the country they had stays; with none held, the one seen latest wins; with
      nothing to go on in the 30 days, the one they had stays. So a weekend away, a VPN for a night or a quiet month moves nothing,
      and every screen of theirs gets the same Home. Someone never placed has none kept, and goes by their last play's or
-     download's country until they are (limit.ts, whereSql), else the world.
+     download's country until they are (limit.ts, whereSql: their picks and Trending alike), else the world.
    - Kept by hub and person (rows_cache, WHERE: the two-letter code; `at`, when it last changed), gone with them. A change brings the
      hub's setups in step (graph.ts, the `country` change), so their apps get the row's new name. */
 import type {Env} from './util';
