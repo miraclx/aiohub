@@ -28,6 +28,16 @@ Newest first. Dates are the commit dates on `main`.
   that person and on the hub’s budget, as the rule says: whatever an app does counts. The clip’s link says who it was sent to,
   sealed so nobody can read it or make one for someone else. The estimate itself was checked against Cloudflare’s own logs for a
   week and is unbiased: within 0.4% over 220,000 requests. learned:D-CO-6.
+- **Your place stays when you stop near the end.** Stop a film or episode with more than 5 minutes and more than 5% still to go, and
+  it still counts as watched, for Trakt, MDBList and your Activity, and keeps your place, so your apps pick up right there. Before,
+  past 80% your server dropped your place, and an app could start a film you’d left 20 minutes from the end from the beginning. Stopped
+  in the last few minutes, or once a film’s credits roll, it’s done as before. Pick up where you left off and finish it, and it’s
+  still one watch: Trakt, MDBList and your Activity count it once. Start it again from the beginning, and that’s a rewatch, counted
+  again. learned:D-MK-2.
+- **Skipping ahead leaves an episode unwatched.** Strand marks the episode you’re leaving as watched the moment the next one starts.
+  When the hub heard under a couple of minutes of that episode, or none at all, the mark goes nowhere: your server, MDBList and Trakt
+  keep the episode as it was, and the next one plays as usual. Watch most of an episode and press Next, and it counts. Marking an
+  episode watched yourself, from a list or a title’s page, works as always. learned:D-MK-3.
 - **Switching streams counts.** When someone starts a stream and switches to another partway, the hub now keeps every stream they
   started, in order. Activity says them in the details, such as “1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library”, and
   **Hub → Sources** says in amber how often each source’s streams were left for another, and how many of those before they played:

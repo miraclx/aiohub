@@ -62,6 +62,7 @@ import {everybodys} from './native';
 import {NODES} from '../src/graph';
 import {reportedId} from './versions';
 import {FINISHED_AT, NEAR_END} from '../src/data';
+import {spotAfter} from './finished';
 
 /* RECIPE: raised when what is kept, or how it is made from an answer, changes: a copy from before is asked for anew, never used.
    Times in milliseconds. MOST: the most bytes of one answer (a row of the database holds 2 MB, and AIOMetadata gives 50 titles
@@ -554,7 +555,8 @@ export function stoodPage(env: Env, hub: string) {
 /* A page past Home as it stands in: where they got to in each title the hub heard them play since the copy was made (`at`), from the
    hub's own record (plays: the last report through the hub, noted at least once a minute while playing); a title finished by the one
    line is watched (FINISHED_AT of its listed length, or NEAR_END of the furthest any report of a longer file reached: learned:D-MK-1;
-   it was 100% before, so a title left at 95% stood in as still under way). Nothing else of it is changed: a title begun since is not added, nor is anything done outside the hub's apps. */
+   it was 100% before, so a title left at 95% stood in as still under way), and keeps its place where it was left well before its end
+   (learned:D-MK-2; finished.ts, spotAfter), as their server has it. Nothing else of it is changed: a title begun since is not added, nor is anything done outside the hub's apps. */
 export async function resumed(env: Env, ticket: Pick<Ticket, 'hub' | 'person'>, body: string, at: number): Promise<string> {
   const plays = (await env.DB.prepare('SELECT item, position, duration, over, updated FROM plays WHERE hub = ? AND person = ? AND updated * 1000 > ?').bind(ticket.hub, ticket.person, at).all<{item: string; position: number; duration: number; over: number; updated: number}>()).results;
   if (!plays.length) return body;
@@ -567,8 +569,10 @@ export async function resumed(env: Env, ticket: Pick<Ticket, 'hub' | 'person'>, 
     const play = item && typeof item.Id === 'string' ? heard.get(bareId(item.Id)) : undefined;
     if (!play) continue;
     const done = play.over ? play.position >= play.over * NEAR_END : play.duration > 0 && play.position >= play.duration * FINISHED_AT, data = {...(item.UserData && typeof item.UserData === 'object' ? item.UserData as Record<string, unknown> : {})};
-    data.PlaybackPositionTicks = done ? 0 : play.position * 1e7;
-    if (done) {data.Played = true; delete data.PlayedPercentage;} else if (play.duration > 0) data.PlayedPercentage = Math.min(100, play.position / play.duration * 100); else delete data.PlayedPercentage;
+    const spot = done ? await spotAfter(env, play.item, play.position, play.over || play.duration) : play.position;
+    data.PlaybackPositionTicks = spot * 1e7;
+    if (done) data.Played = true;
+    if (play.duration > 0 && (!done || spot)) data.PlayedPercentage = Math.min(100, spot / play.duration * 100); else delete data.PlayedPercentage;
     data.LastPlayedDate = new Date(play.updated * 1000).toISOString(); item.UserData = data; changed = true;
   }
   return changed ? JSON.stringify(page) : body;

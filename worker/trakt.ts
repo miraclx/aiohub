@@ -833,6 +833,8 @@ export function brief(sitting: {parts?: string | null; started: number; updated:
   return played !== null && played < least(duration);
 }
 const least = (duration: number) => duration > 0 ? Math.min(120, duration / 2) : 120;
+/* The same line for what was played of a title in all (front.ts, leftTick: every sitting of it together). */
+export const tooLittle = (played: number, duration: number) => played < least(duration);
 /* The same, of a sitting with those it carries on from (`follows`): one cut when who was watching together changed (front.ts, note;
    learned:D-WT-1) is still one play here, so a few minutes after someone left are no brief play when the film went on for an hour.
    One read, only for a sitting brief by itself that follows one. */

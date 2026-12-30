@@ -1770,6 +1770,13 @@ export function suggestedFor(has: (id: string) => boolean, limit: Limit, lists: 
    furthest point is where someone got to, not where the file ends, so the line stays near it; Trakt is held under FINISHED_PCT for
    such a title until then (worker/front.ts, scrobble), so the two still agree. */
 export const FINISHED_AT = 0.8, FINISHED_PCT = Math.round(FINISHED_AT * 100), NEAR_END = 0.95;
+/* Finished is one thing and nothing left to resume another (learned:D-MK-2; owner, 30 Dec). A stop past the finished line counts as
+   watched everywhere (above: Trakt, MDBList, Activity, Up Next), and still keeps its spot while the time left before the end is more
+   than SPOT_LEFT seconds and more than SPOT_SHARE of the title: a film left 20 minutes from its end picks up there, an episode left in
+   its credits does not. The end is the credits' start for a film whose credits the hub knows (worker/finished.ts, spotAfter), else its
+   length (for a file that runs longer than listed, as far as it is known to run). */
+export const SPOT_LEFT = 300, SPOT_SHARE = 0.05;
+export const spotLeft = (position: number, length: number, credits = 0) => length > 0 && (credits > 0 && credits < length ? credits : length) - position > Math.max(SPOT_LEFT, length * SPOT_SHARE);
 /* How long after a player was last heard from it still counts as on (Activity's Watching now, People's dot; worker/api.ts), in
    seconds. Playing, it reports every few seconds and is noted once a minute. Paused, it is noted once in ten minutes while it is
    awake; one on a sleeping Mac reports only as the Mac wakes, every 16 to 17 minutes (learned:L-CO-01). 45 minutes lets one such

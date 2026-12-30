@@ -10,6 +10,8 @@ import type {Toast} from './ui';
 /* What the hub noted as players reported it, put into the words the screen uses: one entry each time someone sat down to watch a
    title (a sitting, front.ts). Times are shown in this device's own time zone. */
 export interface Noted {art?: string; person: string; item: string; started: number; title: string; detail: string; position: number; duration: number; device: string; playing: number; paused?: number; since?: number; updated: number; place?: string | null; net?: string | null; parts?: string; pauses?: number; idle?: number; over?: number; reached?: number; moved?: number;
+  /* It picks up a finish where that kept its place: the same watch going on (worker/front.ts, carriedFrom; learned:D-MK-2). */
+  carried?: number;
   /* Paused and still reporting often: how many requests this pause has used so far (worker/api.ts; the manager's only). */
   used?: number;
   /* Still on: every report its app sent in it, and, saying it plays from one spot, since when (worker/api.ts, sittingsOf; its lead: src/data.ts, leadOf). */
@@ -88,7 +90,7 @@ function told(row: Noted, now: number, code: string, old = false): Play | null {
   const quiet = !!row.playing && !heard;
   const end = live ? '' : row.paused && row.playing ? ` · paused${partsOf(row).length && row.duration && !row.over ? '' : ` at ${clock(row.position)}`}${row.since ? heard ? ` for ${span(now - row.since)}` : row.updated - row.since < 300 ? '' : ` since ${dayHm(row.since, now)}` : ''}${row.reopened ? ` · opened again ${dayHm(row.reopened, now)}` : ''}` : row.over ? (ticked(row) && !partsOf(row).length ? ' · marked as watched' : finishedLong(row) ? ' · finished' : row.position ? ` · stopped at ${clock(row.position)}` : '')
     : !row.duration ? ticked(row) ? ' · marked as watched' : row.position ? ` · stopped at ${clock(row.position)}` : ''
-    : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * FINISHED_AT ? ' · marked as watched' : finished(row) ? ' · finished' : share ? ` · stopped at ${Math.min(share, FINISHED_PCT - 1)}%` : '';
+    : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * FINISHED_AT ? ' · marked as watched' : finished(row) ? row.carried ? ` · picked up again, to ${share >= 99 ? 'the end' : `${share}%`}` : ' · finished' : share ? ` · stopped at ${Math.min(share, FINISHED_PCT - 1)}%` : '';
   const when = ran(row, days, heard, quiet, now);
   const parts = joined(partsOf(row)), seen = whole && row.parts ? parts.map(([a, b]) => [a / whole * 100, (b - a) / whole * 100] as [number, number]) : undefined;
   return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && !finished(row)) ? share : undefined, on: row.device || 'An app', version: switchedLine(row), where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,

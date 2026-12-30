@@ -445,6 +445,115 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Overrules: 90% (FINISHED_AT 0.9) and the stand-in pages' 100%.
 - Code: `src/data.ts` (FINISHED_AT, FINISHED_PCT, PAUSED_MOST), `worker/finished.ts`, `worker/front.ts` (note, watched, scrobble, countPast), `worker/trakt.ts` (sweep, late, briefEnd, brief), `worker/kept.ts` (resumed), `worker/carry.ts` (plan), `worker/places.ts` (fromPoint), `src/activity.tsx`, `worker/stops.ts`, `tests/aiom.test.mjs`, `tests/api.test.mjs`
 
+### D-MK-2 Finished keeps its place when a good part is left
+- Decided: 30 Dec, by the owner. Asked "Keep the resume spot. A play stopped well before the real end (more than about 5 minutes or 5%
+  left) still counts as watched, but keeps its place, so apps resume there.", they said "Yes". What follows is mine, not the owner's
+  rule, where not quoted.
+- Reason (29 Dec, prod, read only): a member's film, 9,720 s listed, stopped in Odin at about 8,529 s (87.7%). Past the one finished
+  line (D-MK-1) it was watched, rightly, and her server (AIOMetadata 4.2.3, which takes a stop from 80% as watched and drops its spot:
+  playstate.ts, writePlaystate) then held it Played with position 0, so Odin started the next version of it from the beginning with
+  about 20 minutes left. Watched and where to pick up were one fact; they are two.
+- Rule:
+  - Counts as watched is unchanged: 80% (FINISHED_AT) for Trakt, MDBList, Activity, Up Next, Recently Watched and the rest.
+  - Nothing left to resume is new (src/data.ts, spotLeft): a stop past the finished line keeps its spot while the time left before the
+    end is more than 5 minutes (SPOT_LEFT) and more than 5% of the title (SPOT_SHARE). Mine: "5 minutes or 5%" read as both, the larger
+    of the two, so an episode stopped in its credits keeps none. A 24-minute episode stopped at 90% (144 s left) keeps none, a 45-minute
+    one at 85% (405 s) keeps its spot, a 162-minute film at 87.7% (1,191 s) keeps its spot. Of D-MK-1's 52 episodes ticked as the app
+    moved on, the median left was about 70 s; the most was 349 s.
+  - The end (mine): for a film whose credits the hub knows (film_skips, kept when an app asked for its skip markers: skips.ts), where
+    the credits start, so a stop in a film's last scenes before long credits keeps none; else the listed length, or for a file that runs
+    longer than listed, as far as it is known to run (plays.over). Read as kept, never asked of IntroDB for this; episodes' credits are
+    their server's own and not known here. (finished.ts, spotAfter.)
+  - The shape (mine): the spot is written back to their own server after it took the stop (front.ts, spotNow and keepSpot), as an app
+    keeps one: a UserData with the position and when, and nothing about watched. AIOMetadata keeps a patch's watched as it was
+    (database upsertPlaystate) and reads a position on a finished title as "a rewatch under way" (watched.ts): its Continue Watching lists
+    the title there, its details say Played and the position, its Next Up still moves on (Played), and MDBList is not told (only a
+    position of 0 clears a spot there). Their server is the one truth every app and list reads, so nothing of the hub's answers is
+    rewritten. Chosen over rewriting the hub's answers (details, Resume, PlaybackInfo) because that would miss any list or app that
+    reads their server another way, and two places would say where a title is.
+  - Written SPOT_WAIT (2 s) after the stop, once the stop is noted, and not when the app ticked the title in that sitting, before the stop
+    or in those seconds (mine): an app that ticks as it stops has moved on from it (Strand at Next, or at a file's end), and the tick
+    leaves it watched with no spot, as the app meant.
+  - The same for a watch session's copies (onTheirServer, countPast), Not me's put-back (putBack) and the stand-in pages (kept.ts,
+    resumed): one meaning of where a title picks up.
+- Not covered: a title their server takes as watched by its own length while the hub does not count it finished (a file longer than
+  listed before the hub knows, or a member's own AIOMetadata line set above 80%); no spot is written for it. Whether Odin and Strand
+  pick up at a position on a title also marked Played is read from Jellyfin's own clients (which do), not yet seen on them.
+- Picking up from the spot is the same watch going on, one play (closed 30 Dec, asked of me by the session that runs this work: "a resume
+  from a kept spot that then finishes must not give Trakt (or MDBList, or Activity) a second play"; the shape below is mine):
+  - Such a start: the title was last left finished with its place kept (by this person, on any device, in the last week, with no tick
+    since), and the app starts it at that place or past it, 2 minutes before it at most (apps step back a few seconds). Its sitting
+    names the one it carries on (`follows`, the one it follows never cut, which tells it from a sitting across a watch session's cut).
+  - Trakt hears nothing of it, start, pause, stop or the app's tick (front.ts, scrobble, continues): it counted the watch at that stop.
+  - Their server hears neither its start nor its stop: the hub answers them itself (204). It has the title watched already, and
+    AIOMetadata tells MDBList of a stop past its line as a viewing (playstate.ts, settle, read on GitHub 30 Dec). Its progress goes on as
+    ever: AIOMetadata keeps it in its own table and tells no tracker. Once it stops, the hub writes where it is to their server, as any
+    kept place (keepSpot): there, when enough is left, else 0, nothing left.
+  - Activity: a line of its own (another time they sat down), said "picked up again, to the end" (or how far), never "finished" a second
+    time (api.ts, readSittings `carried`; src/activity.tsx). The year counts its time and no second finish (year.ts, herePlayed).
+  - Started more than 2 minutes before the place, it is a play of its own, as before; from the beginning, a rewatch.
+  - Past the daily limit (D-CO-5, finishing): picking up a finish later is the title reopened, and meets the gate as any reopening
+    does; one already under way when the limit comes goes on to its end through the gate, and is the same one watch (mine).
+  - Not covered: one counted for a watch session (shared), and one that goes quiet (their server keeps the place its progress left).
+- Code: `src/data.ts` (SPOT_LEFT, SPOT_SHARE, spotLeft), `worker/finished.ts` (spotAfter), `worker/front.ts` (note, spotNow, keepSpot,
+  onTheirServer, countPast, putBack, carriedFrom, continues, CARRY_BACK), `worker/kept.ts` (resumed), `worker/api.ts` (readSittings),
+  `src/activity.tsx`, `worker/year.ts` (herePlayed), `tests/aiom.test.mjs`, `tests/api.test.mjs`
+
+### D-MK-3 A tick that ends a play too short to count is the app's
+- Decided: 30 Dec, by the owner. Asked "Don't pass on a 'watched' mark that ends a play under 2 minutes, like Strand's when you press
+  Next. Marking a title watched when it isn't playing still works as always. This matches how the hub already treats short plays for
+  Trakt.", they said "Yes". What follows is mine, not the owner's rule, where not quoted.
+- Reason (29 Dec, prod, read only): Strand on the owner's Mac ticked an episode 7 seconds into it as it moved on to the next (the hub's
+  sitting "0-7 marked"); their server took the tick, so the episode was watched there (and on MDBList), and when the owner came back to
+  it, played it partway (to 274 s) and later opened it again, Strand started it from the beginning. Strand otherwise picks up where their
+  server says. The hub already kept such a tick from Trakt (front.ts, scrobble: a brief sitting ends with a pause), and passed it on to
+  their server all the same.
+- Rule:
+  - Too short to count is the brief rule Trakt's side already goes by, unchanged (trakt.ts, brief and briefRun): under 2 minutes
+    played, or under half of anything shorter than 4, counted across a watch session's cut.
+  - A tick (PlayedItems either address, or a UserData saying Played) ends a play when this device's latest sitting of the title was
+    heard in the last minute (DURING, 60 s, the window scrobble already read a tick "during" a sitting by). Then, and only when that
+    sitting is too short to count, the hub answers it 204, as it answers a clip's tick (L-MK-03), and it goes nowhere: their server
+    (and so MDBList), Trakt, Activity and the hub's record never hear it (front.ts, briefTick). One read, for a tick only.
+  - The tick of an episode an app leaves (mine, from the sweep of all history on 30 Dec; the owner's yes was to the 2-minute rule,
+    this carries it to the ticks it missed): Strand also ticks the episode it is leaving as it opens the next, whether or not it said it
+    played it. With nothing of that episode heard for a while, the tick came with no sitting open: 31 of the 48 ticks with nothing playing
+    in the hub's history, all Strand (29 one member's, 2 the owner's), some for episodes never heard played, some heard under 2 minutes.
+    On 29 Dec (prod) one read an episode's file, said nothing of it for 7.5 minutes, then ticked it: the next episode's skip markers and
+    file came within a second of the tick, its start 6 seconds after.
+    - Only where an app could be leaving it: this device played an episode of that show, or read one's file, in the last 3 hours
+      (LEAVE_LATELY; a tick alone is no play). Any other tick, such as one from a list on a device that hasn't been on the show lately,
+      goes on at once, as always (the owner's own words: "Marking a title watched when it isn't playing still works as always").
+      Why 3 hours (prod, 18 Nov to 30 Dec): of Strand's 24 ticks that came with a later episode's start, the time since that device was
+      last on the show was under a minute for 16, then 3, 4, 7, 8, 9, 10, 26 and 76 minutes (a play the app went quiet on can run a
+      whole episode), and 31 hours for one (an episode only ever heard to start). 3 hours lets that one go; a window long enough for it
+      would hold nearly every tick. Seven more such ticks were one season marked in Nuvio, one row a tick in the same second: a tick
+      alone is never taken for the next episode's start.
+    - Such a tick, of an episode with no sitting of it heard on this device in the last minute, is answered at once, 200 with its
+      UserData from their server, ticked (as their server answers a tick), and held up to LEAVE_AFTER (15 s): when this device starts a later
+      episode of the same show, or begins reading its file, within that time either side of the tick, the tick left that episode.
+    - A tick that left an episode goes on only when the hub heard more than too little of it, by the same brief rule (trakt.ts,
+      tooLittle): every sitting of it together, and how long its file went on being read with nothing reported (read 3 times or more
+      after its last report, or with no sitting around it: the play Activity calls "kept playing about N min without sending progress").
+      Nothing heard, or too little: it goes nowhere, as above.
+    - Why the file counts: the case of 11 Dec (prod; tests/api.test.mjs replays it). Strand on a Mac stopped and ticked an episode
+      7 seconds in, went on reading its file for 43 minutes, then ticked it again as the next began. The first tick now goes nowhere
+      (too little played, as above); the second goes on, so that watch still counts. The sweep's row for it ("never played more than
+      7 s here") counted sittings alone.
+    - Any other such tick is the person's own: it goes to their server, and is noted as any tick, once the wait is over.
+    - What this costs: a tick from a list of a show that device has been on in the last 3 hours reaches their server up to 15 seconds
+      late, and a server that answers but then refuses it is no longer seen by the app (it is logged). Films, ticks while the episode
+      plays, ticks from a device not on the show lately, and ticks while their server does not answer are as before. What was kept of the person's pages waits for a fresh answer at once, as
+      after any change from an app.
+  - Anything else goes on as always: a film's tick with nothing playing (from a list or a title's page), one after a sitting that played
+    more, Up to Here Watched, and a whole season's or show's.
+  - The app moves on as after any answer it took (204 is what the hub has answered Strand's clip ticks with since 13 Dec), and the next
+    episode plays and counts as any play. Their server's Next Up goes by what is watched there, so the episode left after 7 seconds is
+    next again until it is watched, as Jellyfin's rule has it (nextup.ts).
+  - Amends the owner's 11 Dec rule that a ticked sitting is never left out of Activity as too short: such a tick is no longer kept, so
+    the sitting is brief and left out once over, as any peek is (mine).
+- Code: `worker/front.ts` (briefTick, DURING, leftTick, onShowLately, LEAVE_AFTER, LEAVE_LATELY), `worker/trakt.ts` (brief, briefRun, tooLittle), `tests/aiom.test.mjs`
+
 ### L-TR-01 Trakt limits and gaps
 - Tags: trakt
 - Seen: 429s with a Retry-After of 85 to 590 s, about 70 in 30 hours on `/sync/last_activities` (28 Nov). Shows can come

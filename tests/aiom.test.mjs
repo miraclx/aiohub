@@ -701,6 +701,10 @@ const standIn = async (request, answer) => {
     // address: a status, 'cut', or {late: ms} then 204.
     if (rest.startsWith('/Sessions/Playing')) {
       const at = rest.split('?')[0], down = fake.reportDown?.[at]; (fake.reported ??= []).push(at); (fake.reportedBy ??= []).push({at, uuid, item: body?.ItemId, ticks: body?.PositionTicks});
+      // `asServer`: a stop of a title held here with a length is kept as AIOMetadata 4.2.3 keeps one (playstate.ts, writePlaystate): from 80%
+      // of its length watched, with its spot gone; under it, its spot.
+      const stopped = at === '/Sessions/Playing/Stopped' && fake.asServer && !down ? HELD[body?.ItemId] : null;
+      if (stopped?.RunTimeTicks) {const ticks = Number(body.PositionTicks ?? 0); stopped.UserData = ticks >= stopped.RunTimeTicks * 0.8 ? {...stopped.UserData, Played: true, PlaybackPositionTicks: 0} : {...stopped.UserData, PlaybackPositionTicks: ticks};}
       if (down === 'cut') return request.socket.destroy();
       if (down?.late) await new Promise(done => setTimeout(done, down.late));
       return send(typeof down === 'number' ? down : 204, {});
@@ -2616,7 +2620,7 @@ test('finish what’s playing (owner, 30 Dec; learned:D-CO-5): Strand mid-episod
     assert.equal((await owner('PUT', '/api/people/ada', {name: me.name, groupId: me.groupId, rows: me.rows, settings: me.settings, can: me.can, paused: !!me.paused, trakt: me.trakt, lists: me.lists, v: me.v})).status, 200);
   }
 });
-test('an episode opened, run to the end and left within two minutes (seen it already) is no watch: Trakt hears it start and then pause, never a stop or a tick; on Activity only the app’s tick shows (a ticked sitting is never left out as too short: owner, 11 Dec)', async () => {
+test('an episode opened, run to the end and left within two minutes (seen it already) is no watch: Trakt hears it start and then pause, never a stop or a tick; the app’s tick as it moves on ends a play too short to count, so it goes nowhere and Activity leaves the sitting out (learned:D-MK-3, 30 Dec; until then a ticked sitting was never left out as too short: owner, 11 Dec)', async () => {
   // A sitting of its own (the one above was over an hour ago), and Trakt not yet told this one was watched.
   const data = HELD[EP3].UserData, ticks = fake.ticks.length, was = sql(`SELECT position, playing, updated, scrobbled, scrobbled_at, parts FROM plays WHERE item = '${EP3}'`)[0], value = v => v == null ? 'NULL' : typeof v === 'number' ? v : `'${v}'`;
   sql(`UPDATE sittings SET started = started - 7200, updated = updated - 7200 WHERE item = '${EP3}'`); sql(`UPDATE plays SET scrobbled = NULL WHERE item = '${EP3}'`);
@@ -2634,9 +2638,11 @@ test('an episode opened, run to the end and left within two minutes (seen it alr
   assert.deepEqual(trakt.calls.map(({path, body}) => ({path, body})), [{path: '/scrobble/start', body: {...episode, progress: 0}}, {path: '/scrobble/start', body: {...episode, progress: 93.33}}, {path: '/scrobble/pause', body: {...episode, progress: 1}}]);
   assert.ok(!trakt.calls.some(call => call.path === '/scrobble/stop' || call.path === '/sync/history'), 'not counted as watched');
   assert.deepEqual(waiting(), []); assert.equal(sql(`SELECT scrobbled FROM plays WHERE item = '${EP3}'`)[0].scrobbled, 'stopped');
-  // Activity keeps the earlier sitting, where a few minutes were played, and this one only for the app's tick (said "marked as watched").
+  // The app's tick ended a play too short to count: answered, and never passed to her server (learned:D-MK-3). Activity keeps the
+  // earlier sitting, where a few minutes were played, and leaves this one out.
+  assert.equal(fake.ticks.length, ticks, 'her server had no tick');
   const shown = (await owner('GET', '/api/activity')).body.sittings.filter(row => row.item === EP3);
-  assert.deepEqual(shown.map(row => row.parts), ['0-0 marked', '0-280']);
+  assert.deepEqual(shown.map(row => row.parts), ['0-280']);
   // Put back as it was, for the tests after (the card's comparison, For you).
   sql(`DELETE FROM sittings WHERE item = '${EP3}' AND parts != '0-280'`); sql(`UPDATE sittings SET started = started + 7200, updated = updated + 7200 WHERE item = '${EP3}'`);
   sql(`UPDATE plays SET ${Object.entries(was).map(([key, v]) => `${key} = ${value(v)}`).join(', ')} WHERE item = '${EP3}'`); HELD[EP3].UserData = data; fake.ticks.length = ticks;
@@ -2704,6 +2710,177 @@ test('a peek is no watch: a title opened for half a minute shows on Trakt as bei
   assert.equal(trakt.calls.length, 2); assert.deepEqual(waiting(), []);
   // Blade Runner is taken away again, for the tests after.
   sql(`DELETE FROM plays WHERE item = '${BLADE}'; DELETE FROM sittings WHERE item = '${BLADE}'`);
+});
+/* Finished and nothing left to resume are two things (learned:D-MK-2; owner, 30 Dec): a member's film stopped at 87.7% on 29 Dec (prod),
+   about 20 minutes from its end, was watched with no spot on her server, so her app started it again from the beginning. */
+test('a film stopped past 80% but well before its end counts as watched (Trakt, the hub’s record, Activity) and keeps its place: once her server took the stop (watched, its spot gone), the spot is written back, so her app reads it watched and picks up there; picked up there, the same watch going on: one play, never a second (Trakt, her server and so MDBList, Activity), its place written back; a rewatch from the start counts again; one stopped in its last minutes, in its credits, or ticked as the app moved on keeps none (learned:D-MK-2)', async () => {
+  const EVENING = pack('movie', 'tt7700101'), film = {movie: {ids: {tmdb: 77001, imdb: 'tt7700101'}}};
+  HELD[EVENING] = {Id: EVENING, Type: 'Movie', Name: 'A Long Evening', ProviderIds: {Tmdb: '77001', Imdb: 'tt7700101'}, RunTimeTicks: 9720e7, UserData: {}};
+  const data = () => HELD[EVENING].UserData, spots = () => fake.positions.filter(one => one.id === EVENING).map(one => one.ticks);
+  // Each part below is a sitting of its own: the one before is made to have ended two hours ago.
+  const later = () => sql(`UPDATE sittings SET started = started - 7200, updated = updated - 7200 WHERE item = '${EVENING}'`);
+  const evening = async (from, to, stop) => {
+    await say('/Sessions/Playing', {ItemId: EVENING, PositionTicks: from * 1e7}, 700); await pause(300);
+    sql(`UPDATE plays SET duration = 9720 WHERE item = '${EVENING}'`);
+    await say('/Sessions/Playing/Progress', {ItemId: EVENING, PositionTicks: to * 1e7, IsPaused: false}, 100); await pause(300);
+    await say('/Sessions/Playing/Stopped', {ItemId: EVENING, PositionTicks: stop * 1e7});
+  };
+  fake.asServer = true; trakt.calls = [];
+  try {
+    // Ten minutes played, then on to 8,529 s of 9,720 (87.7%) and stopped there.
+    await evening(0, 600, 8529);
+    // Watched, as before: Trakt hears a stop past 80%, which it counts, and the hub keeps it as told and as finished.
+    assert.deepEqual((await heard(2)).map(call => [call.path, call.body.progress]), [['/scrobble/start', 0], ['/scrobble/stop', 87.75]]);
+    assert.deepEqual(trakt.calls[1].body, {...film, progress: 87.75});
+    assert.deepEqual(sql(`SELECT scrobbled, position, duration FROM plays WHERE item = '${EVENING}'`)[0], {scrobbled: 'watched', position: 8529, duration: 9720});
+    assert.deepEqual((await owner('GET', '/api/activity')).body.sittings.filter(row => row.item === EVENING).map(row => [row.position, row.duration]), [[8529, 9720]]);
+    // Her server took the stop as watched with no spot; a moment later the hub writes the spot back, and leaves watched alone.
+    await pause(2600);
+    assert.deepEqual(spots(), [8529e7]); assert.equal(data().Played, true); assert.equal(data().PlaybackPositionTicks, 8529e7);
+    // Her app reads it through the hub: watched, and where to pick up.
+    const read = JSON.parse((await raw(`/Users/${jf}/Items/${EVENING}/UserData`, token)).text);
+    assert.equal(read.Played, true); assert.equal(read.PlaybackPositionTicks, 8529e7);
+    // Picked up there hours later and played into its last minutes (220 s left): the same watch going on, never a second play (closed
+    // 30 Dec). Her server has it watched already, so it hears neither its start nor its stop (nor, through it, her MDBList, which takes a
+    // stop past 80% as a viewing); Trakt hears nothing of it; the hub writes where it is to her server: nothing left to resume.
+    const calls = trakt.calls.length, told = () => (fake.reportedBy ?? []).filter(one => one.item === EVENING && one.at !== '/Sessions/Playing/Progress').length, before = told();
+    later(); await evening(8529, 9400, 9500); await pause(1500);
+    assert.equal(told(), before, 'her server hears no start or stop'); assert.deepEqual(trakt.calls.slice(calls).map(call => call.path), [], 'nor Trakt');
+    assert.deepEqual(spots(), [8529e7, 0], 'nothing left'); assert.equal(data().Played, true); assert.equal(data().PlaybackPositionTicks, 0);
+    assert.equal(sql(`SELECT scrobbled FROM plays WHERE item = '${EVENING}'`)[0].scrobbled, 'watched');
+    // Activity: two sittings of one watch, the second said as picked up again (`carried`).
+    const sat = (await owner('GET', '/api/activity')).body.sittings.filter(row => row.item === EVENING).sort((a, b) => a.started - b.started);
+    assert.deepEqual(sat.map(row => [row.position, row.carried ?? 0]), [[8529, 0], [9500, 1]]);
+    // Watched again from the start: a rewatch, a play of its own as ever. Her server hears it, and Trakt counts it.
+    later(); trakt.calls = []; await evening(0, 600, 9500); await pause(1500);
+    assert.equal(told(), before + 2, 'her server hears the rewatch'); assert.deepEqual((await heard(2)).map(call => [call.path, call.body.progress]), [['/scrobble/start', 0], ['/scrobble/stop', 97.74]]);
+    assert.deepEqual(spots(), [8529e7, 0], 'no spot written');
+    // Its credits known (an app asked for its skip markers: skips.ts) from 8,800 s: a stop at 8,529 is in its last minutes before them.
+    sql(`INSERT INTO film_skips (film, marks, result, until) VALUES ('tt7700101', '[{"type":"Outro","startMs":8800000,"endMs":9700000}]', 'found', unixepoch() + 86400)`);
+    later(); await evening(7900, 8500, 8529); await pause(2600);
+    assert.deepEqual(spots(), [8529e7, 0], 'the credits are its end'); assert.equal(data().PlaybackPositionTicks, 0);
+    // With no credits known, the same stop followed at once by the app's tick (it moved on from it): the tick is its last word.
+    sql("DELETE FROM film_skips WHERE film = 'tt7700101'");
+    later(); await evening(7900, 8500, 8529);
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${EVENING}`, {})).status, 200); await pause(2600);
+    assert.deepEqual(spots(), [8529e7, 0], 'ticked: no spot'); assert.equal(data().Played, true); assert.equal(data().PlaybackPositionTicks, 0);
+  } finally {
+    fake.asServer = false; delete HELD[EVENING]; trakt.calls = [];
+    sql(`DELETE FROM plays WHERE item = '${EVENING}'; DELETE FROM sittings WHERE item = '${EVENING}'; DELETE FROM trakt_outbox WHERE item = '${EVENING}'; DELETE FROM film_skips WHERE film = 'tt7700101'`);
+  }
+});
+/* A tick that ends a play too short to count is the app's (learned:D-MK-3; owner, 30 Dec): on 29 Dec (prod) Strand on a Mac ticked an
+   episode 7 seconds into it as it moved on to the next, and later started that episode from the beginning. */
+test('a tick that ends a play with too little played to count is the app’s, never hers (learned:D-MK-3): Strand’s, 7 seconds into an episode as it moves on, is answered and goes nowhere (her server, Trakt, Activity, the hub’s record), and the next episode plays and counts as ever; a tick after a real play, a tick with nothing playing, and a tick a while after the play all go on as always', async () => {
+  const S = 'tt7700200', SERIES = pack('series', S), [E13, E14, E15, E16] = [13, 14, 15, 16].map(n => pack('episode', S, 3, n));
+  HELD[SERIES] = {Id: SERIES, Type: 'Series', Name: 'A Made-up Show', ProviderIds: {Imdb: S, Tmdb: '77002'}};
+  for (const [n, id] of [[13, E13], [14, E14], [15, E15], [16, E16]]) HELD[id] = {Id: id, Type: 'Episode', Name: `Episode ${n}`, SeriesId: SERIES, SeriesName: 'A Made-up Show', ParentIndexNumber: 3, IndexNumber: n, RunTimeTicks: 1440e7, ProviderIds: {}, UserData: {}};
+  const ticked = id => fake.ticks.some(tick => tick.id === id), added = n => trakt.calls.some(call => call.path === '/sync/history' && call.body.shows?.[0]?.seasons?.[0]?.episodes?.some(one => one.number === n));
+  const all = [E13, E14, E15, E16].map(id => `'${id}'`).join(', ');
+  trakt.calls = [];
+  try {
+    // Episode 13 played to its end, and ticked by the app as it moves on: a real play, so the tick goes on as always.
+    await say('/Sessions/Playing', {ItemId: E13, PositionTicks: 0}, 1500); await pause(300);
+    await say('/Sessions/Playing/Progress', {ItemId: E13, PositionTicks: 800e7, IsPaused: false}, 700); await pause(300);
+    await say('/Sessions/Playing/Progress', {ItemId: E13, PositionTicks: 1400e7, IsPaused: false}, 100); await pause(300);
+    await say('/Sessions/Playing/Stopped', {ItemId: E13, PositionTicks: 1430e7}); await pause(300);
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${E13}`, {})).status, 200); await pause(600);
+    assert.ok(ticked(E13), 'her server has it watched'); assert.equal(HELD[E13].UserData.Played, true);
+    // Episode 14 starts; 7 seconds in the app ticks it as it moves on to episode 15 (Next). The tick is answered (so the app moves
+    // on), and goes nowhere: her server, and with it MDBList, never hear it, nor Trakt; the hub notes no tick.
+    await say('/Sessions/Playing', {ItemId: E14, PositionTicks: 0}, 7); await pause(300);
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${E14}`, {})).status, 204);
+    await say('/Sessions/Playing/Stopped', {ItemId: E14, PositionTicks: 7e7});
+    // (The same tick as a UserData saying Played, as some apps send it.)
+    assert.equal((await say(`/Users/${jf}/Items/${E14}/UserData`, {Played: true})).status, 204);
+    await say('/Sessions/Playing', {ItemId: E15, PositionTicks: 0}); await pause(800);
+    assert.ok(!ticked(E14), 'her server never had the tick'); assert.notEqual(HELD[E14].UserData.Played, true);
+    assert.ok(!added(14) && !sql(`SELECT 1 FROM trakt_outbox WHERE item = '${E14}' AND kind = 'mark'`).length, 'nor Trakt'); assert.notEqual(sql(`SELECT scrobbled FROM plays WHERE item = '${E14}'`)[0].scrobbled, 'watched'); assert.ok(!trakt.calls.some(call => call.path === '/scrobble/stop' && call.body.episode?.number === 14), 'no stop Trakt would count');
+    assert.ok(!sql(`SELECT parts FROM sittings WHERE item = '${E14}'`).some(row => row.parts.includes('marked')), 'no tick in the hub’s record');
+    assert.equal(sql(`SELECT position FROM plays WHERE item = '${E14}'`)[0].position, 7);
+    // Episode 15 plays on and counts as any play; episode 14's peek is left off Activity once over (too little played, no tick).
+    assert.equal(sql(`SELECT playing FROM plays WHERE item = '${E15}'`)[0].playing, 1);
+    const shown = (await owner('GET', '/api/activity')).body.sittings;
+    assert.deepEqual(shown.filter(row => row.item === E14), []); assert.equal(shown.filter(row => row.item === E15).length, 1);
+    // A tick with nothing playing (episode 16, from the list) goes on as always, once the wait for a next episode is over (leftTick): her
+    // server and Trakt have it.
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${E16}`, {})).status, 200); await pause(1500);
+    assert.ok(ticked(E16)); assert.equal(HELD[E16].UserData.Played, true); assert.equal(sql(`SELECT scrobbled FROM plays WHERE item = '${E16}'`)[0].scrobbled, 'watched', 'and Trakt is told');
+    // So does a tick of episode 14 from the list a while after that peek (the sitting last heard two minutes ago).
+    sql(`UPDATE sittings SET started = started - 120, updated = updated - 120 WHERE item = '${E14}'`);
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${E14}`, {})).status, 200); await pause(1500);
+    assert.ok(ticked(E14)); assert.equal(HELD[E14].UserData.Played, true);
+  } finally {
+    for (const id of [SERIES, E13, E14, E15, E16]) delete HELD[id];
+    trakt.calls = []; sql(`DELETE FROM plays WHERE item IN (${all}); DELETE FROM sittings WHERE item IN (${all}); DELETE FROM trakt_outbox WHERE item IN (${all})`);
+  }
+});
+/* The tick of the episode an app leaves (learned:D-MK-3, the sweep of 30 Dec): Strand ticks the episode it is leaving as it opens the
+   next, whether or not it said it played it; on 29 Dec (prod) it read an episode's file, said nothing of it for 7.5 minutes, then ticked it
+   and opened the next (its file within a second, its start 6 seconds after). */
+test('the tick of an episode an app leaves as it opens the next is judged by what was heard of that episode (learned:D-MK-3): nothing heard, or too little, and it goes nowhere, either way round; a real play heard before, or its file read on for minutes with nothing reported, and it goes on; a tick with no next episode opened goes on, a moment later; a tick from a device not on the show lately goes on at once, as always; a tick of a later episode while an earlier one opens goes on', async () => {
+  const S = 'tt7700300', SERIES = pack('series', S), E = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => pack('episode', S, 1, n)), IDLE_SHOW = pack('series', 'tt7700400'), IDLE = pack('episode', 'tt7700400', 2, 1);
+  HELD[SERIES] = {Id: SERIES, Type: 'Series', Name: 'Another Made-up Show', ProviderIds: {Imdb: S, Tmdb: '77003'}};
+  E.forEach((id, at) => {HELD[id] = {Id: id, Type: 'Episode', Name: `Episode ${at + 1}`, SeriesId: SERIES, SeriesName: 'Another Made-up Show', ParentIndexNumber: 1, IndexNumber: at + 1, RunTimeTicks: 1440e7, ProviderIds: {}, UserData: {}};});
+  HELD[IDLE_SHOW] = {Id: IDLE_SHOW, Type: 'Series', Name: 'A Third Made-up Show', ProviderIds: {Imdb: 'tt7700400', Tmdb: '77004'}};
+  HELD[IDLE] = {Id: IDLE, Type: 'Episode', Name: 'Episode 1', SeriesId: IDLE_SHOW, SeriesName: 'A Third Made-up Show', ParentIndexNumber: 2, IndexNumber: 1, RunTimeTicks: 1440e7, ProviderIds: {}, UserData: {}};
+  const ticked = id => fake.ticks.some(tick => tick.id === id), all = [...E, IDLE].map(id => `'${id}'`).join(', ');
+  const gone = (id, why) => {
+    assert.ok(!ticked(id), `${why}: her server never had it`); assert.notEqual(HELD[id].UserData.Played, true, why);
+    assert.ok(!sql(`SELECT 1 FROM trakt_outbox WHERE item = '${id}' AND kind = 'mark'`).length, `${why}: nor Trakt`);
+    assert.ok(!sql(`SELECT parts FROM sittings WHERE item = '${id}'`).some(row => row.parts.includes('marked')), `${why}: nor the hub’s record`);
+  };
+  const played = async (id, upTo, ago) => {
+    await say('/Sessions/Playing', {ItemId: id, PositionTicks: 0}, ago); await pause(300);
+    await say('/Sessions/Playing/Progress', {ItemId: id, PositionTicks: upTo * 1e7, IsPaused: false}, ago - upTo); await pause(300);
+    await say('/Sessions/Playing/Stopped', {ItemId: id, PositionTicks: upTo * 1e7}, ago - upTo - 3); await pause(300);
+  };
+  trakt.calls = [];
+  try {
+    // A tick from the list on a device that has not been on the show lately goes on at once, as always: her server has it before the app
+    // has its answer, and nothing waits (another show, never played on this device).
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${IDLE}`, {})).status, 200);
+    assert.ok(ticked(IDLE), 'at once'); assert.equal(HELD[IDLE].UserData.Played, true);
+    // Episode 5 played for 11 minutes two hours ago, on this device: it has been on the show lately, so its ticks are looked at.
+    await played(E[4], 660, 7200);
+    // Episode 1, never heard played: ticked as episode 2 opens. The app has its answer at once (ticked, as their server would say), and
+    // the tick goes nowhere.
+    const said = await say(`/Users/${jf}/PlayedItems/${E[0]}`, {});
+    assert.equal(said.status, 200); assert.equal(JSON.parse(said.text).Played, true);
+    await say('/Sessions/Playing', {ItemId: E[1], PositionTicks: 0}); await pause(1200);
+    gone(E[0], 'nothing heard');
+    await say('/Sessions/Playing/Stopped', {ItemId: E[1], PositionTicks: 30e7}); await pause(300);
+    // Episode 3, heard for 77 seconds an hour ago: episode 4 opens first, then the tick (the other way round). Too little: nowhere.
+    await played(E[2], 77, 3600);
+    await say('/Sessions/Playing', {ItemId: E[3], PositionTicks: 0}); await pause(300);
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${E[2]}`, {})).status, 200); await pause(1200);
+    gone(E[2], 'too little heard');
+    await say('/Sessions/Playing/Stopped', {ItemId: E[3], PositionTicks: 30e7}); await pause(300);
+    // Episode 5, heard for 11 minutes two hours ago: ticked as episode 6 opens. A real play: it goes on.
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${E[4]}`, {})).status, 200);
+    await say('/Sessions/Playing', {ItemId: E[5], PositionTicks: 0}); await pause(1500);
+    assert.ok(ticked(E[4]), 'a real play heard: her server has it'); assert.equal(HELD[E[4]].UserData.Played, true);
+    assert.ok(sql(`SELECT parts FROM sittings WHERE item = '${E[4]}'`).some(row => row.parts.includes('marked')), 'and the hub notes the tick');
+    // Episode 7 ticked from the list while episode 6 has just opened: a later episode, so no leaving. It goes on.
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${E[6]}`, {})).status, 200); await pause(1500);
+    assert.ok(ticked(E[6]), 'a later episode: her server has it');
+    await say('/Sessions/Playing/Stopped', {ItemId: E[5], PositionTicks: 30e7}); await pause(1500);
+    // Episode 8, never reported, its file read nine times over 20 minutes (a play the app did not report, as Activity has it): ticked as
+    // episode 9 opens. That is a play heard: it goes on.
+    const t = Math.floor(Date.now() / 1000);
+    sql(`INSERT INTO fetches (hub, person, item, device, at, last, reads, asked, whole) SELECT hub, person, '${E[7].replace(/-/g, '')}', device, ${t - 1300}, ${t - 100}, 9, 0, 0 FROM sittings WHERE item = '${E[5]}' LIMIT 1`);
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${E[7]}`, {})).status, 200);
+    await say('/Sessions/Playing', {ItemId: E[8], PositionTicks: 0}); await pause(1500);
+    assert.ok(ticked(E[7]), 'its file played for 20 minutes: her server has it');
+    await say('/Sessions/Playing/Stopped', {ItemId: E[8], PositionTicks: 30e7}); await pause(1500);
+    // Episode 1 ticked from the list, with nothing opened: the person's own tick. Her server has it once the wait is over.
+    assert.equal((await say(`/Users/${jf}/PlayedItems/${E[0]}`, {})).status, 200); await pause(1500);
+    assert.ok(ticked(E[0]), 'a plain tick: her server has it'); assert.equal(HELD[E[0]].UserData.Played, true);
+    assert.ok(sql(`SELECT parts FROM sittings WHERE item = '${E[0]}'`).some(row => row.parts.includes('marked')), 'and the hub notes it');
+  } finally {
+    for (const id of [SERIES, ...E, IDLE_SHOW, IDLE]) delete HELD[id];
+    trakt.calls = []; sql(`DELETE FROM plays WHERE item IN (${all}); DELETE FROM sittings WHERE item IN (${all}); DELETE FROM trakt_outbox WHERE item IN (${all}); DELETE FROM fetches WHERE item IN (${E.map(id => `'${id.replace(/-/g, '')}'`).join(', ')})`);
+  }
 });
 /* A player saying it plays from one spot is left as a paused one is (learned:D-NT-2, as widened 25 Dec; worker/front.ts, `still`). */
 test('a player saying it plays without moving on: since when it has been at that spot is kept, its reports there counted from the second note on as a paused one’s are, and a move puts both back; a paused one counts as ever', async () => {
@@ -4891,6 +5068,10 @@ test('sync turned off is off both ways at once: what was waiting to be sent is d
   // not: let go here, as this test is about sync. Whether a run made it before used to rest on how many re-picks the tests before had
   // used of her three a day, which a slow run changed: seen 11 Dec, Trakt read here and her rows picked before the For you tests.)
   sql("UPDATE foryou SET fresh = json_set(fresh, '$.due', 0) WHERE person = 'ada' AND json_valid(fresh)");
+  // (Her year in review reads her Trakt too while Trakt is connected, sync or not (year.ts), in a run no step before it took: let go here
+  // as well, worked out as of the cron's time. Which run is free rests on what the tests before left to do: seen 30 Dec, once her finish
+  // above at 90% kept its place on her server, learned:D-MK-2.)
+  sql(`INSERT OR IGNORE INTO years (hub, person, year) SELECT hub, id, 2025 FROM people WHERE id = 'ada'`); sql(`UPDATE years SET at = ${Date.UTC(2026, 0, 1, 3) / 1000}, frozen = 1, reading = 0 WHERE person = 'ada' AND year = 2025`);
   const ticks = fake.ticks.length, posted = fake.watched.length;
   await cron(); await cron(); await pause(500);
   assert.deepEqual(trakt.calls, []); assert.deepEqual(trakt.refused, []); assert.deepEqual(trakt.reads, []); assert.equal(fake.ticks.length, ticks); assert.equal(fake.watched.length, posted); assert.ok(!HELD[MOON].UserData.Played);
@@ -9888,8 +10069,11 @@ test('a page standing in says where she got to as the hub last heard it: a spot 
   let got = await item(); assert.deepEqual([got.PlaybackPositionTicks, got.PlayedPercentage, got.Played], [1500e7, 50, false]);
   // Left at its end (a tick, or played through): watched, with no spot.
   sql("UPDATE plays SET position = 3000 WHERE title = 'Kept show'"); got = await item(); assert.deepEqual([got.PlaybackPositionTicks, got.PlayedPercentage, got.Played], [0, undefined, true]);
-  // Finished by the one line (learned:D-MK-1): from 80% of its listed length it is watched, just under it a spot.
-  sql("UPDATE plays SET position = 2400 WHERE title = 'Kept show'"); got = await item(); assert.deepEqual([got.PlaybackPositionTicks, got.Played], [0, true]);
+  // Finished by the one line (learned:D-MK-1): from 80% of its listed length it is watched, just under it a spot. Watched with more
+  // than 5 minutes and 5% of it left, it keeps its place, as her server has it once the hub wrote it back (learned:D-MK-2); in its last
+  // minutes, none.
+  sql("UPDATE plays SET position = 2400 WHERE title = 'Kept show'"); got = await item(); assert.deepEqual([got.PlaybackPositionTicks, Math.round(got.PlayedPercentage), got.Played], [2400e7, 80, true]);
+  sql("UPDATE plays SET position = 2750 WHERE title = 'Kept show'"); got = await item(); assert.deepEqual([got.PlaybackPositionTicks, got.PlayedPercentage, got.Played], [0, undefined, true]);
   sql("UPDATE plays SET position = 2397 WHERE title = 'Kept show'"); got = await item(); assert.deepEqual([got.PlaybackPositionTicks, Math.round(got.PlayedPercentage), got.Played], [2397e7, 80, false]);
   // Heard before the copy was made: the copy's own.
   sql("UPDATE plays SET position = 2000, updated = unixepoch() - 7200 WHERE title = 'Kept show'"); assert.deepEqual((await item()).PlaybackPositionTicks, 100e7);
@@ -9962,6 +10146,9 @@ test('a paused player, or one left open, is not something moving; a route the se
   await at(160, true, 2.2); await at(160, false, 3.3); await idle(); assert.equal(movedAt(), second, 'paused, then left open: standing still');
   await at(400, false, 4.4); await idle(); assert.ok(movedAt() > second, 'and on again'); await pause(1100); const noted = movedAt();
   assert.equal((await ada(`/Users/${adaKept.User.Id}/FavoriteItems/nothing-here`, {method: 'POST', headers: {'x-test-later': String(5 * minute)}})).status, 404); await idle(); assert.equal(movedAt(), noted);
+  // (The play above is a few seconds' worth: a tick within the minute after it is the app's own and goes nowhere, learned:D-MK-3. A
+  // couple of minutes on, a tick is hers.)
+  sql(`UPDATE sittings SET started = started - 120, updated = updated - 120 WHERE item = '${ITEM}'`);
   await pause(1100); const act = () => ada(`/Users/${adaKept.User.Id}/PlayedItems/${ITEM}`, {method: 'POST', headers: {'x-test-later': String(6 * minute)}}); await act(); const one = movedAt(); assert.ok(one > noted); await act(); await act(); assert.equal(movedAt(), one, 'within the second'); await pause(1100); await act(); assert.ok(movedAt() > one);
 });
 test('a copy that may not be used any more as the server gives up does not stand in; a slow database holds nobody up; a sign-in from before a save keeps nothing', async () => {
@@ -12212,10 +12399,11 @@ test('Home per request: a read the server in use fails (hanging up, a 5xx, a 404
   finally {fake.sick = null;}
   await noCopies();
   // A report while her server fails is answered 204 by the hub and sent to hers once more, never to the second; a write goes nowhere else.
+  // (The tick first: one just after the start would end a play with too little played, the app's, answered here: learned:D-MK-3.)
   fake.sick = {one: 503}; from = fake.asked.length;
   try {
-    assert.equal((await adaAsks('/Sessions/Playing', {method: 'POST', body: JSON.stringify({ItemId: dm.id, PositionTicks: 0}), headers: {'x-test-wait': '500'}})).status, 204);
     assert.equal((await adaAsks(`/Users/${jf}/PlayedItems/${dm.id}`, {method: 'POST'})).status, 503);
+    assert.equal((await adaAsks('/Sessions/Playing', {method: 'POST', body: JSON.stringify({ItemId: dm.id, PositionTicks: 0}), headers: {'x-test-wait': '500'}})).status, 204);
     await pause(2500); await idle();
     assert.deepEqual(twoCalls(from), []); assert.ok(fake.asked.slice(from).filter(call => call.startsWith('one:aiom POST') && call.endsWith('/Sessions/Playing')).length >= 2, 'sent to hers again');
   } finally {fake.sick = null;}

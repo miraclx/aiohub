@@ -11,14 +11,14 @@ import {AUDIO_MODES, BEHIND_AFTER, CERTS, LEAD_RATE, FINISHED_AT, FINISHED_PCT, 
 import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {downAnswer, isDown} from './down';
-import {FINISHED, endedOver} from './finished';
+import {FINISHED, endedOver, spotAfter} from './finished';
 import {uncued, undrawn} from './cue';
 import {MOUNT, TESTING, pausedSql, blocked, borrowed, checkPassword, failed, fence, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, stayed, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Quiet, Target, Undo} from './trakt';
-import {LINK, brief, briefEnd, briefRun, deliver, history, nextReads, playedOf, progressOf, queue, soon, stopQuiet, syncOn, taking} from './trakt';
+import {LINK, brief, briefEnd, briefRun, deliver, history, nextReads, playedOf, progressOf, queue, soon, stopQuiet, syncOn, taking, tooLittle} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
 import {heartKey, noteHeart} from './hearts';
-import {STARTED, forgetWatchlist, recheck} from './rows';
+import {DOWNLOADED, SILENT_READS, STARTED, UNHEARD, forgetWatchlist, recheck} from './rows';
 import {begun} from './seenow';
 import {HUB_OWNER, SOURCE_SAID} from './native';
 // (A resend made while an app waits only marks a Home change; the cron then makes the call: notice.ts.)
@@ -338,7 +338,9 @@ const resting = new Map<string, {n: number; at: number}>(), PACE = 900, STILL_BY
 const sents = new Map<string, number>();
 /* What a noted report did (for watching together: shared, below): the sitting it went to (`started`), whether that sitting is new, and the
    title or show it finished ('' if none). Nothing when it was not noted. */
-interface Outcome {started: number; fresh: boolean; ended: string; joined?: boolean}
+/* `spot`: for a stop the hub counts as finished that still keeps its place (learned:D-MK-2; finished.ts, spotAfter), where the title
+   picks up again, written back to their own server once it took the stop (keepSpot). */
+interface Outcome {started: number; fresh: boolean; ended: string; joined?: boolean; spot?: {item: string; at: number}}
 type Step = '' | 'aside' | 'acted';
 /* `step` (stepOf, below): 'aside' for a report of a screen the title no longer follows that only says its player is still open (a
    heartbeat, or its stop): it keeps that screen's own sitting alone (heard on Activity, its 45 minutes, its paused reports counted), and
@@ -346,7 +348,7 @@ type Step = '' | 'aside' | 'acted';
    it). 'acted': that screen did something, so the title follows it again from this report, noted at once. `behind` (stepOf): a paused
    report from a player whose person was heard playing something else since it was last noted (learned:D-ON-1): noted at once, not at
    the next ten minutes, so a player paused and still open is on again (src/data.ts, movedOn) and only one gone quiet gives way. */
-async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, where: {place: string; net: string}, origin: string, when = Date.now(), asked?: Called | null, counted = false, later?: (work: Promise<unknown>) => void, step: Step = '', behind = false): Promise<Outcome | undefined> {
+async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, where: {place: string; net: string}, origin: string, when = Date.now(), asked?: Called | null, counted = false, later?: (work: Promise<unknown>) => void, step: Step = '', behind = false, carries = 0): Promise<Outcome | undefined> {
   let report: {ItemId?: string; PositionTicks?: number; IsPaused?: boolean; MediaSourceId?: unknown; AudioStreamIndex?: unknown; SubtitleStreamIndex?: unknown};
   try {report = JSON.parse(text);} catch {return;}
   const aside = step === 'aside', item = canonical(reportedId(report).slice(0, 200)), key = `${hub}/${seat.person}/${item}`, paused = report.IsPaused === true;
@@ -424,7 +426,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // The hub only learns a file is longer once someone plays past the listed end: until then, a stop between 80% and 100% of the
   // listed length still counts as finished.
   const done = (length: number, at: number, art: string, over: number) => kind !== 'start' && kind !== 'mark' && (over ? reached > 0 && at >= reached * NEAR_END : length > 0 && at >= length * FINISHED_AT) ? art || item : '';
-  let ended = '';
+  let ended = '', whole = 0;
   // Since when it has been as it is now: kept while a paused (or playing) title stays so, started again on any change.
   const pausedNow = kind === 'progress' && paused ? 1 : 0, since = known && kind === 'progress' && known.paused === pausedNow && known.since ? known.since : stamp;
   const {parts, pauses, idle} = watched(known && {...known, duration: length, over: far(length, position)}, kind, position, pausedNow, stamp, before && kind !== 'start' ? before : undefined);
@@ -487,7 +489,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     const carried = after && kind === 'progress' ? watched({...after, parts: `${after.position}-${after.position}`, duration: length, art: '', over}, kind, at, pausedNow, stamp, before, true).parts : `${at}-${at}`;
     const sent = sents.get(tally) ?? 0; sents.delete(tally);
     return [env.DB.prepare(`INSERT OR IGNORE INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, place, net, parts, reached, version, subtitles, follows, screen, played, still, version_id, source, tried, sent) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?4, ?4, ?9, ?10, ?11, ?13, ?14, ?15, ?16, ?17, CASE WHEN ?18 THEN ?4 ELSE 0 END, ?4, ?19, ?20, ?21, ?22 WHERE NOT EXISTS (SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?5 AND screen IN (?17, '') AND undone = 0 AND started > ?12)`)
-      .bind(hub, seat.person, item, begins, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : carried, latest?.started ?? -1, reached, playedAs, playedSubs, after?.started ?? 0, seat.screen, playingNow, playedId, playedFrom, playedId ? `[${tried(begins, at)}]` : null, sent)];
+      .bind(hub, seat.person, item, begins, seat.on, at, playing, pausedNow, where.place, where.net, kind === 'mark' ? 'marked' : carried, latest?.started ?? -1, reached, playedAs, playedSubs, after?.started ?? carries, seat.screen, playingNow, playedId, playedFrom, playedId ? `[${tried(begins, at)}]` : null, sent)];
   };
   // Played or ticked here again, a title marked unwatched before (unmarked, below) is watched again: `unwatched` goes back to 0.
   // A row noted with no picture (their server did not answer then) is looked up once more, on its next start.
@@ -498,7 +500,7 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   if (aside) {if (!looked) return; const work = sitting(length, position, far(length, position)); if (work.length) await env.DB.batch(work);}
   // (The screen it follows now: this one, `screen`, learned:D-PB-1.)
   // (A play noted with no name, its server not answering then, takes it from the first look-up that does: learned:L-RP-05.)
-  else if (looked) {const over = far(length, position), named = known.title ? null : await calledBy(seat, item); await env.DB.batch([...(named ? [env.DB.prepare('UPDATE plays SET title = ?, detail = ?, art = ? WHERE hub = ? AND person = ? AND item = ?').bind(named.title.slice(0, 200), named.detail.slice(0, 120), named.art, hub, seat.person, item)] : []), env.DB.prepare('UPDATE plays SET position = ?, playing = ?, paused = ?, since = ?, device = ?, screen = ?, updated = ?, place = ?, net = ?, parts = ?, pauses = ?, idle = ?, over = max(over, ?), duration = CASE WHEN duration > 0 THEN duration ELSE ? END, unwatched = 0 WHERE hub = ? AND person = ? AND item = ?').bind(position, playing, pausedNow, since, seat.on, seat.screen, stamp, where.place, where.net, parts, pauses, idle, over, length, hub, seat.person, item), ...sitting(length, position, over), ...opening]); ended = done(length, position, known.art, over);}
+  else if (looked) {const over = far(length, position), named = known.title ? null : await calledBy(seat, item); await env.DB.batch([...(named ? [env.DB.prepare('UPDATE plays SET title = ?, detail = ?, art = ? WHERE hub = ? AND person = ? AND item = ?').bind(named.title.slice(0, 200), named.detail.slice(0, 120), named.art, hub, seat.person, item)] : []), env.DB.prepare('UPDATE plays SET position = ?, playing = ?, paused = ?, since = ?, device = ?, screen = ?, updated = ?, place = ?, net = ?, parts = ?, pauses = ?, idle = ?, over = max(over, ?), duration = CASE WHEN duration > 0 THEN duration ELSE ? END, unwatched = 0 WHERE hub = ? AND person = ? AND item = ?').bind(position, playing, pausedNow, since, seat.on, seat.screen, stamp, where.place, where.net, parts, pauses, idle, over, length, hub, seat.person, item), ...sitting(length, position, over), ...opening]); ended = done(length, position, known.art, over); whole = over || length;}
   else {
     // First report for this title: ask their server what it is called, as this person. Not told (it did not answer, or knows no such
     // title): the play is noted all the same, under the name its file was noted with if it was, else none until a later report's
@@ -511,17 +513,20 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
     length ||= Math.round(Number(about.RunTimeTicks ?? 0) / 1e7) || filed(); const at = kind === 'mark' ? length : position, over = far(length, at);
     await env.DB.batch([env.DB.prepare('INSERT INTO plays (hub, person, item, title, detail, position, duration, device, playing, updated, art, place, net, paused, since, parts, pauses, idle, over, screen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person, item) DO UPDATE SET position = excluded.position, playing = excluded.playing, paused = excluded.paused, since = excluded.since, device = excluded.device, screen = excluded.screen, updated = excluded.updated, art = excluded.art, place = excluded.place, net = excluded.net, parts = excluded.parts, pauses = excluded.pauses, idle = excluded.idle, over = max(plays.over, excluded.over), duration = CASE WHEN plays.duration > 0 THEN plays.duration ELSE excluded.duration END, unwatched = 0')
       .bind(hub, seat.person, item, title.slice(0, 200), detail.slice(0, 120), at, length, seat.on, playing, stamp, art, where.place, where.net, pausedNow, stamp, parts, pauses, idle, over, seat.screen), ...sitting(length, at, over), ...opening]);
-    ended = done(length, at, art, over);
+    ended = done(length, at, art, over); whole = over || length;
   }
   // A tick that comes while a sitting is under way (heard in the last minute) is the app's own, as it moves on to the next.
-  if (seat.scrobble && !aside) await scrobble(env, hub, seat, kind, item, position, paused, jumped, !!latest && stamp - latest.updated <= 60);
+  if (seat.scrobble && !aside) await scrobble(env, hub, seat, kind, item, position, paused, jumped, !!latest && stamp - latest.updated <= DURING);
   // Started, from their see-now list: it leaves the list, with Trakt sync on (seenow.ts). Once a sitting, so nothing is read before.
   if (started && seat.scrobble && !aside) await logged('see now', begun(env, hub, seat.person, item));
   // Once per title here in each running copy: the credits report every minute past FINISHED_AT.
   if (ended && !ends.has(`${hub}/${seat.person}/${ended}`)) {if (ends.size > 5000) ends.clear(); ends.add(`${hub}/${seat.person}/${ended}`); await spread(env, 'finished', {hub, person: seat.person, title: ended, traktHears: !!seat.trakt && !!seat.scrobble, when, later});}
   // (Their first play saves no setup: their own rows are in it already, waiting, and come onto their apps once they have something:
   // rows.ts, EMPTY; learned:D-RW-4.)
-  const outcome = {started: goes ? goes.started : begins, fresh: !goes && kind !== 'stop', ended, joined: !!goes && goes.device !== seat.on};
+  // A stop counted as finished that keeps its place (learned:D-MK-2): where it picks up again, for their own server (keepSpot). Not
+  // for a sitting the app ticked as watched before it stopped: the app moved on from it (spotNow).
+  const spot = kind === 'stop' && ended && !(goes?.parts ?? '').split(' ').includes('marked') ? await spotAfter(env, item, position, whole) : 0;
+  const outcome: Outcome = {started: goes ? goes.started : begins, fresh: !goes && kind !== 'stop', ended, joined: !!goes && goes.device !== seat.on, ...(spot ? {spot: {item, at: spot}} : {})};
   // A play starting (the report that opens a sitting) that may use up the rest of their daily limit: likely their last today (lastPlayed).
   if (!goes && !after && !aside && !counted && (kind === 'start' || kind === 'progress') && seat.limit > 0) await logged('last play', lastPlayed(env, hub, seat, item, titled, length, position, begins, when));
   // Watching together: this play counted for the others in their session too, when it is the one that counts (shared). Not for a play
@@ -669,6 +674,8 @@ async function scrobble(env: Env, hub: string, seat: Seat, kind: 'start' | 'prog
   // `live`: Trakt was told of a play of it that is still going.
   const live = state === 'playing' || state === 'paused';
   if (kind === 'progress' && !skipped && (state === want || !live)) return;
+  // The same watch carried on from where a finish kept its place (carriedFrom): Trakt counted it at that stop, so it hears nothing of it (continues).
+  if (state === 'watched' && (kind !== 'mark' || during) && await continues(env, hub, seat, item)) return;
   // A stop, or the app's own tick during the sitting (one from the episode list a while later is no sitting), ending this
   // device's sitting with too little played to count: not a watch. Trakt was told it started, so it is told it paused, and where
   // (briefEnd); told of nothing still going, it hears nothing. Either way the title is as Trakt knew it before the sitting.
@@ -793,15 +800,67 @@ async function wasOf(env: Env, seat: Seat, item: string, session: string): Promi
     .then(answer => answer.status === 200 ? answer.json() : null).catch(() => null) as {Played?: boolean; PlaybackPositionTicks?: number} | null;
   return data && typeof data === 'object' ? {played: data.Played === true ? 1 : 0, at: Math.max(0, Math.round(Number(data.PlaybackPositionTicks ?? 0) / 1e7) || 0)} : {played: null, at: null};
 }
-/* Their own server told as their app would tell it: the report, and a finish ticked as watched with when it ended. */
+/* Their own server told as their app would tell it: the report, a finish ticked as watched with when it ended, and then, for a finish
+   that keeps its place (`spot`, learned:D-MK-2), that place (keepSpot). */
 const finishedOn = new Set<string>();
-async function onTheirServer(seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, item: string, at: number, finished: string) {
+async function onTheirServer(seat: Seat, kind: 'start' | 'progress' | 'stop' | 'mark', text: string, item: string, at: number, finished: string, spot = 0) {
   const head = {'content-type': 'application/json', authorization: asPerson(seat)}, done = (answer: Response) => answer.body?.cancel();
   if (kind !== 'mark') await fetch(seat.base + SESSION_PATHS[kind], {method: 'POST', headers: head, body: text}).then(done, () => null);
   const once = `${seat.hub}/${seat.person}/${item}/${finished}`;
-  if (kind !== 'mark' && (!finished || finishedOn.has(once))) return;
-  if (finishedOn.size > 5000) finishedOn.clear(); finishedOn.add(once);
-  await fetch(`${seat.base}/Users/${seat.upId}/PlayedItems/${encodeURIComponent(item)}?DatePlayed=${encodeURIComponent(new Date(at * 1000).toISOString())}`, {method: 'POST', headers: head}).then(done, () => null);
+  if (kind === 'mark' || (finished && !finishedOn.has(once))) {
+    if (finishedOn.size > 5000) finishedOn.clear(); finishedOn.add(once);
+    await fetch(`${seat.base}/Users/${seat.upId}/PlayedItems/${encodeURIComponent(item)}?DatePlayed=${encodeURIComponent(new Date(at * 1000).toISOString())}`, {method: 'POST', headers: head}).then(done, () => null);
+  }
+  if (kind === 'stop' && spot > 0) await keepSpot(seat, item, spot, at);
+}
+/* The place of an app's own stop (note, `spot`), written once their server took the stop, SPOT_WAIT later, unless the app ticked the
+   title in that sitting since: an app that ticks as it stops has moved on from it (Strand at Next, or at a file's end), and the tick
+   left it watched with no spot on their server, as the app meant. The tick, passed on and noted (marked), says so on the sitting. */
+const SPOT_WAIT = 2000;
+async function spotNow(env: Env, hub: string, seat: Seat, got: Outcome, at: number) {
+  if (!got.spot) return;
+  await pause(SPOT_WAIT);
+  const ticked = await env.DB.prepare("SELECT 1 FROM sittings WHERE hub = ? AND person = ? AND item = ? AND started = ? AND ' ' || parts || ' ' LIKE '% marked %'").bind(hub, seat.person, got.spot.item, got.started).first();
+  if (!ticked) await keepSpot(seat, got.spot.item, got.spot.at, at);
+}
+/* Where a finished title picks up again (learned:D-MK-2; finished.ts, spotAfter), written to their own server after it took the stop
+   (or the tick), as an app keeps a spot: the position, dated `at` (seconds), and nothing about watched. Their server took the stop
+   past its own finished line as watched and its spot as gone (AIOMetadata 4.2.3: played, position 0, playstate.ts writePlaystate); a
+   spot written after keeps it watched (a patch with no Played leaves it as it is: database upsertPlaystate) and puts the spot back,
+   so its Continue Watching lists the title there, the title's details say where it is, and its Next Up still moves on. Straight to
+   their server, never through the hub's own address. */
+function keepSpot(seat: Seat, item: string, position: number, at: number) {
+  return fetch(`${seat.base}/Users/${seat.upId}/Items/${encodeURIComponent(item)}/UserData`, {method: 'POST', headers: {'content-type': 'application/json', authorization: asPerson(seat)}, body: JSON.stringify({PlaybackPositionTicks: Math.round(position) * 1e7, LastPlayedDate: new Date(at * 1000).toISOString()})})
+    .then(answer => answer.body?.cancel(), () => null);
+}
+/* The same watch carried on (learned:D-MK-2, closed 30 Dec): a start from where a finish kept its place picks that watch up again; it is
+   never a second one. Such a start: the title was last left finished (FINISHED_AT, plays) with its place kept (spotAfter), by this person
+   on any device, in the last week, with no tick since, and the app starts it at that place or past it (CARRY_BACK before it at most: apps
+   step back a few seconds). Its sitting says which one it carries on (`follows`, as a sitting across a cut does, the one it follows not
+   cut), so its record is one play: Trakt hears nothing of it (scrobble: it counted the watch at that stop), Activity says it as picked
+   up again, not finished again (api.ts, readSittings, `carried`), and the year counts its time and no second finish (year.ts).
+   Their server already has it watched, so its start and its stop are answered here and never passed on (AIOMetadata tells MDBList
+   of a stop past its line as a viewing: playstate.ts, settle): once it stops, the hub writes where it is to their server, as for any
+   finish that keeps its place (keepSpot): there, if enough is left (spotAfter), else nothing left (0). Its progress goes on as ever
+   (AIOMetadata keeps it in its own table and tells no tracker). Started from the beginning, it is a rewatch, as ever. Not covered: one
+   counted for a watch session (shared), and a play that went quiet (its place on their server stays where the progress left it). */
+const CARRY_BACK = 120;
+async function carriedFrom(env: Env, hub: string, seat: Seat, item: string, position: number, when: number): Promise<{from: number; whole: number} | null> {
+  if (!(position > 0)) return null;
+  const row = await env.DB.prepare(`SELECT p.position, p.duration, p.over, p.updated, p.playing, (SELECT s.started FROM sittings s WHERE s.hub = p.hub AND s.person = p.person AND s.item = p.item AND s.undone = 0 ORDER BY s.started DESC LIMIT 1) AS last,
+    (SELECT ' ' || coalesce(s.parts, '') || ' ' LIKE '% marked %' FROM sittings s WHERE s.hub = p.hub AND s.person = p.person AND s.item = p.item AND s.undone = 0 ORDER BY s.started DESC LIMIT 1) AS ticked,
+    (SELECT s.cut FROM sittings s WHERE s.hub = p.hub AND s.person = p.person AND s.item = p.item AND s.undone = 0 ORDER BY s.started DESC LIMIT 1) AS cut
+    FROM plays p WHERE p.hub = ? AND p.person = ? AND p.item = ? AND p.unwatched = 0`).bind(hub, seat.person, item)
+    .first<{position: number; duration: number; over: number; updated: number; playing: number; last: number | null; ticked: number | null; cut: number | null}>().catch(() => null);
+  if (!row || row.over || !row.last || row.ticked || row.cut || row.playing || !(row.duration > 0) || row.position < row.duration * FINISHED_AT || Math.floor(when / 1000) - row.updated > WEEK) return null;
+  const spot = await spotAfter(env, item, row.position, row.duration);
+  return spot > 0 && position >= spot - CARRY_BACK && position < row.duration ? {from: row.last, whole: row.duration} : null;
+}
+// Whether this device's latest sitting of the title carries on such a finish (its `follows` names one never cut).
+async function continues(env: Env, hub: string, seat: Seat, item: string) {
+  return !!await env.DB.prepare(`SELECT 1 FROM sittings s JOIN sittings e ON e.hub = s.hub AND e.person = s.person AND e.item = s.item AND e.started = s.follows AND e.cut = 0
+    WHERE s.hub = ?1 AND s.person = ?2 AND s.item = ?3 AND s.follows > 0 AND s.undone = 0 AND s.started = (SELECT max(started) FROM sittings WHERE hub = ?1 AND person = ?2 AND item = ?3 AND device = ?4 AND screen IN (?5, '') AND undone = 0)`)
+    .bind(hub, seat.person, item, seat.on, seat.screen).first().catch(() => null);
 }
 /* A paused play that counts for a watch session keeps it: a pause holds until its screen stops (together.ts, free), and a paused report
    not noted says it is still there and still paused, once a minute at most per screen and title (per running copy), when this screen
@@ -850,7 +909,7 @@ async function shared(env: Env, hub: string, seat: Seat, kind: 'start' | 'progre
       const was = got.fresh ? await wasOf(env, theirs, item, session.id) : null;
       if (was && was.played !== null) await env.DB.prepare('UPDATE together_plays SET was_played = ?, was_at = ? WHERE hub = ? AND person = ? AND item = ? AND started = ? AND was_played IS NULL').bind(was.played, was.at, hub, person, item, got.started).run();
     }
-    await onTheirServer(theirs, kind, text, item, at, got?.ended ?? '');
+    await onTheirServer(theirs, kind, text, item, at, got?.ended ?? '', got?.spot?.at ?? 0);
   }
   if (any) await linked(env, hub, seat.person, item, own.started, session.id, seat.person, own.started).run();
   // Whose play this is, told to the others when it changed hands or title (together.ts, nowPlaying): not for a stop or a tick.
@@ -886,7 +945,9 @@ async function countPast(env: Env, hub: string, session: Session, person: string
     if (theirs) {
       const head = {'content-type': 'application/json', authorization: asPerson(theirs)}, done = (answer: Response) => answer.body?.cancel();
       if (finished) await fetch(`${theirs.base}/Users/${theirs.upId}/PlayedItems/${encodeURIComponent(led.item)}?DatePlayed=${encodeURIComponent(date)}`, {method: 'POST', headers: head}).then(done, () => null);
-      else if (led.position > 0) await fetch(`${theirs.base}/Users/${theirs.upId}/Items/${encodeURIComponent(led.item)}/UserData`, {method: 'POST', headers: head, body: JSON.stringify({PlaybackPositionTicks: led.position * 1e7, LastPlayedDate: date})}).then(done, () => null);
+      // (A finish that keeps its place, after its tick: learned:D-MK-2, keepSpot.)
+      const spot = !finished ? led.position : marked ? 0 : await spotAfter(env, led.item, led.position, led.over || led.duration);
+      if (spot > 0) await keepSpot(theirs, led.item, spot, led.updated);
     }
     if (!finished || !theirs?.scrobble) continue;
     const ids = led.ids ?? await idsOf(env, hub, theirs, led.item);
@@ -987,7 +1048,9 @@ async function putBack(env: Env, hub: string, person: string, item: string, gone
   const ended = (one: {position: number; parts: string | null; reached: number}) => (one.parts ?? '').split(' ').includes('marked') || (gone.over ? one.reached > 0 && one.position >= one.reached * NEAR_END : gone.duration > 0 && one.position >= gone.duration * FINISHED_AT);
   const head = {'content-type': 'application/json', authorization: asPerson(seat)}, done = (answer: Response) => answer.body?.cancel();
   if (ended(gone) && gone.was_played === 0 && !rest.some(ended)) await fetch(`${seat.base}/Users/${seat.upId}/PlayedItems/${encodeURIComponent(item)}`, {method: 'DELETE', headers: head}).then(done, () => null);
-  const sibling = rest.find(one => one.same), latest = rest[0], at = sibling ? (ended(sibling) ? 0 : sibling.position) : gone.was_at ?? (latest && !ended(latest) ? latest.position : 0);
+  // (Where a play of it picks up again: its position, or for one that finished it, the place it keeps, if any: learned:D-MK-2.)
+  const resumes = async (one: {position: number; parts: string | null; reached: number}) => !ended(one) ? one.position : (one.parts ?? '').split(' ').includes('marked') ? 0 : spotAfter(env, item, one.position, gone.over || gone.duration);
+  const sibling = rest.find(one => one.same), latest = rest[0], at = sibling ? await resumes(sibling) : gone.was_at ?? (latest ? await resumes(latest) : 0);
   await fetch(`${seat.base}/Users/${seat.upId}/Items/${encodeURIComponent(item)}/UserData`, {method: 'POST', headers: head, body: JSON.stringify({PlaybackPositionTicks: at * 1e7})}).then(done, () => null);
 }
 /* The watchlist, for a person whose Trakt sync is on: a title an app added to their watchlist (a favourite, the heart in some
@@ -1096,6 +1159,93 @@ function userData(body: string | undefined): 'played' | 'unplayed' | 'clear' | n
   if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return null;
   const played = sent.Played ?? sent.played, ticks = sent.PlaybackPositionTicks ?? sent.playbackPositionTicks;
   return played === true ? 'played' : played === false ? 'unplayed' : ticks != null && ticks !== '' && Number(ticks) === 0 ? 'clear' : null;
+}
+/* A tick that ends a play with too little played to count is the app's, never the person's (learned:D-MK-3; owner, 30 Dec): Strand
+   ticks the episode it plays as it moves on to the next, at Next, so an episode left 7 seconds in was watched on their server, and its
+   app then started it from the beginning. So a tick (PlayedItems, or a UserData saying Played) of a title this device's latest sitting
+   of was heard in the last minute (DURING, as Trakt's side reads one: scrobble), when that sitting played too little to count by the
+   rule Trakt's side already goes by (trakt.ts, brief and briefRun: under two minutes, under half of anything shorter than four), is
+   answered here (204, as a clip's tick is: clipOwn) and goes nowhere: not to their server (nor so to MDBList), Trakt, Activity or the
+   hub's record. The app moves on as it does after any answer it took. A tick with nothing playing (from a list or a title's page),
+   or after a sitting that played more, goes on as ever. One read, for a tick only. */
+const DURING = 60;
+// 'brief': the tick ends such a play; 'during': it ends one that played more; 'none': nothing of the title on this device in that minute.
+async function briefTick(env: Env, hub: string, seat: Seat, given: string, when: number): Promise<'brief' | 'during' | 'none'> {
+  const item = canonical(given), sat = await env.DB.prepare(`SELECT s.parts, s.started, s.updated, s.follows, coalesce(p.duration, 0) AS duration FROM sittings s LEFT JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item
+    WHERE s.hub = ?1 AND s.person = ?2 AND s.item = ?3 AND s.device = ?4 AND s.screen IN (?5, '') AND s.undone = 0 ORDER BY s.started DESC LIMIT 1`).bind(hub, seat.person, item, seat.on, seat.screen)
+    .first<{parts: string | null; started: number; updated: number; follows: number; duration: number}>().catch(() => null);
+  if (!sat || Math.floor(when / 1000) - sat.updated > DURING) return 'none';
+  return await briefRun(env, hub, seat.person, item, sat, sat.duration) ? 'brief' : 'during';
+}
+/* A tick of the episode an app is leaving (learned:D-MK-3, the sweep of 30 Dec): Strand ticks the episode it leaves as it opens the
+   next, whether or not it ever reported playing it, so with nothing of it heard in the last half hour the tick comes with no sitting
+   open (31 of the 48 ticks with nothing playing in the hub's history, all Strand). Measured on prod (29 Dec): the tick first, the next
+   episode's skip markers and file within a second, its start 6 seconds after. So a tick of an episode with nothing of it playing on
+   this device (briefTick 'none'), on a device on its show lately (onShowLately), is answered at once, as their server answers a tick
+   (its UserData, ticked), and held up to LEAVE_AFTER: when this device started a later episode of the same show, or began reading its
+   file, within that time either side of the tick, the tick left that episode, and goes on only if the hub heard more than too little of
+   it in all (trakt.ts, tooLittle, the brief rule): every sitting of it together, and how long its file went on being read with nothing
+   reported (the play Activity says "kept playing about N min without sending progress" of, rows.ts: read SILENT_READS times or more
+   after its last report, or with no sitting around it). Strand on a Mac on 11 Dec stopped and ticked an episode 7 seconds in, went on
+   reading its file for 43 minutes, then ticked it again as the next began: that second tick goes on. Nothing heard, or too little: it
+   goes nowhere, as a brief tick (their server, and so MDBList, Trakt, Activity, the record). Otherwise it is the person's own tick: it
+   goes to their server, and is noted as any tick (marked), once the wait is over. A film's tick, any tick while its episode plays, one
+   from a device not on its show lately, and any tick while their server does not answer (tickAnswer) go on at once as ever. What this
+   costs (mine, 30 Dec): such a tick reaches their server up to LEAVE_AFTER late, and a server that answers but then refuses the tick is
+   no longer seen by the app (it is logged). */
+const LEAVE_AFTER = 15_000;
+/* Only where an app could be leaving it: this device played an episode of the show, or read one's file, in the last LEAVE_LATELY (a tick
+   alone is no play). Any other tick, from a list on a device that has not been on the show lately, goes on at once as always (the owner,
+   30 Dec: "Marking a title watched when it isn't playing still works as always"). Why 3 hours (prod, 18 Nov to 30 Dec, read 30 Dec): of
+   Strand's 24 ticks that came with a later episode's start, how long since that device was last on the show: 16 under a minute, then
+   3, 4, 7, 8, 9, 10, 26 and 76 minutes (a play the app went quiet on can run a whole episode), and one 31 hours (an episode only ever
+   heard to start), which 3 hours lets go: a window long enough for that one would hold nearly every tick. */
+const LEAVE_LATELY = 3 * 3600;
+async function onShowLately(env: Env, hub: string, seat: Seat, item: string, when: number) {
+  const {show} = showOf(item)!, of = "substr(replace(lower(item), '-', ''), 1, 18) = ?5", since = Math.floor(when / 1000) - LEAVE_LATELY;
+  return !!await env.DB.prepare(`SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND device = ?3 AND screen IN (?4, '') AND updated >= ?6 AND undone = 0 AND coalesce(parts, '') != 'marked' AND ${of}
+    UNION ALL SELECT 1 FROM fetches WHERE hub = ?1 AND person = ?2 AND device = ?3 AND last >= ?6 AND ${of} LIMIT 1`).bind(hub, seat.person, seat.on, seat.screen, show, since).first().catch(() => null);
+}
+// An episode's show (the packed id's first nine bytes) and its place in it (season and number, the next four), as text that sorts.
+export function showOf(id: string): {show: string; place: string} | null {
+  const hex = id.replace(/-/g, '').toLowerCase();
+  return /^a14[12][0-9a-f]{28}$/.test(hex) ? {show: hex.slice(0, 18), place: hex.slice(18, 26)} : null;
+}
+// The answer to a tick held (leftTick): their server's UserData for it, ticked. null when their server does not answer it: then the tick
+// goes to their server as ever, so a server that is down is seen as down.
+async function tickAnswer(seat: Seat, item: string, at: number) {
+  const data = await fetch(`${seat.base}/Users/${seat.upId}/Items/${encodeURIComponent(item)}/UserData`, {headers: {accept: 'application/json', authorization: asPerson(seat)}})
+    .then(answer => answer.ok ? answer.json() : null).catch(() => null) as Record<string, unknown> | null;
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  return JSON.parse(swap(JSON.stringify({...data, Played: true, PlaybackPositionTicks: 0, PlayedPercentage: 100, LastPlayedDate: new Date(at).toISOString()}), [[seat.upId, seat.jf]])) as unknown;
+}
+async function leftTick(env: Env, hub: string, seat: Seat, given: string, at: number, wait: number, where: {place: string; net: string}, origin: string) {
+  const item = canonical(given), {show, place} = showOf(item)!, from = Math.floor((at - wait) / 1000), to = Math.ceil((at + wait) / 1000);
+  const later = "substr(replace(lower(item), '-', ''), 1, 18) = ?7 AND substr(replace(lower(item), '-', ''), 19, 8) > ?8";
+  // (A tick alone is no start: a season ticked is a row a tick, all at once.)
+  const next = () => env.DB.prepare(`SELECT 1 FROM sittings WHERE hub = ?1 AND person = ?2 AND device = ?3 AND screen IN (?4, '') AND started BETWEEN ?5 AND ?6 AND undone = 0 AND coalesce(parts, '') != 'marked' AND ${later}
+    UNION ALL SELECT 1 FROM fetches WHERE hub = ?1 AND person = ?2 AND device = ?3 AND at BETWEEN ?5 AND ?6 AND ${later} LIMIT 1`).bind(hub, seat.person, seat.on, seat.screen, from, to, show, place).first();
+  // Already started (the app said so before its tick): judged at once; else once the wait is over.
+  if (await next() || (await pause(wait), await next())) {
+    const [sat, read] = await env.DB.batch([
+      env.DB.prepare('SELECT s.parts, s.started, s.updated, coalesce(p.duration, 0) AS duration FROM sittings s LEFT JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item WHERE s.hub = ? AND s.person = ? AND s.item = ? AND s.undone = 0').bind(hub, seat.person, item),
+      env.DB.prepare(`SELECT coalesce(max(CASE WHEN f.asked = 0 AND f.after_reads >= ${SILENT_READS} THEN f.last - f.after_at WHEN f.asked = 0 AND NOT ${DOWNLOADED} AND f.reads >= ${SILENT_READS} AND ${UNHEARD} THEN f.last - f.at ELSE 0 END), 0) AS played
+        FROM fetches f WHERE f.hub = ? AND f.person = ? AND f.item = ?`).bind(hub, seat.person, idOf(item))]);
+    const sittings = sat.results as {parts: string | null; started: number; updated: number; duration: number}[], file = Number((read.results[0] as {played?: number} | undefined)?.played) || 0;
+    const played = sittings.reduce((sum, one) => sum + (playedOf(one) ?? 0), 0) + file;
+    if (tooLittle(played, sittings[0]?.duration ?? 0)) {console.log(JSON.stringify({tick: 'left', app: seat.app, heard: played ? 'little' : 'none'})); return;}
+  }
+  // Their server as an app's tick reaches it, signed in anew once if the kept sign-in is refused (as reach does for a request).
+  const tick = (as: Seat) => fetch(`${as.base}/Users/${as.upId}/PlayedItems/${encodeURIComponent(given)}`, {method: 'POST', headers: {'content-type': 'application/json', authorization: asPerson(as)}}).catch(() => null);
+  let live = seat, got = await tick(live);
+  if (got?.status === 401) {
+    const kept = await getSecret<Upstream>(env, hub, seat.person, seat.kind), fresh = kept ? await mint(env, hub, seat.person, seat.jf, kept, seat.kind) : null;
+    if (fresh) {live = {...seat, up: fresh.AccessToken, upId: fresh.User.Id}; got = await tick(live);}
+  }
+  await got?.body?.cancel();
+  if (!got?.ok) {console.error('left tick', got?.status ?? 'unreachable'); return;}
+  await marked(env, hub, live, given, where, origin, at);
+  await movedNow(env, hub, seat.person, Date.now());
 }
 /* A tick as watched from an app (PlayedItems). Apps offer it on an episode or a film, and also on a whole season or show ("Season
    Watched", "Up to Here Watched"); how they send those is not known, so both shapes are taken:
@@ -2852,6 +3002,23 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     ctx.waitUntil(logged('clips', clipHeard(env, hub, seat.person, id, clipItem)));
     return new Response(null, {status: 204, headers: CORS});
   }
+  // A tick of a title that ends a play of it with too little played to count (briefTick): the app's own as it moves on, answered here and
+  // never passed to their server. Any other tick goes on as ever.
+  // A tick of an episode with nothing of it playing here may be the one the app is leaving (leftTick): answered at once, and held to see.
+  const ticking = seat && request.method === 'POST' ? PLAYED.exec(path)?.[1] ?? (userData(body) === 'played' ? USERDATA.exec(path)?.[1] ?? '' : '') : '';
+  const tickOf = seat && ticking ? await briefTick(env, hub, seat, ticking, whenOf(request, env)) : 'none';
+  if (seat && ticking && tickOf === 'brief') {
+    console.log(JSON.stringify({tick: 'brief', app: seat.app}));
+    return new Response(null, {status: 204, headers: CORS});
+  }
+  const holding = seat && ticking && tickOf === 'none' && showOf(ticking) && await onShowLately(env, hub, seat, ticking, whenOf(request, env)) ? await tickAnswer(seat, ticking, whenOf(request, env)) : null;
+  if (seat && holding) {
+    // (What was kept of theirs waits for a fresh answer from now on, as after any change from an app: touch, below.)
+    const at = whenOf(request, env), wait = Number(TESTING(env) && env.LEAVE_AFTER) || LEAVE_AFTER;
+    ctx.waitUntil(logged('left tick', leftTick(env, hub, seat, ticking, at, wait, whereOf(request, env), url.origin)));
+    await logged('moved', movedNow(env, hub, seat.person, Date.now()));
+    return json(200, holding);
+  }
   // The last screen you used wins (learned:D-PB-1; stepOf): a paused report or a stop from a screen the title no longer follows, that only
   // says its player is still open, is answered here and kept for that screen's own sitting alone; never passed to their server.
   const reported = seat && body && REPORTS[lower] ? {kind: REPORTS[lower], text: body} : older, {step, behind} = seat && reported && reported.kind !== 'start' ? await stepOf(env, hub, seat, reported.kind, reported.text, whenOf(request, env)) : {step: '' as Step, behind: false};
@@ -2861,8 +3028,24 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   }
   // (A finish it notes has its picks worked out at once beside it, in the background too: foryou.ts, pickNow.)
   const pickNow = (work: Promise<unknown>) => ctx.waitUntil(logged('picks now', work));
-  if (seat && body && REPORTS[lower]) ctx.waitUntil(logged('note', note(env, hub, seat, REPORTS[lower], body, whereOf(request, env), url.origin, whenOf(request, env), undefined, false, pickNow, step, behind)));
-  if (seat && older) ctx.waitUntil(logged('note', note(env, hub, seat, older.kind, older.text, whereOf(request, env), url.origin, whenOf(request, env), undefined, false, pickNow, step, behind)));
+  // The same watch carried on (carriedFrom): its start and its stop are the hub's alone, noted; once it stops, its place goes to their server.
+  const told_ = seat && reported && reported.kind !== 'progress' ? (() => {try {const got = JSON.parse(reported.text) as {PositionTicks?: number}; return {item: reportedId(got), position: Number(got?.PositionTicks ?? 0) / 1e7};} catch {return null;}})() : null;
+  const place = Math.max(0, Math.round(Number(told_?.position) || 0));
+  const carry = seat && reported && told_?.item ? reported.kind === 'start' ? await carriedFrom(env, hub, seat, canonical(told_.item), place, whenOf(request, env))
+    : reported.kind === 'stop' && await continues(env, hub, seat, canonical(told_.item)) ? {from: 0, whole: 0} : null : null;
+  if (seat && reported && told_ && carry) {
+    const item = canonical(told_.item), at = whenOf(request, env), noted_ = note(env, hub, seat, reported.kind, reported.text, whereOf(request, env), url.origin, at, undefined, false, pickNow, step, behind, carry.from);
+    ctx.waitUntil(logged('carried', reported.kind !== 'stop' ? noted_ : noted_.then(async () => {
+      const whole = (await env.DB.prepare('SELECT duration FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, seat.person, item).first<{duration: number}>())?.duration ?? 0;
+      await keepSpot(seat, item, await spotAfter(env, item, place, whole), Math.floor(at / 1000));
+      await movedNow(env, hub, seat.person, Date.now());
+    })));
+    return new Response(null, {status: 204, headers: CORS});
+  }
+  // (What noting a report found is kept for a stop: a finish that keeps its place, written to their server once it took the stop.)
+  const noting = seat && body && REPORTS[lower] ? note(env, hub, seat, REPORTS[lower], body, whereOf(request, env), url.origin, whenOf(request, env), undefined, false, pickNow, step, behind)
+    : seat && older ? note(env, hub, seat, older.kind, older.text, whereOf(request, env), url.origin, whenOf(request, env), undefined, false, pickNow, step, behind) : null;
+  if (noting) ctx.waitUntil(logged('note', noting));
   const forward = legacy && seat?.kind === VIA ? path.replace(/^\/users\/[^/]+/i, '') : path;
   // AIOMetadata's libraries are its catalog rows, so "watched, in this library" only covers what the row shows today. In a real
   // Jellyfin server a library holds everything, which is what history readers (Trakt's own Jellyfin sync) rely on: they ask
@@ -3192,6 +3375,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   }
   if (upstream.status === 101) return upstream;
   await touch(upstream.status);
+  // A stop their server took, of a title the hub counts as finished that keeps its place (learned:D-MK-2): the place written back to
+  // their server after it, once the stop is noted (spotNow). By their own server as the app's request reached it.
+  if (live && noting && report === 'stop' && upstream.ok) {const seat = live, at = Math.floor(whenOf(request, env) / 1000); ctx.waitUntil(logged('spot', noting.then(got => got?.spot ? spotNow(env, hub, seat, got, at) : undefined)));}
   // Asked for a title's versions and given an error (5xx): the person got none, an ask of the open that found nothing (servers.ts,
   // openFailed). Nothing else counts it: the Stream server's count is of answers that came.
   if (asked && live?.kind === VIA && !gateSays && request.method !== 'HEAD' && asked[2]?.toLowerCase() === '/playbackinfo' && upstream.status >= 500) {

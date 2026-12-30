@@ -109,12 +109,13 @@ function itemOf(item: string): {key: string; type: 'movie' | 'series'; season?: 
   return {key: `${found.type}:${found.id}`, type: found.type, ...(found.type === 'series' && season !== 0xffff && episode !== 0xffff ? {season, episode} : {})};
 }
 /* One sitting of the hub's own record (sittings, with its title's `plays` row): a play, unless it was a peek (trakt.ts, brief) or undone. */
-export interface Sitting {item: string; started: number; updated: number; position: number; parts: string | null; reached: number; title: string; duration: number; over: number}
+export interface Sitting {item: string; started: number; updated: number; position: number; parts: string | null; reached: number; title: string; duration: number; over: number; carried?: number}
 export function herePlayed(rows: Sitting[]): Played[] {
   return rows.flatMap(row => {
     const of = itemOf(row.item), ticked = (row.parts ?? '').split(' ').includes('marked'), played = playedOf(row) ?? 0;
     if (!of || (!ticked && brief(row, row.duration))) return [];
-    const finished = ticked || (row.over > 0 ? row.reached > 0 && row.position >= row.reached * NEAR_END : row.duration > 0 && row.position >= row.duration * FINISHED_AT);
+    // (One that picks up a finish where it kept its place is that watch going on: its time counts, its finish was counted. learned:D-MK-2.)
+    const finished = !row.carried && (ticked || (row.over > 0 ? row.reached > 0 && row.position >= row.reached * NEAR_END : row.duration > 0 && row.position >= row.duration * FINISHED_AT));
     return [{at: row.updated, start: row.started, key: of.key, type: of.type, name: row.title, ...(of.season !== undefined ? {season: of.season, episode: of.episode} : {}), minutes: played / 60, finished, from: 'here' as const}];
   });
 }
@@ -184,7 +185,7 @@ export const RECORD_BEGAN = Date.UTC(2026, 10, 17) / 1000;
 export async function hereOf(env: Env, hub: string, person: string, year: number, at: number): Promise<{here: Played[]; extra: Extra; since: number; joined: boolean}> {
   const [start, end] = yearSpan(year);
   const [sittings, together, downloads, joined] = await env.DB.batch([
-    env.DB.prepare(`SELECT s.item, s.started, s.updated, s.position, s.parts, s.reached, p.title, p.duration, p.over FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item
+    env.DB.prepare(`SELECT s.item, s.started, s.updated, s.position, s.parts, s.reached, p.title, p.duration, p.over, CASE WHEN s.follows > 0 AND EXISTS (SELECT 1 FROM sittings e WHERE e.hub = s.hub AND e.person = s.person AND e.item = s.item AND e.started = s.follows AND e.cut = 0) THEN 1 ELSE 0 END AS carried FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item
       WHERE s.hub = ?1 AND s.person = ?2 AND s.undone = 0 AND s.updated >= ?3 AND s.updated < ?4`).bind(hub, person, start, end),
     env.DB.prepare(`SELECT o.person AS id, count(DISTINCT m.together) AS times FROM together_plays m JOIN together_people o ON o.together = m.together AND o.hub = m.hub AND o.person <> m.person AND o.joined > 0
       JOIN people p ON p.hub = o.hub AND p.id = o.person WHERE m.hub = ?1 AND m.person = ?2 AND m.started >= ?3 AND m.started < ?4 GROUP BY o.person ORDER BY times DESC, o.person LIMIT 3`).bind(hub, person, start, end),

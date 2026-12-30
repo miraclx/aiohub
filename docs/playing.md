@@ -94,7 +94,12 @@ can’t pull your place back. Press play on the TV again and your place follows 
 A title is watched once you’re 80% of the way through, or when you tick it in an app. That holds everywhere: in your apps,
 Continue Watching, Next Up, your daily rows, Trakt and MDBList.
 
-- Open something and close it within a couple of minutes, and it isn’t marked. Your place stays where it was.
+- Stop with a good part still to go, more than 5 minutes and more than 5% of it, and it counts as watched and keeps your place.
+  Leave a film 20 minutes from the end, and your apps pick up right there. Finish it from there, and it’s still one watch, counted
+  once everywhere. Stop in the last few minutes, or once a film’s credits roll, and it’s done.
+- Open something and close it within a couple of minutes, and it isn’t marked. Your place stays where it was. The same goes when
+  an app marks an episode watched as you skip on to the next one: when the hub heard under a couple of minutes of it, or none,
+  that episode stays as it was, ready to watch. An episode you mark watched yourself is marked as always.
 - Mark something unwatched in an app, and it stays unwatched.
 - Rows that suggest something new leave out what you’ve watched. **Playback → Watched titles** can leave it out everywhere
   instead, or show it everywhere.

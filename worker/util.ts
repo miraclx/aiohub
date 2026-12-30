@@ -65,6 +65,9 @@ export interface Env {
   // How long a page's change waits for the next one before the setups are sent, in milliseconds (api.ts). Unset: 4000.
   // Read only while TEST_WHERE is '1'. Only the local test run sets it.
   PUSH_AFTER?: string;
+  // How long a tick of an episode with nothing playing waits for the next episode's start on the same device before it goes on
+  // (front.ts, leftTick), in milliseconds. Unset: 15000. Read only while TEST_WHERE is '1'. Only the local test run sets it.
+  LEAVE_AFTER?: string;
   // The web player the Connect page links to. Unset: https://web.aiostreams.org. Empty or 'off': no link. Set by whoever runs
   // the site, if they host a player of their own.
   WEB_PLAYER?: string;

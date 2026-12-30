@@ -5187,11 +5187,12 @@ test('a play the app went on with after its last report (the 11 Dec case: a stop
     for (const [n, ago] of [1400, 1300, 1100].entries()) await read('e4-ep', ago, n + 1);
     await say('/Sessions/Playing', {ItemId: 'e4-ep', PositionTicks: 900e7}, 1000); await read('e4-ep', 990, 9);
     assert.deepEqual([fetchOf('e3-ep').after_reads, fetchOf('e4-ep').after_reads], [3, 1]);
-    // Activity: E1 and E3 each a play the app did not report, from the first read after its report; E1's ticked sitting is there (a ticked
-    // sitting is never left out as too short; its second tick, nothing played, folds into it as it always has), E3's 5 s is not.
+    // Activity: E1 and E3 each a play the app did not report, from the first read after its report. E1's first tick, 7 s in, ended a play
+    // with too little played and went nowhere (learned:D-MK-3), so that 7 s sitting is left out as too short, as E3's 5 s is; its second
+    // tick, as E2 started with no sitting of E1 open, went on: a line of its own.
     const found = (await owner('GET', '/api/activity')).body, mine = list => (list ?? []).filter(row => /^e\d/i.test(row.item));
     assert.deepEqual(mine(found.unreported).map(row => [row.item, row.after, row.last - row.at]).sort(), [['e1ep', 1, e1.last - e1.after_at], ['e3ep', 1, fetchOf('e3-ep').last - fetchOf('e3-ep').after_at]]);
-    assert.deepEqual(mine(found.sittings).filter(row => row.item !== 'e2-ep').map(row => [row.item, row.parts]), [['e1-ep', '0-7 marked']]);
+    assert.deepEqual(mine(found.sittings).filter(row => row.item !== 'e2-ep').map(row => [row.item, row.parts]), [['e1-ep', 'marked']]);
     assert.deepEqual(mine(found.downloads), []);
     // On the page: one line for E1, its ticks the finish; E3's says only that it kept playing. Nothing of E4.
     const {linesOf} = await bundled("export {linesOf} from './src/activity';"), lines = linesOf(found, hub.code).filter(line => line.title === 'Quiet Strand' && !line.detail.includes('Episode 2'));
@@ -6916,6 +6917,19 @@ const bundled = async entry => {
   const out = await once().catch(async () => {await esbuild.stop(); return once();});
   return import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
 };
+/* The same watch carried on (learned:D-MK-2, closed 30 Dec; worker/front.ts, carriedFrom): a sitting that picks up a finish where it kept its
+   place is said as picked up again on Activity, never as finished a second time, and the year counts its time and one finish. */
+test('a sitting that picks up a finish where it kept its place is said as picked up again, and the year counts one finish of the film, all its time', async () => {
+  const {linesOf} = await bundled("export {linesOf} from './src/activity';"), {herePlayed} = await bundled("export {herePlayed} from './worker/year';");
+  const now = 1767225600, film = 'a1110100-0000-0076-9ac5-ffffff010000', base = {person: 'ada', item: film, title: 'A Long Evening', detail: '2026', duration: 9720, device: 'Odin · TV', playing: 0, over: 0, reached: 0};
+  const first = {...base, started: now - 20000, updated: now - 10000, position: 8529, parts: '0-600 600-8529'}, again = {...base, started: now - 3000, updated: now - 1800, position: 9500, parts: '8529-9500', carried: 1};
+  const lines = linesOf({now, sittings: [again, first]}, 'h').map(line => line.detail);
+  assert.ok(lines.some(line => line.endsWith('· finished')), JSON.stringify(lines)); assert.ok(lines.some(line => line.endsWith('· picked up again, to 98%')), JSON.stringify(lines));
+  const year = herePlayed([first, again].map(({person: _, device: __, playing: ___, detail: ____, ...row}) => row));
+  assert.deepEqual(year.map(play => [play.finished, Math.round(play.minutes)]), [[true, 142], [false, 16]]);
+  // A rewatch from the start (no `carried`) is a second finish, as ever.
+  assert.deepEqual(herePlayed([{...again, carried: 0, parts: '0-9500', started: now - 9600}]).map(play => play.finished), [true]);
+});
 /* The background run's steps as Background work tells them (worker/steps.ts; src/data.ts, STEP_JOBS; learned:D-ST-3): every step that may
    take a run has the name of its job, for Yesterday's runs. Work someone waits on (`late`) is the moves, Home changes, history brought
    in from another app and read back, picks, the servers

@@ -123,8 +123,9 @@ start() {
   # SERVERS_VIA: so is each public AIOMetadata server it lists, asked whether player apps are on there (worker/uptime.ts).
   # AVATARS_VIA: so is every avatar pack host the Picture sheet reads a manifest from (worker/api.ts, the avatars route).
   # ADDONS_VIA: so is every addon host a stream source's manifest is read from (worker/api.ts, addon-name).
+  # LEAVE_AFTER: how long a tick of an episode with nothing playing waits for the next one to open (worker/front.ts, leftTick), shorter.
   # shellcheck disable=SC2046
-  (npx wrangler dev tests/entry.ts --local --port "$port" --inspector-port "$inspector" --persist-to "$state" --var TEST_WHERE:1 --var PUSH_AFTER:400 --var "SITE_ORIGIN:http://127.0.0.1:$port" \
+  (npx wrangler dev tests/entry.ts --local --port "$port" --inspector-port "$inspector" --persist-to "$state" --var TEST_WHERE:1 --var PUSH_AFTER:400 --var LEAVE_AFTER:500 --var "SITE_ORIGIN:http://127.0.0.1:$port" \
     --var "NOTICE_VIA:http://127.0.0.1:$up/notice" --var "NOTIFY_VIA:http://127.0.0.1:$up/notify" --var "FLIXPATROL_API:http://127.0.0.1:$up/flix" --var "INTRODB_API:http://127.0.0.1:$up/introdb" --var "MOMENTS:off" --var "SERVICES:off" --var "WIKIDATA:http://127.0.0.1:$up/wikidata" --var "WIKIPEDIA:http://127.0.0.1:$up/wikipedia" --var "TMDB_FILES:http://127.0.0.1:$up/tmdbfiles" --var "PAGEVIEWS:http://127.0.0.1:$up/wikimedia" --var "MDBLIST_SITE:http://127.0.0.1:$up/mdbsite" --var "LETTERBOXD_SHORT:http://127.0.0.1:$up/boxd" --var "UPTIME_API:http://127.0.0.1:$up/uptime" --var "SERVERS_VIA:http://127.0.0.1:$up/servers" --var "AVATARS_VIA:http://127.0.0.1:$up/avatars" --var "ADDONS_VIA:http://127.0.0.1:$up/addons" ${AIOHUB_TEST_SHIFT:+--var "TEST_SHIFT:$AIOHUB_TEST_SHIFT"} $(standins "$up") "$@" > "$LOGS/$name-dev.log" 2>&1 &)
   # Where the part's tests find its Worker and put its stand-ins (tests/local.mjs), and where its Worker's output is kept.
   export AIOHUB_PORT="$port" AIOHUB_STANDIN="$up" AIOHUB_LOG="$LOGS/$name-dev.log"
