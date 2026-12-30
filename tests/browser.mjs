@@ -23,6 +23,14 @@ const shownNow = () => SHIFT ? Date.now() : 0;
 const open = async () => {const context = await newContext({viewport: {width: 390, height: 844}, colorScheme: 'dark'}), page = await context.newPage(); page.on('pageerror', error => errors.push(error.message)); return page;};
 const shot = async (page, name) => {if (shots) await page.screenshot({path: `${shots}/real-${name}.png`, fullPage: true});};
 const toast = page => page.locator('.toast span');
+/* Waits for the focus to come back where a check says it goes once something closes: to the element `to` (a locator), or to the one
+   whose text is `to`. The page moves it in an effect, after what closed is drawn gone, so a look taken at once can come between the
+   two on a loaded machine (focus still on the page's body: failed so 4 times, 27 to 30 Dec). `said` names the check that failed. */
+const focusOn = async (page, to, said) => {
+  if (typeof to !== 'string') page = to.page();
+  try {await (typeof to === 'string' ? page.waitForFunction(text => document.activeElement?.textContent === text, to) : page.waitForFunction(node => node === document.activeElement, await to.elementHandle()));}
+  catch (error) {assert.fail(`${said} (focus on: ${await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120))}; ${error.message.split('\n')[0]})`);}
+};
 /* Drags by its grip a row of a list to just under the top of `to`, as a person would: the grip pressed where it is once the list holds
    still (rows still drawing their pictures move under a pointer aimed at where the grip was), the drag seen begun (the row marked
    `dragging`) before the pointer moves, and let go only once the page has drawn the pointer's last place (dnd-kit sorts the list on the
@@ -847,7 +855,7 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     await toast(owner).filter({hasText: 'Premiumize disconnected'}).waitFor(); await owner.waitForFunction(() => !document.querySelector('main ul.accounts')?.textContent.includes('Premiumize'));
     // A connected account's Replace key opens its field in place, closed as one is (learned:D-UI-6): Escape, focus back on Replace key.
     const replaceKey = debrid.locator('li').first().getByRole('button', {name: 'Replace key'}); await replaceKey.click(); const newKey = debrid.getByLabel(/^New .+ key$/);
-    await newKey.waitFor(); await newKey.press('Escape'); await newKey.waitFor({state: 'detached'}); assert.equal(await replaceKey.evaluate(node => node === document.activeElement), true, 'focus back on Replace key');
+    await newKey.waitFor(); await newKey.press('Escape'); await newKey.waitFor({state: 'detached'}); await focusOn(owner, replaceKey, 'focus back on Replace key');
     if (shots) for (const [width, height] of [[390, 844], [1280, 900]]) {await owner.setViewportSize({width, height}); await owner.getByRole('button', {name: '+ Connect a debrid account', exact: true}).click(); await form.scrollIntoViewIfNeeded(); await owner.screenshot({path: `${shots}/debrid-connect-${width}.png`}); await debridSheet.getByRole('button', {name: 'Close'}).click(); await debridSheet.waitFor({state: 'detached'});}
     if (shots) await owner.setViewportSize({width: 390, height: 844});
   }
@@ -936,7 +944,7 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     const fresh = row.getByLabel('New link for Tuned Streams'); await fresh.waitFor(); assert.equal(await fresh.getAttribute('placeholder'), 'New link from tuned.example');
     // No Cancel (learned:D-UI-6): Escape closes the field, focus back on Configure; opened again it is there to paste into.
     assert.equal(await row.getByRole('button', {name: 'Cancel'}).count(), 0, 'no Cancel'); assert.equal(await fresh.evaluate(node => node === document.activeElement), true);
-    await fresh.press('Escape'); await fresh.waitFor({state: 'detached'}); assert.equal(await configure.evaluate(node => node === document.activeElement), true, 'focus back on Configure');
+    await fresh.press('Escape'); await fresh.waitFor({state: 'detached'}); await focusOn(owner, configure, 'focus back on Configure');
     await Promise.all([owner.context().waitForEvent('page'), configure.click()]).then(([again]) => again.close()); await fresh.waitFor();
     await fresh.fill('https://tuned.example/setup-two/configure'); await fresh.press('Enter'); await toast(owner).filter({hasText: 'Paste the https address of the source’s manifest.json'}).waitFor();
     await fresh.fill(two); await fresh.press('Enter'); await toast(owner).filter({hasText: 'Tuned Streams link replaced'}).waitFor(); await fresh.waitFor({state: 'detached'});
@@ -1252,7 +1260,7 @@ await both(guest, 'simple-01-nothing-connected', accountCards);
   const mdbKey = guest.getByLabel('MDBList API key'), connectMdb = mdb.getByRole('button', {name: 'Connect'});
   await connectMdb.click(); await mdbKey.waitFor(); assert.equal(await mdbKey.evaluate(node => node === document.activeElement), true, 'the field has the focus');
   assert.equal(await mdb.getByRole('button', {name: 'Cancel'}).count(), 0, 'no Cancel');
-  await mdbKey.press('Escape'); await mdbKey.waitFor({state: 'detached'}); assert.equal(await connectMdb.evaluate(node => node === document.activeElement), true, 'focus back on Connect');
+  await mdbKey.press('Escape'); await mdbKey.waitFor({state: 'detached'}); await focusOn(guest, connectMdb, 'focus back on Connect');
   await connectMdb.click(); await mdbKey.fill('half-typed'); await guest.locator('main h1, main h2').first().click(); assert.equal(await mdbKey.count(), 1, 'typed in, it stays');
   await mdbKey.fill(''); await guest.locator('main h1, main h2').first().click(); await mdbKey.waitFor({state: 'detached'});
 }
@@ -2302,7 +2310,7 @@ await owner.reload(); await owner.locator('.show-open').waitFor();
   assert.equal(await menu.locator('a').first().evaluate(link => link === document.activeElement), true, 'the first name has focus');
   await owner.mouse.move(0, 0); await owner.waitForTimeout(200); assert.equal(await menu.isVisible(), true, 'stays open with the pointer gone');
   await keep(owner.locator('.feed').first(), 'activity-together-menu-phone');
-  await owner.keyboard.press('Escape'); await menu.waitFor({state: 'detached'}); assert.equal(await who.evaluate(button => button === document.activeElement), true, 'Escape: back to the button');
+  await owner.keyboard.press('Escape'); await menu.waitFor({state: 'detached'}); await focusOn(owner, who, 'Escape: back to the button');
   await owner.keyboard.press('Enter'); await menu.waitFor(); await owner.locator('h1').first().click(); await menu.waitFor({state: 'detached'});
   // Its ⋯: the place alone, no "With", no Not me (that is theirs alone).
   await shared.getByRole('button', {name: 'Show details'}).click(); await owner.mouse.move(0, 0);
@@ -2744,7 +2752,7 @@ assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Ava
     await section.getByRole('button', {name: '+ Add a pack source', exact: true}).click(); const form = section.getByRole('form', {name: 'Add a pack source'});
     await form.getByLabel('Avatar source address').fill('https://faces.example.org/packs.json'); await form.getByRole('button', {name: 'Add', exact: true}).click();
     await form.getByRole('alert').filter({hasText: 'That source is already on the list.'}).waitFor(); await owner.keyboard.press('Escape'); await form.waitFor({state: 'detached'});
-    assert.equal(await owner.evaluate(() => document.activeElement?.textContent), '+ Add a pack source', 'focus back on the button');
+    await focusOn(owner, '+ Add a pack source', 'focus back on the button');
   }
   assert.deepEqual(await names(), ['AIO Avatars', 'Friendly Faces', 'plain.example.net']); await reset.waitFor();
   assert.deepEqual([await section.locator('.grip').count(), await section.getByRole('button', {name: /(up|down)$/}).count()], [3, 0], 'a grip each, no up or down');
@@ -2836,7 +2844,7 @@ const opened = async (page, side, n) => {await serverRows(page, side).nth(n).get
   assert.deepEqual((await sheet.locator('.public-servers li').allInnerTexts()).map(text => text.replace(/\s+/g, ' ').trim()), ['Three streams-three.example · 100% up']);
   await card.locator('h2, h3').first().click(); await owner.waitForTimeout(100); assert.equal(await sheet.count(), 1, 'typed in: it stays open');
   await sheet.getByLabel('Address of a Stream server to add').press('Escape');
-  await sheet.waitFor({state: 'detached'}); assert.equal(await owner.evaluate(() => document.activeElement?.textContent), '+ Add a server', 'focus back on the button');
+  await sheet.waitFor({state: 'detached'}); await focusOn(owner, '+ Add a server', 'focus back on the button');
   sheet = await add('streams', one); await toast(owner).filter({hasText: 'Added to the end of the list.'}).waitFor(); await sheet.waitFor({state: 'detached'});
   await rows('streams').nth(1).waitFor(); assert.equal(await state('streams', 1), 'Backup · Getting ready (1 source not offered there)');
   // Made ready there (as the cron does): it says so, with what it does not offer; Background work has a row for it.
@@ -4085,7 +4093,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const pickOpen = async () => {await addHub.click(); await pickForm.getByRole('checkbox', {name: 'Ada', exact: true}).waitFor(); assert.equal(await pickForm.getByRole('button', {name: /People to add or invite/}).getAttribute('aria-expanded'), 'true', 'its list open at once');};
   await pickOpen(); assert.equal(await owner.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Search people', 'the search has the focus');
   assert.equal(await pickForm.locator('button').filter({hasText: /^(Cancel|Add now|Send invite)$/}).count(), 0, 'nothing to finish with until someone is picked');
-  await owner.keyboard.press('Escape'); await pickForm.waitFor({state: 'detached'}); assert.equal(await owner.evaluate(() => document.activeElement?.textContent), '+ Add or invite from the hub', 'Escape: the button again, with the focus');
+  await owner.keyboard.press('Escape'); await pickForm.waitFor({state: 'detached'}); await focusOn(owner, '+ Add or invite from the hub', 'Escape: the button again, with the focus');
   await pickOpen(); await managedSheet.getByRole('heading', {name: 'Share a link or code', exact: true}).click(); await pickForm.waitFor({state: 'detached'}); await addHub.waitFor();
   await pickOpen();
   // As Safari on a phone does it, in a sheet: the tick box takes no focus, the sheet does, after the finger lifts and before the click.
@@ -4262,12 +4270,12 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
         await part.getByRole('form', {name: label}).waitFor(); await sample.keyboard.press('Tab'); for (let tabs = 0; await form.count() && tabs < 12; tabs++) await sample.keyboard.press('Tab');
         assert.equal(await form.count(), 0, `${label}: empty, Tabbed out of, it closes`); assert.notEqual(await sample.evaluate(() => document.activeElement?.textContent), `+ ${label}`, `${label}: focus stays where it went`);
         await button.click(); await form.waitFor(); await (within.startsWith('dialog') ? part.locator('header h2') : sample.locator('main').locator('h1, h2').first()).click(); await form.waitFor({state: 'detached'});
-        assert.equal(await sample.evaluate(() => document.activeElement?.textContent), `+ ${label}`, `${label}: tapped away, focus back on the button`);
+        await focusOn(sample, `+ ${label}`, `${label}: tapped away, focus back on the button`);
         await button.click(); await form.waitFor();
       }
       await sample.keyboard.press('Escape'); await form.waitFor({state: 'detached'});
     }
-    await button.waitFor(); assert.equal(await sample.evaluate(() => document.activeElement?.textContent), `+ ${label}`, `${label}: focus back on the button`);
+    await button.waitFor(); await focusOn(sample, `+ ${label}`, `${label}: focus back on the button`);
     if (within.startsWith('dialog')) {await sample.keyboard.press('Escape'); await part.waitFor({state: 'detached'});}
   }
   // Three adds open no AddRow form, so they are its button alone (AddButton), drawn the same: + Add someone to a group, whose form is its
@@ -4279,7 +4287,7 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   }
   for (const [hash, label, sheet] of [['/', 'Add someone to Friends', 'Add someone'], ['/hub/home', 'Add a row', 'Add a row']]) {
     await at(hash); await sample.getByRole('button', {name: `+ ${label}`, exact: true}).click(); await sample.getByRole('dialog', {name: sheet}).waitFor(); await sample.keyboard.press('Escape');
-    await sample.getByRole('dialog', {name: sheet}).waitFor({state: 'detached'}); assert.equal(await sample.evaluate(() => document.activeElement?.textContent), `+ ${label}`, `${label}: focus back on the button`);
+    await sample.getByRole('dialog', {name: sheet}).waitFor({state: 'detached'}); await focusOn(sample, `+ ${label}`, `${label}: focus back on the button`);
   }
   assert.equal(await sample.locator('button.add-row:has(~ ol.rows)').textContent(), '+ Add a row', 'above the rows, where a new row lands');
   for (const file of readdirSync(new URL('../src/', import.meta.url)).filter(name => name.endsWith('.tsx') && name !== 'ui.tsx')) assert.ok(!readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8').includes('ghost wide'), `${file} draws AddRow's button itself`);
