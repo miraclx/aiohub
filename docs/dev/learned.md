@@ -1118,7 +1118,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     until it has come up for real a few times (Fable change 6).
   - Mine (agent's own choices): the left case starts at 10 minutes paused for the stretch (the push keeps its 30); the busy push is once
     a day for each limit that day (when a busy spell began can't be told from hour counts); the long busy rule reads three hour
-    columns; the manager's last-play line is the playing lead's own, with no margin.
+    columns; the manager's last-play line is the playing lead's own, with no margin; the person's `paused` switch, widened, is renamed
+    "An app left paused or busy" (Fable's no renamed switch is for the manager's limits switch, untouched).
   - Not built here: the untold second reach the trace below found is D-NT-9's (29 Dec, on main first): near and reached keyed by the
     day and the whole, so a raised limit reached is told.
 - Evidence (Fable change 1, traced 30 Dec, prod D1 SELECT only and Workers logs, counts and timings only): the paused Strand's sitting
@@ -1297,7 +1298,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   sent. Measured: the hub's kept `told` and `last` keys, the sittings and requests_people rows (counts only).
 - Code: `worker/members.ts`, `worker/needs.ts`, `worker/util.ts` (pausedSql, pausedOf), `src/data.ts` (pausedOf, needsOf), `worker/front.ts` (seatFor, note: `still`), `worker/kept.ts` (DUE), `worker/api.ts` (needsNow, Usage `players`, `paused`, sittingsOf `often`), `worker/push.ts` (pushTo, turnedOff), `src/data.ts` (MEMBER_KINDS, spanSaid), `src/push.tsx` (ThisDevice, PushOffer), `migrations/0111_sittings_still.sql`
 - Amended 30 Dec (owner, through Fable: learned:D-CO-5): `paused` widens to their apps busy while nothing of theirs plays, under the same
-  switch, now called "An app left paused or busy"; and a new kind, `last`, "Your last play today".
+  switch (renamed "An app left paused or busy": mine, same entry); and a new kind, `last`, "Your last play today".
 - Home: [features.md](features.md), Notifications; [PRIVACY.md](../../PRIVACY.md), Notifications.
 
 ### D-NT-3 A film saved before it was out: told once, when it can be played

@@ -71,8 +71,8 @@ put right, such as Trakt asking you to sign in again, **Needs a look** says so a
 
 ## Notifications
 
-Your hub can tell you things as your phone’s or computer’s own notifications: your daily limit, Trakt needing you, an app that
-isn’t sending your progress, a player left paused, watching together, a circle invitation, your year, a film you saved
+Your hub can tell you things as your phone’s or computer’s own notifications: your daily limit and your last play today, Trakt
+needing you, an app that isn’t sending your progress, an app left paused or busy, watching together, a circle invitation, your year, a film you saved
 coming out, and anything about your sign-ins and your PIN.
 
 Your page offers them once, after you join; later, press **You → Turn on notifications**. Each kind has its own switch.

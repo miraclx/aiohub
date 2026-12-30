@@ -3127,8 +3127,9 @@ test('29 Dec replayed: the morning’s busy app said from 00:30, the paused Stra
   // run it out).
   const logs = run(1);
   assert.deepEqual(logs.said, [...quarters([0, 30], [3, 0], 'busy'), ...quarters([6, 15], [8, 45], 'busy'), '12:00 busy', ...quarters([17, 15], [19, 0], 'paused'), ...quarters([19, 30], [21, 0], 'paused')]);
-  // Told: the busy app at 00:30 (8.5 hours ahead of the limit at 09:00) and again once more was added at 11:55, as the loop went on.
-  assert.deepEqual(logs.told, ['00:30 paused', '08:15 near', '09:00 limit', '12:00 paused']);
+  // Told: the busy app at 00:30 (8.5 hours ahead of the limit at 09:00) and again once more was added at 11:55, as the loop went on; and
+  // near again for each raised limit (learned:D-NT-9).
+  assert.deepEqual(logs.told, ['00:30 paused', '08:15 near', '09:00 limit', '12:00 paused', '12:45 near', '14:15 near']);
   // The hub's own count, which the gate held them to: the Strand's line from 17:15 says the limit comes about 19:43; it came 19:35. Reaching
   // the raised limit is told now (before, a limit's key held only its day, and nobody heard until a play stopped at 21:03).
   const hub = run(1.0361);

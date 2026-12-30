@@ -780,7 +780,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   minutes, paused or saying it plays, and still reporting often, told once each time it is left, when at its pace there it would use up
   the rest of their daily limit before it starts again or once it has been left 2 hours whatever their limit ("Strand on your Mac has
   been paused for 4 hours. Leave the player to save your daily limit; you’ll pick up where you left off.", "has been stopped at the same
-  spot for" when it says it plays, "Leave the player if you’re done" with no limit left to save; its switch A player left paused; two
+  spot for" when it says it plays, "Leave the player if you’re done" with no limit left to save; its switch An app left paused or busy; two
   left at once each told; never a sleeping Mac waking now and then); under the same switch, now An app left paused or busy, an app of
   theirs busy while nothing of theirs plays (30 minutes at 10 requests a minute or more; learned:D-CO-5), once a day for each limit,
   at the same two moments ("Nuvio on your Mac is busy while nothing plays. Leave that screen or close the app to save your daily
