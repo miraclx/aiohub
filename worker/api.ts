@@ -505,7 +505,7 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
     env.DB.prepare('SELECT id, data FROM groups WHERE hub = ? ORDER BY created, id').bind(hub.id),
     env.DB.prepare("SELECT DISTINCT owner FROM secrets WHERE hub = ? AND kind IN ('upstream', 'upstream-aiom')").bind(hub.id),
     env.DB.prepare('SELECT owner, value FROM secrets WHERE hub = ? AND kind = ?').bind(hub.id, LINK),
-    syncQuery(env, hub.id, null), pauseQuery(env), levelQuery(env, hub.id, null), owedQuery(env, hub.id, null), countsQuery(env, hub.id, time * 1000), silentQuery(env, hub.id, null, time),
+    syncQuery(env, hub.id, null), pauseQuery(env), levelQuery(env, hub.id, null), owedQuery(env, hub.id, null), countsQuery(env, hub.id), silentQuery(env, hub.id, null, time),
     // For the hub's own lines (hubNeedsOf): when it was made, the last backup begun, whether anything was left behind, and servers' names.
     env.DB.prepare("SELECT h.created, (SELECT at FROM rows_cache WHERE hub = h.id AND person = '#hub' AND kind = 'backup') AS backupAt, EXISTS (SELECT 1 FROM secrets WHERE hub = h.id AND kind >= 'left:' AND kind < 'left;') AS left, (SELECT items FROM rows_cache WHERE hub = h.id AND person = '#hub' AND kind = 'uptime') AS names FROM hubs h WHERE h.id = ?").bind(hub.id),
     // The database's reads today (reads.ts), for its line past 70%.
@@ -550,9 +550,10 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   // Their apps busy while nothing of theirs plays (src/data.ts, busyOf; owner, 30 Dec: learned:D-CO-5): over the last half hour, and over
   // BUSY_LONG for someone with nothing left to save, from their hour counts and their sittings as read; with their apps seen lately.
   if (usage) {
-    const rows = new Map((counts.results as CountRow[]).filter(row => row.person).map(row => [row.person, row])), seenOf = new Map((people.results as {id: string; seen: string}[]).map(row => [row.id, row.seen]));
+    // The hours as read: today's counts by the real clock, as Needs a look keys its day (learned:D-NT-9), never the look's.
+    const counted = Math.floor(Date.now() / 1000), rows = new Map((counts.results as CountRow[]).filter(row => row.person).map(row => [row.person, row])), seenOf = new Map((people.results as {id: string; seen: string}[]).map(row => [row.id, row.seen]));
     for (const one of usage) {
-      const row = rows.get(one.id), hours = row ? {now: row.hn ?? 0, last: row.hp ?? 0, before: row.hq ?? 0, at: time} : undefined, theirs = (sittings as {person: string; updated: number; undone?: number}[]).filter(play => play.person === one.id);
+      const row = rows.get(one.id), hours = row ? {now: row.hn ?? 0, last: row.hp ?? 0, before: row.hq ?? 0, at: counted} : undefined, theirs = (sittings as {person: string; updated: number; undone?: number}[]).filter(play => play.person === one.id);
       const pace = busyOf(hours, theirs, BUSY_FOR);
       if (pace) {let seen: string[] = []; try {seen = (JSON.parse(seenOf.get(one.id) || '[]') as string[]).filter(Boolean);} catch {seen = [];} one.busy = {pace, long: busyOf(hours, theirs, BUSY_LONG) > 0, devices: [...new Set(seen)]};}
     }
