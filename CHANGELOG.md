@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-31
 
+- **AIO TV 1.0.2 on every hub.** No AIOStreams logo on the sign-in screens and no Change server under the faces; the face you
+  press keeps its white ring while it signs in; a PIN’s digits are dots the size of their rings, with Back beside a slimmer
+  Continue; the side menu keeps the TV’s margin only on TVs; Home’s banner says what the title is while you’re in the rows.
+  [What’s new in AIO TV](https://github.com/miraclx/aio-tv/blob/main/CHANGELOG.md).
 - **A TV look can’t reach outside itself.** A stylesheet **From an address** under **Hub → General → TV look** now has to hold
   everything it uses, pictures and fonts as `data:` addresses. The look also dresses the app’s sign-in screen, and a sheet that
   loads from elsewhere could tell another server what people type there, or who opens the app. One that tries is turned away, and
