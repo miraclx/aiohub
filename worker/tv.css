@@ -1,4 +1,4 @@
-/* aio-tv v1.0.1: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
+/* aio-tv v1.0.2-rc.1: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
 /* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
    An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
    server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
@@ -12,8 +12,10 @@
    name, not the structure around it.
    Which TVs read it: the app itself needs Chromium 92 or later (its own code calls Array.at), and nearly everything here
    works from Chromium 88 (:is() and :where() 88, :focus-visible 86). No nesting. Two rules use newer features and fall
-   back to the app's look on older TVs: :has() (the PIN step drops the logo, Chromium 105) and field-sizing (the PIN's
-   dots past four, Chromium 123).
+   back gracefully on older TVs: :has() (an empty link row under "Who's watching" closes up, and the name of a face
+   signing in stays white, Chromium 105) and
+   field-sizing (the PIN's dots past four, Chromium 123). The PIN's dot font is inside the sheet, so nothing loads from
+   outside.
 
    How it should feel from the sofa: calm.
    1. One focus language. Artwork and list rows: a thin white ring drawn just inside the edge. Controls (buttons, pills,
@@ -51,7 +53,7 @@ html[data-tv] {
   /* A button at rest (a round title-page button, "Search again"): the same grey as chosen, told apart by its shape. A
      chosen thing is a grey pill among plain words; a button at rest is a grey shape among other grey shapes. */
   --tv-rest: var(--tv-chosen);
-  /* The side menu moved in so its icons clear the TV's edge (the app sets them 1.75rem in). */
+  /* The side menu moved in, on a TV without a mouse, so its icons clear the TV's edge (the app sets them 1.75rem in). */
   --tv-rail-shift: calc(var(--tv-safe-x) - 1.75rem);
   /* Play and Resume while not in focus: a stronger grey than the round buttons beside them, so the main action reads
      first. White stays for focus only. */
@@ -209,15 +211,52 @@ html[data-tv] [data-ui="hero-meta"] {
 html[data-tv] [data-ui="hero-dots"] {
   display: none !important;
 }
-/* Home opens with focus on the first row, and the app scrolls the banner up so only its bottom third shows: the logo was
-   cut off and an overview floated with no title. While focus is in the rows the banner is art, a smaller logo and its
-   buttons; Up brings the page back to the top and the words with it. */
-html[data-tv] [data-ui="hero"]:not(:focus-within) :is([data-ui="hero-meta"], [data-ui="hero-overview"]) {
-  display: none !important;
+/* Home opens with focus on the first row, and the app scrolls the banner up so only its lower part shows. While focus is
+   in the rows the banner says what the title is, as the big TV apps do: its logo, its details line (year, genres,
+   rating) and two lines of its story, in the shaded part clear of the faces. The buttons step out of sight (they stay
+   where Up finds them; Up brings the page back to the top with them and the full story). The words keep the same room
+   whatever the title, so its logo stays put from one title to the next, and the rows below never move (the banner's
+   height is fixed). The words start below the TV's top edge (5%) at 720 and 1080. */
+html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-content"] {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  min-height: 11.75rem;
+}
+html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-content"] > * {
+  flex: none;
+}
+html[data-tv] [data-ui="hero"]:not([data-follow]):not(:focus-within) [data-ui="hero-content"] {
+  padding-bottom: 1rem !important;
 }
 html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-logo"],
 html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-logo"] img {
-  max-height: 4.5rem;
+  max-height: 3.5rem;
+  object-position: left bottom;
+}
+html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-title"] {
+  font-size: 2.25rem;
+  line-height: 1.2;
+  -webkit-line-clamp: 1;
+}
+html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-meta"] {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  overflow: hidden;
+  height: 1.75rem;
+  line-height: 1.5rem;
+}
+html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-overview"] {
+  -webkit-line-clamp: 2;
+  height: auto !important;
+  max-height: 3.5rem;
+  max-width: 39.25rem;
+}
+html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-actions"] {
+  position: absolute;
+  bottom: 0;
+  opacity: 0;
+  clip-path: inset(50%); /* a mouse can't click them through the story; the arrows still reach them */
 }
 
 /* ---------- Controls in focus: solid white, dark words ---------- */
@@ -855,6 +894,41 @@ html[data-tv] [data-ui="user-picker-user"] .truncate:not([data-ui="user-picker-s
   line-height: 1.5rem;
   color: var(--muted);
 }
+/* Signing in after a face is pressed: the app turns the face's white ring into a purple one that pulses, and the button
+   it disables loses the remote's ring, which read as something else happening (owner, 31 Dec). The face you picked keeps
+   its white ring instead, and the ring breathes slowly while it signs in (its brightness only, nothing grows); the
+   others stay dimmed as the app has them. Only the face being signed in pulses, so no other face gets a ring. A TV set
+   to reduce motion keeps the ring steady. */
+html[data-tv] [data-ui="user-picker-user"] [data-ui="avatar"].animate-pulse {
+  animation: none !important;
+  --tw-ring-color: transparent !important;
+}
+html[data-tv] [data-ui="user-picker-user"] [data-ui="avatar"].animate-pulse::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  border-radius: inherit;
+  box-shadow: var(--tv-ring);
+  pointer-events: none;
+  animation: tv-signing-in 1.6s ease-in-out infinite alternate;
+}
+/* Its name stays white too, as it was in focus (:has, Chromium 105; older TVs show it in the others' grey). */
+html[data-tv] [data-ui="user-picker-user"]:has([data-ui="avatar"].animate-pulse) .truncate:not([data-ui="user-picker-server"]) {
+  color: rgb(255 255 255);
+}
+@keyframes tv-signing-in {
+  0% { opacity: 1; }
+  100% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-tv] [data-ui="user-picker-user"] [data-ui="avatar"].animate-pulse::after {
+    animation: none;
+  }
+}
 /* A saved server's tile (signed out or out of reach): its name and line sized and coloured like a profile's. */
 html[data-tv] [data-ui="user-picker-server-tile"] .truncate:first-child {
   font-size: 1.125rem;
@@ -872,10 +946,17 @@ html[data-tv] [data-ui="user-picker-server"] {
 html[data-tv]:not([data-pointer-focus]) [data-ui="user-picker-user"]:focus-visible .truncate:not([data-ui="user-picker-server"]) {
   color: rgb(255 255 255);
 }
-/* The PIN page after picking a profile is not a card, so the sign-in sizes above miss it: Continue and Back at TV size. */
+/* The PIN page after picking a profile is not a card, so the sign-in sizes above miss it: Continue and Back at TV size,
+   and one family: Continue is a pill as tall as Back and as wide as its word (with room to spare), centred, where the
+   app stretched it into a slab across the page (owner, 31 Dec). It keeps Play's stronger grey, and the app's faded look
+   until four digits are in. (On the sign-in card Sign in stays as wide as the fields above it.) */
 html[data-tv] [data-ui="page-title"] ~ .UI-Button__root[type="submit"] {
-  min-height: 3rem;
-  font-size: 1.125rem;
+  width: auto;
+  min-width: 10rem;
+  height: 2.75rem;
+  min-height: 2.75rem;
+  padding-inline: 1.25rem;
+  font-size: 1.0625rem;
 }
 html[data-tv] [data-ui="sign-in-links"] .UI-Button__root {
   min-height: 2.75rem;
@@ -1104,14 +1185,23 @@ html[data-tv] [data-ui="tv-rail"] [data-ui="nav-item"][data-name="account"] + di
 
 /* A PIN reads as a PIN (owner, 31 Dec): four rings to start, each digit filling the next, and a longer PIN adding dots up
    to the app's 12, centred under its name. The app's only password fields that take digits are the PIN on "Who's
-   watching" and on the sign-in page. The font is monospaced so each dot lands on a 2ch pitch (1ch dot, 1ch space,
-   half a space before the first); the rings sit where Chromium draws the dots' centres (measured: 0.015em up) and are a
-   little smaller than a dot, so a dot covers its ring whole even where a TV's own monospace font places it a pixel off. The
+   watching" and on the sign-in page. Every character in the field is drawn by the sheet's own tiny font, "AIO TV PIN"
+   (364 bytes, inside the sheet, so nothing loads from outside): one filled circle for each digit and for the dots a
+   browser draws in a password, the same size as a ring and centred on the line. So a dot fills its ring exactly
+   whatever the TV's own fonts are, and a digit a TV shows for a moment as you type (Android's password echo) is a dot
+   too. Each dot lands on a 2ch pitch (1ch dot, 1ch space, half a space before the first), and the rings sit in the
+   field's middle, where the font centres its dots. The
    field grows with its digits where the engine can (field-sizing) and stays centred even when wider than the card (a
    12-digit PIN is about 650 px); elsewhere it stays four wide and scrolls. Its box always ends half a space past the
    last dot, so half a space of padding at the start keeps the dots centred. The PIN carries its own focus, with no
    line or frame: dots and rings are grey when focus is elsewhere (Continue, Back) and white on the field (owner,
    31 Dec). The grey is solid, not see-through, so a grey dot hides its grey ring too. */
+@font-face {
+  font-family: "AIO TV PIN";
+  font-weight: 100 900;
+  font-display: block;
+  src: url(data:font/woff2;base64,d09GMgABAAAAAAFsAAoAAAAAAtAAAAElAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAAaAo4TgE2AiQDBgsGAAQgBWkHKhsoAgCeh7Exs+mdKNDF0O7mjwfx8P3a79y3i8p0k0Qyi2rVtX+mE/LWSGRIMP1T+Wa7cQGluyuBvzzBjFdBONLdVQEuufi+W0a7G50bHK+wwC7DgLRk+0AvtlA81A3vhy+jMGqXK/J0GFuVXOgSQdcCmU+oZKTfo/zfSJRt2eoCCRk6ZQKdcrtoVCvJjZjsYk7ZKxWMGJ0QVT75ukWgHkBoHhLIEWhFGyAHRGvT+9wLY+ZQafbGOf8NooAK6j6BQPDdKr2l/tVm2S/8aHXUispLmA9kEgj2AdOhQhEmgERApEMUAkmrAAkoNyZAqKfHSY16mcjrhE5toKRZ/+LSRtfuftfm0voFqh9YtGRDl137umxasm7bmQtvbh15lsiTp3Dj9OEVAA==) format("woff2");
+}
 html[data-tv] input[type="password"][inputmode="numeric"] {
   --tv-pin-pitch: 2ch;
   box-sizing: content-box;
@@ -1131,7 +1221,8 @@ html[data-tv] input[type="password"][inputmode="numeric"] {
   border-radius: 0;
   box-shadow: none;
   --tv-pin: rgb(136 136 136);
-  font: 700 2.75rem/1 ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  font: 700 2.75rem/1 "AIO TV PIN", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  font-synthesis: none;
   letter-spacing: 1ch;
   text-indent: 0.5ch;
   color: var(--tv-pin);
@@ -1150,8 +1241,8 @@ html[data-tv] input[type="password"][inputmode="numeric"] {
       radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
       radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch);
     background-size: var(--tv-pin-pitch) 1.6em;
-    background-position: 0 -0.015em, calc(var(--tv-pin-pitch) * 1) -0.015em, calc(var(--tv-pin-pitch) * 2) -0.015em,
-      calc(var(--tv-pin-pitch) * 3) -0.015em;
+    background-position: 0 50%, calc(var(--tv-pin-pitch) * 1) 50%, calc(var(--tv-pin-pitch) * 2) 50%,
+      calc(var(--tv-pin-pitch) * 3) 50%;
     background-repeat: no-repeat;
     background-origin: content-box;
   }
@@ -1161,14 +1252,27 @@ html[data-tv] input[type="password"][inputmode="numeric"]:focus-visible {
   box-shadow: none !important;
   border-color: transparent !important;
 }
-/* On the PIN step of "Who's watching" the face and name already say whose profile it is, so the app's logo above them
-   goes and the step moves up by its height (owner, 31 Dec). It stays on the picker itself and on plain sign-in. The step
-   has no name of its own, so this asks for :has (Chromium 105); older TVs simply keep the logo. */
-html[data-tv] [data-page="sign-in"][data-name="user-picker"]:has(input[type="password"][inputmode="numeric"]) > div > :first-child {
+/* Before signing in ("Who's watching", its PIN step, sign-in, Quick Connect, a server that can't be reached, and the
+   server list) the app's logo above each screen goes, so nothing pops in and out between steps and the screen's own
+   heading leads (owner, 31 Dec). The screens centre their content top to bottom, so the rest moves up into its
+   place and stays balanced. */
+html[data-tv] [data-page="sign-in"] > div > :first-child {
   display: none !important;
 }
-html[data-tv] [data-page="sign-in"][data-name="user-picker"]:has(input[type="password"][inputmode="numeric"]) > div > :nth-child(2) {
+html[data-tv] [data-page="sign-in"] > div > :nth-child(2) {
   margin-top: 0 !important;
+}
+/* "Who's watching" leaves out Change server, only in AIOStreams' own apps (desktop, Android, Apple, Samsung and LG). They
+   run the app's own build, which always puts Change server last under the profiles (Manage servers, which does the same, where several servers are saved); the PIN step's own row, Back alone, is left alone; a
+   browser or another app's wrapper may have no Change server, and there nothing is hidden. It stays on the sign-in form
+   and where the server can't be reached (the way out when it's down), and Settings keeps it once signed in. A row left
+   with no links goes too, so no gap remains under the profiles (:has, Chromium 105; older TVs keep a blank row's
+   space). */
+html[data-tv]:is([data-host="desktop"], [data-host="android-app"], [data-host="ios"], [data-host="tvos"], [data-host="tizen"], [data-host="webos"]) [data-page="sign-in"][data-name="user-picker"] [data-ui="user-picker"] ~ [data-ui="sign-in-links"] > :last-child {
+  display: none !important;
+}
+html[data-tv]:is([data-host="desktop"], [data-host="android-app"], [data-host="ios"], [data-host="tvos"], [data-host="tizen"], [data-host="webos"]) [data-page="sign-in"][data-name="user-picker"] [data-ui="user-picker"] ~ [data-ui="sign-in-links"]:has(> :only-child) {
+  display: none !important;
 }
 /* Its name and help centred over it: on "Who's watching" the fields follow the profile's name; on the sign-in page the
    PIN slides in below the password. */
@@ -1239,35 +1343,56 @@ html[data-tv]:not([data-pointer-focus]) [data-ui="trailer"]:focus-visible {
 
 /* ---------- Side menu inside the TV's edge ---------- */
 
-/* The folded icons sat 28 px from the screen's edge, inside the 5% (64 px) a TV may cut off. The menu's column moves in
-   so its icons start at the edge, the page moves along by the same amount so the gap to the first card stays, and the
-   column's clip (which keeps the folded menu to its icons) widens with it. Up and down stay as they were, so Left lands
-   on the same place. (The page's offset is matched on the app's utility class that sets it, so the floating menu,
-   which has no sidebar, is left alone.) */
-html[data-tv] .UI-AppLayout__root.sidebar-slim[class*="appLayout]:ps-20"] > [data-ui="sidebar"] {
-  width: calc(5rem + var(--tv-rail-shift));
-}
-html[data-tv] .UI-AppLayout__root.sidebar-slim[class*="appLayout]:ps-20"] > .appLayout {
-  padding-inline-start: calc(5rem + var(--tv-rail-shift)) !important;
-}
-html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"] > div:not([aria-hidden]) {
-  padding-inline-start: calc(0.75rem + var(--tv-rail-shift));
-}
-html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"]:not(:focus-within) > div:not([aria-hidden]) {
-  clip-path: inset(0 calc(100% - 5rem - var(--tv-rail-shift)) 0 0) !important;
+/* On a TV driven by a remote's arrows (no mouse, so the engine reports no hover), the folded icons sat 28 px from the
+   screen's edge, inside the 5% (64 px) a TV fed by an HDMI box crops unless its picture size is set to "Just Scan" or
+   "Fit". There the menu's column moves in so its icons start at the edge, the page moves along by the same amount so
+   the gap to the first card stays, and the column's clip (which keeps the folded menu to its icons) widens with it. Up
+   and down stay as they were, so Left lands on the same place. The floating menu's panel moves to the edge too, and its
+   page with it. With a mouse or trackpad (a computer window, which never crops, or a TV's pointer remote) the menu and
+   the page sit where the app puts them. (The page's offset is matched on the app's utility class that sets it, so the
+   floating menu, which has no sidebar, is left alone by those two rules.) */
+@media (hover: none) {
+  html[data-tv] .UI-AppLayout__root.sidebar-slim[class*="appLayout]:ps-20"] > [data-ui="sidebar"] {
+    width: calc(5rem + var(--tv-rail-shift));
+  }
+  html[data-tv] .UI-AppLayout__root.sidebar-slim[class*="appLayout]:ps-20"] > .appLayout {
+    padding-inline-start: calc(5rem + var(--tv-rail-shift)) !important;
+  }
+  html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"] > div:not([aria-hidden]) {
+    padding-inline-start: calc(0.75rem + var(--tv-rail-shift));
+  }
+  html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"]:not(:focus-within) > div:not([aria-hidden]) {
+    clip-path: inset(0 calc(100% - 5rem - var(--tv-rail-shift)) 0 0) !important;
+  }
+  html[data-tv] [data-ui="tv-rail"][data-shape="floating"] {
+    padding-inline-start: var(--tv-safe-x);
+  }
+  html[data-tv] .UI-AppLayoutContent__root[style*="--side-bar"] > * {
+    padding-inline-start: calc(var(--side-bar) + var(--tv-safe-x) - 1.5rem) !important;
+  }
+  /* Pages end 5% in on the right as the menu's icons start 5% in on the left (the app ends them 2.5rem in), so grids,
+     headings and lists sit evenly between the two and clear of a crop. Home's rows still run off the right edge. */
+  html[data-tv] [data-ui="page-body"] {
+    padding-inline-end: var(--tv-safe-x) !important;
+  }
 }
 /* Open, each pill starts where its folded circle did and its icon stays put as the names appear. */
 html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"]:focus-within [data-ui="nav-item"] {
   margin-inline-start: 0.25rem;
   padding-inline-start: 0.75rem;
 }
-/* The floating menu (Settings > Interface, an opt-in shape): its panel starts at the edge, and the page moves along by
-   the same amount (the app sets both 1.5rem in). */
-html[data-tv] [data-ui="tv-rail"][data-shape="floating"] {
-  padding-inline-start: var(--tv-safe-x);
+/* The thin lines between You, the places and Settings follow the entries: folded, as wide as a circle and centred under
+   it; open, as wide as the pills. (The app sets them 0.75rem in from each side, which left them off-centre under the
+   circles and wider than them.) Both placements of the menu get the same lines. */
+html[data-tv] [data-ui="tv-rail"] .h-px {
+  margin-inline: 0;
 }
-html[data-tv] .UI-AppLayoutContent__root[style*="--side-bar"] > * {
-  padding-inline-start: calc(var(--side-bar) + var(--tv-safe-x) - 1.5rem) !important;
+html[data-tv] [data-ui="tv-rail"]:not(:focus-within) .h-px {
+  width: 3rem;
+  margin-inline-start: 0.25rem;
+}
+html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"]:focus-within .h-px {
+  margin-inline: 0.25rem -0.25rem;
 }
 
 /* ---------- Panels and the servers page ---------- */
