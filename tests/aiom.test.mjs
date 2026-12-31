@@ -1116,7 +1116,9 @@ test('the stream label reaches AIOStreams: Standard to start with, another for w
   assert.equal(await putHub(old), 200); assert.deepEqual((await owner('GET', '/api/state')).body.hub.defaults.formatter, old);
   assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.standard)); assert.deepEqual(adas(), []);
   assert.equal(await putHub('full'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.full));
-  assert.ok(labels.full.name.startsWith(old.name)); assert.equal(labels.full.description.replace(/\{[^{}\[\]"]+\["\n"\|\|""\]\}/g, '\n'), old.description);
+  // Its first mark is the one change since (SETUPS_VERSION 33): ⚡ for anything ready that isn't in the library, a direct link's too.
+  const OLD_MARKS = "{service.cached::istrue::and::stream.library::isfalse[\"⚡ \"||\"\"]}{service.cached::isfalse[\"⏳ \"||\"\"]}{stream.library::istrue[\"☁️ \"||\"\"]}", NEW_MARKS = "{service.cached::isfalse[\"⏳ \"||\"\"]}{stream.library::istrue[\"☁️ \"||\"{service.cached::isfalse[\"\"||\"⚡ \"]}\"]}";
+  assert.ok(labels.full.name.startsWith(old.name.replace(OLD_MARKS, NEW_MARKS))); assert.equal(labels.full.description.replace(/\{[^{}\[\]"]+\["\n"\|\|""\]\}/g, '\n'), old.description);
   assert.equal(await putHub('standard'), 200); assert.deepEqual(await syncAll(), {state: 'ok'}); assert.deepEqual(players().formatter, as(labels.standard));
 });
 let token, jf, uuid;
