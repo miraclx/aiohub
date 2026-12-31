@@ -2204,7 +2204,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Home: [first-day.md](../first-day.md), A TV of your own, with a code.
 
 
-### D-PE-19 A TV's Quick Connect link opens the approve page with the code in, and the address keeps none of it
+### D-PE-20 A TV's Quick Connect link opens the approve page with the code in, and the address keeps none of it
 - Decided: 31 Dec, by the owner (a QR on the TV opens the page with the code filled in, leaving one tap: Approve; never approved by
   itself).
 - The address: `{server}/web/#/quickconnect?code={code}`, where `{server}` is the hub's server address an app signs in with

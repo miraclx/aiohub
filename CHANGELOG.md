@@ -12,7 +12,7 @@ Newest first. Dates are the commit dates on `main`.
 - **A TV’s link opens ready to approve.** When a TV shows its Quick Connect code as a link or a QR code, opening it on your phone
   brings up the page with the code filled in and **Approve** ready for your tap. It never approves by itself. If you aren’t signed
   in on that phone yet, the code waits while you sign in. The code comes out of the address bar once it’s read, so it isn’t left in
-  your history. [A TV of your own, with a code](docs/first-day.md#a-tv-of-your-own-with-a-code). learned:D-PE-19.
+  your history. [A TV of your own, with a code](docs/first-day.md#a-tv-of-your-own-with-a-code). learned:D-PE-20.
 - **Approve a TV from the AIOStreams app.** The app on your phone has its own Quick Connect, under **Settings → Account**: type
   the code a TV shows, and the TV signs in as you. It always said “No device is waiting with that code”; now it works, just as
   **Connect** on your hub page does. A circle’s TV can’t approve another device, and the app’s **Configuration** button now opens
