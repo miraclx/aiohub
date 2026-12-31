@@ -2816,18 +2816,20 @@ assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Ava
   await owner.waitForFunction(() => document.querySelector('input[aria-label="Server name"]').value === 'AIOHub');
   for (let tries = 0; (await stateOf(owner)).serverName !== ''; tries++) {assert.ok(tries < 100, 'stored empty again'); await owner.waitForTimeout(100);}
 }
-// The TV look (learned:D-TV-3): AIO TV, its version named, until it is changed; Off saves at once, and the reset beside the heading goes
-// back to AIO TV; From an address asks for one, and nothing is saved until it has been fetched.
+// The TV look (learned:D-TV-3): AIO TV's switch, on with its version named and its page linked, until it is changed; off saves at once,
+// as the app's own look, and shows the address field, where nothing is saved until an address has been fetched; the reset beside the
+// heading goes back to AIO TV.
 {
-  const section = owner.locator('section.tv-look'), reset = section.getByRole('button', {name: 'Reset TV look to default'}), choice = name => section.getByRole('radio', {name, exact: true});
+  const section = owner.locator('section.tv-look'), reset = section.getByRole('button', {name: 'Reset TV look to default'}), aio = section.getByRole('switch', {name: 'AIO TV', exact: true});
   const look = async () => (await stateOf(owner)).tvLook;
-  assert.equal(await choice('AIO TV').getAttribute('aria-checked'), 'true'); await section.getByText(/^AIO TV v\d+\.\d+\.\d+, built into this hub\./).waitFor(); assert.equal(await reset.count(), 0);
-  await choice('Off').click(); await toast(owner).filter({hasText: 'TV look off.'}).waitFor(); await reset.waitFor();
+  assert.equal(await aio.getAttribute('aria-checked'), 'true'); await section.getByText(/^v\d+\.\d+\.\d+\S*, made for remotes\./).waitFor(); assert.equal(await reset.count(), 0);
+  assert.equal(await section.getByRole('link', {name: 'See AIO TV, on its own page'}).getAttribute('href'), 'https://aio-tv.miraclx.workers.dev'); assert.equal(await section.getByLabel('Stylesheet address').count(), 0);
+  await aio.click(); await toast(owner).filter({hasText: 'TV look off'}).waitFor(); await reset.waitFor();
   for (let tries = 0; !(await look()).off; tries++) {assert.ok(tries < 100, 'saved as off'); await owner.waitForTimeout(100);}
-  await choice('From an address').click(); await section.getByLabel('Stylesheet address').waitFor(); assert.ok((await look()).off, 'nothing saved before an address is fetched');
+  await section.getByLabel('Stylesheet address').waitFor(); await section.getByText('Leave it empty for the app’s own look.').waitFor(); assert.equal(await section.getByRole('button', {name: 'Remove'}).count(), 0, 'nothing to remove before an address is fetched');
   await reset.click(); await toast(owner).filter({hasText: 'the default'}).waitFor(); await reset.waitFor({state: 'detached'});
   for (let tries = 0; (await look()).off; tries++) {assert.ok(tries < 100, 'back to AIO TV'); await owner.waitForTimeout(100);}
-  assert.equal(await choice('AIO TV').getAttribute('aria-checked'), 'true');
+  assert.equal(await aio.getAttribute('aria-checked'), 'true'); await section.getByLabel('Stylesheet address').waitFor({state: 'detached'});
 }
 // Avatar packs (learned:D-PX-2, D-PX-3): each source named as the Picture sheet names it, by its manifest's own name, else its host (no
 // name of its own for the default gallery); reordered by the grip, as every list on the site is (here from the keyboard), with no up or

@@ -4,6 +4,8 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-31
 
+- **The TV look is a switch.** **Hub → General → TV look** is **AIO TV**, on or off, with its release and **See it** for its page.
+  Off, the TVs show the app’s own look, or a stylesheet of your own from its address. [On a TV](docs/apps.md#on-a-tv).
 - **AIO TV 1.0.3 on every hub.** A card’s progress bar stays in sight when the card is in focus, inside the white frame.
 - **AIO TV 1.0.2 on every hub.** No AIOStreams logo on the sign-in screens and no Change server under the faces; the face you
   press keeps its white ring while it signs in; a PIN’s digits are dots the size of their rings, with Back beside a slimmer

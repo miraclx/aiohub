@@ -97,9 +97,10 @@ hub or off one. [Why each choice was made](https://github.com/miraclx/aio-tv/blo
 screen, beside the TV apps it was compared with. Your hub builds in one release of it, and a new one reaches your TV with the
 hub’s next update.
 
-Your hub’s TV look is yours to choose, under **Hub → General → TV look**. Every hub starts on **AIO TV**, and the page names the
-release it has. **Off** hands out no look, so TVs show the app’s own. **From an address** takes a stylesheet of your own: paste the
-https address of a CSS file, up to 100 KB, and the hub fetches it as you save it, then hands that copy to every app. Everything
+Your hub’s TV look is yours to choose, under **Hub → General → TV look**. Every hub starts with **AIO TV** switched on, and the
+page names the release it has, with **See it** for its own page. Switch it off and the TVs show the app’s own look, or take a
+**stylesheet of your own**: paste the https address of a CSS file, up to 100 KB, and the hub fetches it as you save it, then hands
+that copy to every app. **Remove** goes back to the app’s own look. Everything
 it uses has to be inside it, pictures and fonts as `data:` addresses: the look also dresses the app’s sign-in screen, so a sheet
 that loads anything from another address is turned away, with the line that does it. Changed the file? **Fetch again** brings the change in. If a fetch ever fails, the hub keeps handing out the last copy that worked, and the
 page says so. Whatever you choose, TVs show it within about five minutes.
@@ -108,8 +109,8 @@ It shows whenever the app’s TV layout is on. On Android TV the app turns it on
 browser, a VIDAA TV for one, turn it on once on that TV: in the app, Settings → Interface → TV layout → On. The app reloads in the
 TV look.
 
-Rather have the app’s own look on a device? In the app, Settings → Theme, turn off Use this server’s CSS. Your own Custom CSS, if
-you have any, applies either way.
+Rather have the app’s own look on a device? In the app, Settings → Theme, turn off Use this server’s CSS. The sign-in screens keep
+the hub’s look either way, and your own Custom CSS, if you have any, applies either way too.
 
 ## A browser
 
