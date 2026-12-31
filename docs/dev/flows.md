@@ -164,8 +164,15 @@ By hub: its server id, and the last public answer, until the hub goes.
 3. **Skips.** For a film the server has none for, the hub asks IntroDB for its end credits, by IMDb id.
 4. **Stream.** A setup's streams come from the hub's one AIOStreams setup, through the person's variant when theirs differs. The
    server's redirect is passed on, so video goes straight to the device. Each version's address from the versions answer is
-   kept; when the server answers a version's stream with a 404 or 5xx, or not in 5 seconds (it forgot its versions on a
+   kept; when the server answers a read from the file's start with a 404 or 5xx, or not in 5 seconds (it forgot its versions on a
    restart), the app is sent to the kept address instead. A 401 or 403 goes back as it came.
+   **Carrying on** (learned:D-PL-1): where a device was sent for the file's start is kept for that device and title, and a read of any
+   other part goes there at once, the server not asked. So a play left paused overnight carries on with the same file after
+   AIOMetadata has forgotten it (12 hours: learned:L-PL-13). A read naming another version goes to that version's kept address; with
+   nothing kept the server is asked for the version by its own id. The same part asked 3 times running has the server asked anew for
+   that version. **Never spinning:** 5 failures running, or one part 20 times, end the play: the read gets the clip's answer for
+   that part, which ends there, the clip is kept as handed over (no watch), and that device's reads of the title are answered so for
+   2 minutes and while it keeps asking, until it asks for the versions again. Every such request counts.
 5. **Reports** go to the server, and are noted Here beside it. The title follows the device that last acted on it (learned:D-PB-1):
    a paused report from another of the person's devices, within a second of where that device last said and still paused (a player
    only left open), or that device's stop, is answered 204 by the hub and kept on that device's own sitting alone: not the title's
@@ -176,12 +183,12 @@ By hub: its server id, and the last public answer, until the hub goes.
 Trakt sync on, a jump of over a minute). A report within 30 minutes of the last, on the same device, is the same sitting; within 45 while it stays paused. A paused title
 is under Watching now while heard within 45 minutes (a sleeping Mac reports every 16 to 17), then under its day, "last heard"; a playing one, 3 minutes. Each note while paused adds the reports since the last one: Needs a look says a paused player from 1,000, while it still reports. Finished is
 **80%** of the listed length, Trakt's and MDBList's line (learned:D-MK-1); for a file longer than listed, 95% of the furthest an earlier sitting got to. A report (or Ping) the server fails (5xx,
-no answer, none in 5 seconds) is answered 204, as Jellyfin does, and sent once more 2 seconds later, then let go; a 4xx goes
-back as it came. One log line each, its kind and the server's status, nothing else.
+no answer, none in 5 seconds) is answered 204, as Jellyfin does, and sent once more 2 seconds later, then let go; a progress report
+or a Ping it answers 404 (it no longer holds the play) is answered 204 and not sent again; any other 4xx goes back as it came. One log line each, its kind and the server's status, nothing else.
 
 **Kept**, by hub and person: the title's last state until the person goes; each sitting 180 days; id exchange used 1 day, cleared
-after 7; version sizes 7 days; each version's stream address, sealed by hub, person and title, 6 hours (then deleted, by their
-next play or the daily clear-out), never logged; subtitle counts by hour, 90 days. IntroDB answers are by film alone, for everyone: 30 days found, 7
+after 7; version sizes 7 days; each version's stream address, sealed by hub, person and title, a day (then deleted, by their
+next play or the daily clear-out), and where each device's play of a title was sent, sealed the same way, a week; neither ever logged; subtitle counts by hour, 90 days. IntroDB answers are by film alone, for everyone: 30 days found, 7
 none, 3 failed.
 
 ## 5. Finished, ticked, saved, dropped, downloaded

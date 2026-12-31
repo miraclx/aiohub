@@ -10,6 +10,16 @@ Newest first. Dates are the commit dates on `main`.
   Creating a hub, **Which account do your streams come from?** now has **Skip for now**. The last debrid account can be disconnected too: what plays without one plays on. With nothing that can play,
   **Needs a look** says so: “Nothing can play yet. Connect a debrid account under Hub, Sources, or add a source there by its link.”
   learned:D-AD-6.
+- **Pause tonight, carry on tomorrow.** A film or an episode left paused in Strand or Nuvio now carries on the next day, or days
+  later, with the same file. The hub remembers where each device’s play is read from and sends the rest of the file straight there,
+  without asking AIOMetadata again, so seeking is quicker too. Before, AIOMetadata forgot a file after 12 hours and the hub after 6,
+  and the play could not go on. A play never jumps to another version partway through. learned:D-PL-1, L-PL-13.
+- **A play that can’t go on stops.** When a file keeps failing, the hub ends the play after 5 tries, and the app stops. Press play
+  again and it starts from a fresh version at your saved place. Before, Strand kept trying about once a second: 9,374 requests in
+  an hour and a half on 30 Dec, all counted toward that person’s daily limit. The few tries still count, and a play ended this way
+  is never marked watched. learned:D-PL-1.
+- **Apps keep reporting.** When AIOMetadata no longer knows a play, as after a restart, the hub now answers the app’s progress
+  reports itself, so the app goes on sending them and Activity stays right. learned:L-PL-13.
 
 ## 2026-12-30
 

@@ -2,7 +2,7 @@
    the files fetched (downloads), the watchlist taps and when each person was last on a circle's TV (circle_seen). Once a day from the cron, whatever else the run has to do, so a hub nobody
    plays on any more forgets too. When it last did is kept in `runs`
    (FORGET), for Background work. Times in these tables are in seconds. With it, TMDB's answers past their keep go (source.ts),
-   the stream addresses kept for a play past theirs (front.ts, STREAM_KEEP), and the log of
+   the stream addresses kept for a play past theirs (front.ts, STREAM_KEEP, PLAY_KEEP), and the log of
    each day's picks after PICKS_KEEP (foryou.ts, pick_days), and sign-ins to the site that ended (a sign-in lasts 30 days from its last use: api.ts), with
    their devices' notifications (push.ts; migrations/0088, the trigger), a year in review once its January is over (year.ts, yearsGone),
    the record of notifications sent after NOTES_KEEP (push.ts, noteSent), what was known of the versions offered after VERSIONS_KEEP
@@ -21,7 +21,7 @@
 import type {Env} from './util';
 import {FIVE_MINUTES, firstIn, logged, now} from './util';
 import {pruned} from './source';
-import {CLIP_HOLD, KEEP_KIN, KEEP_SUBTITLES, KIN_KIND, PAIR_KEEP, PAIR_KIND, STREAM_KEEP, STREAM_KIND, VERSIONS_KEEP} from './front';
+import {CLIP_HOLD, ENDED_HOLD, ENDED_KIND, KEEP_KIN, KEEP_SUBTITLES, KIN_KIND, PAIR_KEEP, PAIR_KIND, PLAY_KEEP, PLAY_KIND, STREAM_KEEP, STREAM_KIND, VERSIONS_KEEP} from './front';
 import {REQUESTS_KEEP, today} from './requests';
 import {GONE} from './rows';
 import {HEARD, HEARD_KEEP} from './streams';
@@ -46,6 +46,8 @@ export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
   if (last && at - last.at < DAY - EARLY) return;
   await env.DB.batch([...TABLES.map(([table, column]) => env.DB.prepare(`DELETE FROM ${table} WHERE hub IN (SELECT id FROM hubs) AND ${column} < ?`).bind(at - KEEP)),
     pruned(env), env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(STREAM_KIND, `${STREAM_KIND}~`, at - STREAM_KEEP),
+    // (Where each device's play of a title was sent, and a play ended: front.ts, PLAY_KIND.)
+    env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(PLAY_KIND, `${PLAY_KIND}~`, at - PLAY_KEEP), env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(ENDED_KIND, `${ENDED_KIND}~`, at - ENDED_HOLD),
     env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(at), yearsGone(env, at), env.DB.prepare('DELETE FROM notes_sent WHERE at < ?').bind(at - NOTES_KEEP),
     env.DB.prepare('DELETE FROM versions WHERE at < ?').bind(at - VERSIONS_KEEP), env.DB.prepare('DELETE FROM rows_cache WHERE kind = ? AND at < ?').bind(HEARD, at - HEARD_KEEP),
     // (All of them: nothing reads them since the version record. Once none is left on either copy, this goes too.)

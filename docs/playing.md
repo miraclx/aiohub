@@ -89,6 +89,9 @@ No **Playback** tab on your page? Your manager sets these for you. Some apps kee
 Your place follows the last screen you used. Stop on the TV and carry on in bed on your phone: the player still paused on the TV
 can’t pull your place back. Press play on the TV again and your place follows the TV from then on.
 
+Leave a film partway tonight and press play tomorrow: it carries on with the same stream. If that stream can no longer play, the app
+stops instead of trying forever. Press play again and it starts from a fresh stream at your place.
+
 ## What counts as watched, and your history
 
 A title is watched once you’re 80% of the way through, or when you tick it in an app. That holds everywhere: in your apps,

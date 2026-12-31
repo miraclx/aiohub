@@ -1256,6 +1256,8 @@ test('each app request from a signed-in person notes who it was in the log, by t
   assert.equal((await raw('/System/Info', token)).status, 200);
   let lines = noted(); for (let i = 0; i < 50 && !lines.length; i++) {await new Promise(done => setTimeout(done, 100)); lines = noted();}
   assert.ok(lines.length >= 1 && lines.every(line => line === '{"person":"ada"}'), JSON.stringify(lines));
+  // And one saying how it was answered and how long that took, nothing else (index.ts; learned:L-PL-13).
+  assert.match(readFileSync(log, 'utf8').slice(from), /\{"answered":200,"ms":\d+\}/);
   const all = readFileSync(log, 'utf8'); assert.ok(!all.includes(token), 'never the sign-in');
 });
 // The right file first (worker/versions.ts, front.ts): the recorded cases, through the hub's player address as an app asks.
@@ -1331,7 +1333,7 @@ test('AIOStreams apps get the arranged order without the Id exchange: they name 
 // A play goes on when her server forgets the version (front.ts, keepStreams): the address each version had, kept from PlaybackInfo,
 // sealed, by hub, person and title, is where the app is sent when the stream request fails. No real stream is ever fetched here:
 // the stand-in's addresses are made up, and the 302 is not followed.
-test('when her server forgets a version (404), fails (5xx), hangs up or is too slow, the stream goes to the address PlaybackInfo gave for it, kept sealed by hub, person and title for six hours; a refusal still reaches the app, and with nothing kept, or kept too long ago, the server’s own answer stands; never logged', async () => {
+test('when her server forgets a version (404), fails (5xx), hangs up or is too slow, the stream goes to the address PlaybackInfo gave for it, kept sealed by hub, person and title for a day; a refusal still reaches the app, and with nothing kept, or kept too long ago, the server’s own answer stands; never logged', async () => {
   const dm = VERSION_CASES[0], kind = `stream:${dm.id.replace(/-/g, '').toLowerCase()}`, kept = () => sql(`SELECT person, at, items FROM rows_cache WHERE kind = '${kind}'`);
   const offered = async () => JSON.parse((await raw(`/Items/${dm.id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})})).text).MediaSources;
   const play = (id, headers = {}) => raw(`/Videos/${dm.id}/stream.mkv?mediaSourceId=${id}&static=true`, token, {headers});
@@ -1354,14 +1356,74 @@ test('when her server forgets a version (404), fails (5xx), hangs up or is too s
     assert.deepEqual([slow.status, slow.location], [302, first.Path]); assert.ok(Date.now() - began < 2500, `${Date.now() - began} ms`); await idle();
     // A refusal (403) reaches the app as it was.
     fake.streamDown = 403; assert.equal((await play(first.Id)).status, 403);
-    // Kept six hours ago: her server's 404 stands. A title nothing was kept for: the same.
-    fake.streamDown = 404; sql(`UPDATE rows_cache SET at = at - 6 * 3600 WHERE kind = '${kind}'`); assert.equal((await play(first.Id)).status, 404);
+    // Kept a day ago: her server's 404 stands. A title nothing was kept for: the same.
+    fake.streamDown = 404; sql(`UPDATE rows_cache SET at = at - 86400 WHERE kind = '${kind}'`); assert.equal((await play(first.Id)).status, 404);
     sql(`DELETE FROM rows_cache WHERE kind = '${kind}'`); assert.equal((await play(first.Id)).status, 404);
     // Never logged: what was done is, and how the server answered, without the address or whose it was.
     const log = readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom);
     assert.match(log, /\{"stream":"kept","was":404\}/); assert.match(log, /\{"stream":"kept","was":"late"\}/);
     for (const source of VERSIONS.get(dm.id).sources) assert.ok(!log.includes(new URL(source.Path).host));
-  } finally {fake.streamDown = undefined; await idle(); sql(`DELETE FROM rows_cache WHERE kind LIKE 'stream:%'`);}
+  } finally {fake.streamDown = undefined; await idle(); sql(`DELETE FROM rows_cache WHERE kind LIKE 'stream:%'`); sql(`DELETE FROM rows_cache WHERE kind LIKE 'play:%'`);}
+});
+// A play's file (front.ts, PLAY_KIND; learned:L-PL-13, D-PL-1): where a device was sent for the file's start is where it is sent for every
+// other part, her server not asked; a play whose reads keep failing is ended. No real stream is fetched: the addresses are made up.
+test('a play carries on with the same file: a read past the file’s start goes where its start went, kept sealed for that device and title, her server not asked, days later and with her server forgetting it too, and is noted for Activity; a start read is asked of her server and may be a fresh pick; with nothing kept her server is asked for that version by its own id; the same part asked three times running is asked of her server anew; five failures running, or one part twenty times, end the play with the clip’s answer for that part, kept as a clip, held until she asks for its versions again', async () => {
+  const dm = VERSION_CASES[1], bare = dm.id.replace(/-/g, '').toLowerCase(), kept = like => sql(`SELECT kind, person, at, items FROM rows_cache WHERE kind LIKE '${like}:${bare}%'`);
+  const offered = async () => JSON.parse((await raw(`/Items/${dm.id}/PlaybackInfo?UserId=${jf}`, token, {method: 'POST', body: JSON.stringify({UserId: jf})})).text).MediaSources;
+  const read = async (id, range, headers = {}) => {
+    const answer = await fetch(`${BASE}${at()}/Videos/${dm.id}/stream.mkv?${id ? `mediaSourceId=${id}&` : ''}static=true`, {headers: {...app(token), ...(range ? {range} : {}), ...headers}, redirect: 'manual'});
+    return {status: answer.status, location: answer.headers.get('location'), part: answer.headers.get('content-range'), bytes: (await answer.arrayBuffer()).byteLength};
+  };
+  const asks = () => versionsSeen.streams.length, wipe = () => {for (const kind of ['stream', 'play', 'ended']) sql(`DELETE FROM rows_cache WHERE kind LIKE '${kind}:%'`); sql(`DELETE FROM clips WHERE item = '${bare}'`); sql(`DELETE FROM fetches WHERE item = '${bare}'`);};
+  const sources = VERSIONS.get(dm.id).sources, paths = sources.map(source => source.Path), logFrom = readFileSync(process.env.AIOHUB_LOG, 'utf8').length;
+  wipe(); fake.streamDown = undefined;
+  try {
+    const [first, second] = await offered(); await idle();
+    // The version the app is shown first, as her server names it (the right file moved up holds the title's id: versions.ts).
+    const own = sources.find(source => source.Path === first.Path).Id.toLowerCase(), other = sources.find(source => source.Path === second.Path).Id.toLowerCase();
+    // The start: her server is asked, and where it sent the app is kept for this device and title, sealed.
+    let asked = asks(); const start = await read(first.Id, 'bytes=0-');
+    assert.deepEqual([start.status, start.location, asks()], [302, first.Path, asked + 1]);
+    const play = kept('play'); assert.deepEqual(play.map(row => row.person), ['ada']); assert.ok(play[0].items.startsWith('v1.') && !play[0].items.includes(new URL(first.Path).host));
+    // Any other part, the file's end too: the same address, her server not asked. A part of another version it names goes to that
+    // version's address, and leaves the play kept as it was.
+    asked = asks();
+    for (const range of ['bytes=70000000-', 'bytes=-5000', 'bytes=70000001-']) {const part = await read(first.Id, range); assert.deepEqual([part.status, part.location], [302, first.Path], range);}
+    assert.deepEqual([(await read(second.Id, 'bytes=1000-')).location, (await read('', 'bytes=2000-')).location, asks()], [second.Path, first.Path, asked]);
+    // Noted for Activity as her server's own redirects are: the start and the five parts.
+    await idle(); assert.equal(sql(`SELECT reads FROM fetches WHERE person = 'ada' AND item = '${bare}'`)[0]?.reads, 6);
+    // Three days paused, her server and the versions' kept addresses both forgetting it: the play goes on, the same file.
+    fake.streamDown = 404; sql(`DELETE FROM rows_cache WHERE kind LIKE 'stream:%'`); sql(`UPDATE rows_cache SET at = at - 3 * 86400 WHERE kind LIKE 'play:%'`);
+    assert.deepEqual([(await read(first.Id, 'bytes=80000000-')).location, asks()], [first.Path, asked]);
+    // Past a week nothing is kept: her server is asked for that version by its own id (never the title's, which a fresh list may give
+    // to another file), and its failures go back to the app, four of them; the fifth ends the play: the part asked for, ending there.
+    sql(`UPDATE rows_cache SET at = at - 5 * 86400 WHERE kind LIKE 'play:%'`);
+    const failed = []; for (let n = 0; n < 5; n++) failed.push(await read(first.Id, `bytes=${90000000 + n}-`));
+    assert.deepEqual(failed.map(one => one.status), [404, 404, 404, 404, 206]); assert.deepEqual(versionsSeen.streams.slice(-4).map(id => id.toLowerCase()), [own, own, own, own]);
+    assert.equal(failed[4].part, `bytes 90000004-${90000004 + failed[4].bytes - 1}/${90000004 + failed[4].bytes}`); assert.ok(failed[4].bytes > 10_000);
+    // Ended: kept as a clip handed over (its stop and tick are the clip's), and every read after it is answered so, nobody asked.
+    assert.equal(sql(`SELECT count(*) AS n FROM clips WHERE person = 'ada' AND item = '${bare}'`)[0].n, 1); assert.equal(kept('ended').length, 1);
+    asked = asks(); const held = await read(first.Id, 'bytes=90000009-'), again = await read(first.Id, 'bytes=0-');
+    assert.deepEqual([held.status, again.status, asks()], [206, 206, asked]);
+    // Asking for its versions again lifts it: a start read is asked of her server, and may be a fresh pick (here the other version).
+    fake.streamDown = undefined; await offered(); await idle(); assert.equal(kept('ended').length, 0); assert.equal(sql(`SELECT count(*) AS n FROM clips WHERE person = 'ada' AND item = '${bare}'`)[0].n, 0);
+    asked = asks(); assert.deepEqual([(await read(second.Id, 'bytes=0-')).location, (await read(second.Id, 'bytes=3000-')).location, (await read('', 'bytes=4000-')).location, asks()], [second.Path, second.Path, second.Path, asked + 1]);
+    // The same part asked three times running says the address no longer plays: her server is asked for that same version anew, and
+    // what it answers is kept from then on.
+    const moved = sources.find(source => source.Path === second.Path), was = moved.Path; moved.Path = `${was}?fresh=1`;
+    try {
+      asked = asks(); const same = []; for (let n = 0; n < 3; n++) same.push((await read(second.Id, 'bytes=5000-')).location);
+      assert.deepEqual([same, asks(), versionsSeen.streams.at(-1).toLowerCase()], [[was, was, moved.Path], asked + 1, other]);
+      assert.deepEqual([(await read(second.Id, 'bytes=6000-')).location, asks()], [moved.Path, asked + 1]);
+      // The same part twenty times running, each sent somewhere: the twenty-first ends the play.
+      const runs = []; for (let n = 0; n < 21; n++) runs.push((await read(second.Id, 'bytes=7000-')).status);
+      assert.deepEqual([runs.slice(0, 20).every(status => status === 302), runs[20]], [true, 206]);
+    } finally {moved.Path = was;}
+    // Never logged: what was done is, without the address or whose it was.
+    const log = readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom);
+    for (const line of ['{"stream":"play"}', '{"stream":"kept"}', '{"stream":"ended","why":"failed"}', '{"stream":"ended","why":"held"}', '{"stream":"ended","why":"same"}']) assert.ok(log.includes(line), line);
+    for (const path of paths) assert.ok(!log.includes(new URL(path).host));
+  } finally {fake.streamDown = undefined; await idle(); wipe();}
 });
 // What the apps are offered for subtitles when they ask to play (front.ts, subtitlesOf): counted by hub, person and hour, counts
 // only, so a subtitle source that stops working shows, and since when. A title's details alone are not a play and count nothing.
@@ -8236,7 +8298,7 @@ test('“Up to Here Watched” on an episode ticks it and every one before it, s
   await until(() => trakt.calls.length >= 2); assert.equal(trakt.calls[1].path, '/scrobble/stop'); assert.equal(playsOf('Old Report Film')[0].playing, 0);
 });
 // Strand sent no report for a whole play after its start came back 502 from her server (4 Dec), so Activity kept a start that went quiet.
-test('a playback report her server cannot take (5xx, no answer, or too late) is answered 204 as Jellyfin does and sent once more two seconds later, once; the play is on Activity and goes on being noted; a refusal (401) still reaches the app, never sent again', async () => {
+test('a playback report her server cannot take (5xx, no answer, or too late) is answered 204 as Jellyfin does and sent once more two seconds later, once; the play is on Activity and goes on being noted; a progress report or a Ping her server no longer holds the play for (404) is answered 204 and let go; a refusal (401) still reaches the app, never sent again', async () => {
   const FILM_ = {id: pack('movie', 'tt7830002'), imdb: 'tt7830002', tmdb: 7832}; holdFilm(FILM_, 'Held Report Film');
   const sent = at => fake.reported.filter(path => path === at).length, settled = async (at, n) => {await until(() => sent(at) >= n); await pause(2500); assert.equal(sent(at), n, at);};
   fake.reported = [];
@@ -8256,9 +8318,14 @@ test('a playback report her server cannot take (5xx, no answer, or too late) is 
     fake.reportDown = {'/Sessions/Playing/Progress': {late: 1500}};
     const late = await raw('/Sessions/Playing/Progress', token, {method: 'POST', body: JSON.stringify({ItemId: FILM_.id, PositionTicks: 300e7, IsPaused: false}), headers: {'x-test-wait': '300'}});
     assert.equal(late.status, 204); await settled('/Sessions/Playing/Progress', 4);
+    // A play her server no longer holds (404 to its progress, and to a Ping): 204, and not sent again; a stop's 404 goes back as it came.
+    fake.reportDown = {'/Sessions/Playing/Progress': 404, '/Sessions/Playing/Ping': 404, '/Sessions/Playing/Stopped': 404};
+    assert.equal((await say('/Sessions/Playing/Progress', {ItemId: FILM_.id, PositionTicks: 330e7, IsPaused: false}, 10)).status, 204); await settled('/Sessions/Playing/Progress', 5);
+    assert.equal((await raw('/Sessions/Playing/Ping', token, {method: 'POST'})).status, 204); await settled('/Sessions/Playing/Ping', 1);
+    assert.equal((await say('/Sessions/Playing/Stopped', {ItemId: FILM_.id, PositionTicks: 330e7})).status, 404); await settled('/Sessions/Playing/Stopped', 1);
     // Refused (signed out there): the app hears it, and it is not sent again behind.
     fake.reportDown = {'/Sessions/Playing/Stopped': 401};
-    assert.equal((await say('/Sessions/Playing/Stopped', {ItemId: FILM_.id, PositionTicks: 300e7})).status, 401); await settled('/Sessions/Playing/Stopped', 1);
+    assert.equal((await say('/Sessions/Playing/Stopped', {ItemId: FILM_.id, PositionTicks: 300e7})).status, 401); await settled('/Sessions/Playing/Stopped', 2);
   } finally {fake.reportDown = undefined;}
   assert.equal((await say('/Sessions/Playing/Stopped', {ItemId: FILM_.id, PositionTicks: 300e7})).status, 204);
 });

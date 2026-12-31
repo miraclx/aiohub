@@ -1118,7 +1118,11 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.equal((await guest('GET', '/api/activity')).body.downloads.length, 2, 'their own');
   // How the file was read decides it too (rows.ts, interestRule): a player getting a title ready, or carrying on from the middle,
   // reads a little and is no download, so it is not listed at all. Which version was asked for decides nothing.
-  const read = (path, range, ago, agent, as = app(first.body.AccessToken)) => stranger('GET', `${at}${path}`, undefined, {...as, 'x-test-ago': String(ago), ...(range ? {range} : {}), ...(agent ? {'user-agent': agent} : {})});
+  // (A read partway into a file whose versions were asked for is sent to the address kept for it, front.ts, PLAY_KIND: never followed here.)
+  const read = async (path, range, ago, agent, as = app(first.body.AccessToken)) => {
+    const answer = await fetch(`${BASE}${at}${path}`, {headers: {origin: BASE, 'content-type': 'application/json', ...as, 'x-test-ago': String(ago), ...(range ? {range} : {}), ...(agent ? {'user-agent': agent} : {})}, redirect: 'manual'});
+    await answer.arrayBuffer(); return {status: answer.status};
+  };
   const settled = async n => {for (let i = 0; i < 50 && sql("SELECT count(*) AS n FROM fetches WHERE item LIKE 'r%' AND title IS NOT NULL")[0].n < n; i++) await new Promise(done => setTimeout(done, 100)); await new Promise(done => setTimeout(done, 300));};
   // Strand getting the next episode ready, twice two minutes apart: its version, 64 KB from the start, once more near the end.
   for (const ago of [1600, 1480]) {

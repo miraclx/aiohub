@@ -306,7 +306,9 @@ const REPORTS: Record<string, 'start' | 'progress' | 'stop'> = {'/sessions/playi
 /* A report (these, a Ping, or the older forms below) their server could not take (5xx, no answer, or none within REPORT_WAIT) is
    answered as Jellyfin answers it, 204, and sent once more AGAIN_AFTER later, then let go: the next report carries the position
    anyway. An app told its report failed may stop reporting that play: Strand sent nothing more for a whole play after its start
-   came back 502 (learned:L-RP-03), so Activity had a start that went quiet. A refusal (4xx: signed out, say) still goes back as it came. */
+   came back 502 (learned:L-RP-03), so Activity had a start that went quiet. A progress report or a Ping their server answers 404 (it
+   no longer holds the play, as after a restart or a long pause: learned:L-PL-13) is answered 204 too, and not sent again: the hub noted
+   it already, and the same report would find the same nothing. Any other refusal (4xx: signed out, say) still goes back as it came. */
 const REPORT_WAIT = 5000, AGAIN_AFTER = 2000;
 /* The older way of reporting the same (Jellyfin's PlayingItems, with or without /Users/{id} in front): POST to start, POST
    /Progress, DELETE to stop, the title in the address and the rest in the body or the address's query. None was seen from any
@@ -1967,7 +1969,7 @@ async function clipHeard(env: Env, hub: string, person: string, device: string, 
   await env.DB.prepare('UPDATE clips SET at = ?5 WHERE hub = ?1 AND person = ?2 AND device = ?3 AND item = ?4 AND at > ?5 - ?6 AND at < ?5').bind(hub, person, device, idOf(item), now(), CLIP_HOLD).run();
 }
 // (Their server's versions given to that device for the title: a real play from here on.)
-const clipsGone = (env: Env, hub: string, person: string, device: string, item: string) => env.DB.prepare('DELETE FROM clips WHERE hub = ? AND person = ? AND device = ? AND item = ?').bind(hub, person, device, idOf(item)).run();
+const clipsGone = (env: Env, hub: string, person: string, device: string, item: string) => env.DB.prepare('DELETE FROM clips WHERE hub = ? AND person = ? AND device = ? AND item = ?').bind(hub, person, device, idOf(item));
 async function clipOwn(env: Env, hub: string, person: string, device: string, item: string): Promise<boolean> {
   const row = await env.DB.prepare('SELECT at FROM clips WHERE hub = ? AND person = ? AND device = ? AND item = ?').bind(hub, person, device, idOf(item)).first<{at: number}>().catch(() => null);
   return !!row && row.at > now() - CLIP_HOLD;
@@ -2157,18 +2159,19 @@ async function keepPair(env: Env, seat: Seat, item: string, pair: Pair | null) {
     : env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(seat.hub, seat.person, FIRST(item));
   await write.run().catch(() => null);
 }
-/* The stream address kept for each version, so a play goes on when the person's server forgets it. When their AIOMetadata restarts it
-   loses the versions it handed out (they live in its memory), and the app's /Videos/{id}/stream gets a 404 or no answer, while what
-   it would send the app to (each version's Path: AIOStreams' own address for the file) still plays: in the 2 Dec 2026 outage 17 of 26
-   stream requests failed so while every PlaybackInfo was answered. So when their server answers PlaybackInfo (or MediaSources), the
-   Path of each version is kept by hub, person and title (rows_cache, STREAM_KIND), for STREAM_KEEP, sealed as secrets are (AES-GCM
-   'v1.', the hub, person and kind in what it is sealed with: util.ts, seal), merged with what was kept (a version asked for alone
-   comes alone), by each version's own id (the version record's, offered), which the app's stream request is turned to as it comes in
-   (versionNamed), whichever Id it names it by. Only an outside http(s) address: never one on their server, on AIOStreams' player mount,
-   or carrying their sign-in, and never a placeholder. When their server answers that version's stream request with a 404, a 5xx
-   or nothing within STREAM_WAIT, the app is sent to the kept address instead (302, as their server would). Never logged; gone with
-   the person, the hub and after STREAM_KEEP (forget.ts, once a day). */
-export const STREAM_KEEP = 6 * 3600, STREAM_KIND = 'stream:';
+/* The stream address kept for each version, so a title opens when the person's server cannot say where it plays. When their AIOMetadata
+   restarts it loses the versions it handed out (they live in its memory, 12 hours at most: learned:L-PL-13), and the app's
+   /Videos/{id}/stream gets a 404 or no answer, while what it would send the app to (each version's Path: AIOStreams' own address for the
+   file) still plays: in the 2 Dec 2026 outage 17 of 26 stream requests failed so while every PlaybackInfo was answered. So when their
+   server answers PlaybackInfo (or MediaSources), the Path of each version is kept by hub, person and title (rows_cache, STREAM_KIND), for
+   STREAM_KEEP, sealed as secrets are (AES-GCM 'v1.', the hub, person and kind in what it is sealed with: util.ts, seal), merged with what
+   was kept (a version asked for alone comes alone), by each version's own id (the version record's, offered), which the app's stream
+   request is turned to as it comes in (versionNamed), whichever Id it names it by. Only an outside http(s) address: never one on their
+   server, on AIOStreams' player mount, or carrying their sign-in, and never a placeholder. When their server answers that version's
+   stream request with a 404, a 5xx or nothing within STREAM_WAIT, the app is sent to the kept address instead (302, as their server
+   would). STREAM_KEEP is a day: as long as AIOStreams keeps what its address points at by default (playbackLinkValidity), and past
+   AIOMetadata's 12 hours. Never logged; gone with the person, the hub and after STREAM_KEEP (forget.ts, once a day). */
+export const STREAM_KEEP = 86400, STREAM_KIND = 'stream:';
 const STREAM_WAIT = 5000, STREAMS_MOST = 40;
 const streamKind = (item: string) => `${STREAM_KIND}${item.toLowerCase().replace(/-/g, '')}`;
 async function keptStreams(env: Env, seat: Seat, item: string): Promise<Record<string, string>> {
@@ -2183,6 +2186,70 @@ async function keepStreams(env: Env, seat: Seat, item: string, addresses: Record
   const kind = streamKind(item), all = Object.entries({...await keptStreams(env, seat, item), ...found}).slice(-STREAMS_MOST);
   await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
     .bind(seat.hub, seat.person, kind, now(), await seal(env, `${seat.hub}/${seat.person}/${kind}`, Object.fromEntries(all))).run();
+}
+/* A play's file (learned:L-PL-13, D-PL-1). Where a device was sent for the start of a title's file is where it is sent for every
+   other part of it: the bytes after the first come from wherever the first came from, and nobody is asked again where that is.
+   - Kept: when a read from the file's start (`opens`: no Range, or one from byte 0) is answered with a redirect to an outside
+     address, by their server or from the kept addresses above, that address is kept for that device (its sign-in) and title
+     (rows_cache, PLAY_KIND, the title's id and the device's), sealed as those are, with the version's own id when it is sure (`v`: the
+     kept address it equals, else the version the app named; never a guess from a read that named the title alone). Written before the
+     answer goes, and only when it changed. The next start read replaces it: a fresh open may be a fresh pick.
+   - Used: a read of any other part (a Range past byte 0, or the file's end: `bytes=-N`) is sent straight there, their server not
+     asked: AIOStreams' address asks debrid for a fresh link at every read, and their AIOMetadata would only look up where to send it,
+     which it forgets in 12 hours and may then answer with another file, or none (the 30 Dec loop). A read that names another version
+     than the one kept goes to that version's kept address; with nothing kept, their server is asked for the version by its own id, so
+     it answers that file or none, never the first of a fresh list.
+   - The same part asked again within SAME_WITHIN, SAME_AGAIN times running, says the address no longer plays: their server is asked
+     for that same version anew (by its own id, only when it is sure), and what it answers is kept from then on.
+   - Never spinning: FAILED_MOST failures passed to the app in a row (a 4xx but a 401, a 5xx, no answer; each within SAME_WITHIN of
+     the last), or the same part sent somewhere SAME_MOST times running, and the play is ended: the read is answered as the gate's
+     clip answers a part (gateClip: a 206 at the place asked for that ends there, so the app's play stops rather than asking again;
+     learned:L-PL-12), the clip is kept as handed over (clipServed: the stop and the tick that follow are the clip's, never a watch),
+     and for ENDED_HOLD every read of that title from that device is answered so, in every running copy (rows_cache, ENDED_KIND),
+     nothing asked of anyone, and held on for as long as the app keeps asking. Asking for the title's versions again (a press of play) lifts it at once. Every one of those requests
+     still counts on the person (learned:D-CO-6): the app stopping is the fix.
+   What is lost by not asking their server: its viewing-hours and age checks between the open and the end (made as the title opened;
+   the hub's own pause lets a play under way finish too, learned:D-CO-8), and its note of the file's length on each read (set at the
+   open). Kept PLAY_KEEP from the open (forget.ts, once a day); gone with the person and the hub; never logged. */
+export const PLAY_KEEP = 7 * 86400, PLAY_KIND = 'play:', ENDED_KIND = 'ended:', ENDED_HOLD = 120;
+const SAME_WITHIN = 30, SAME_AGAIN = 3, SAME_MOST = 20, FAILED_MOST = 5;
+interface Play {a: string; v: string}
+interface FileRows {kept: Record<string, string>; play: Play | null; ended: boolean}
+const playKind = (kind: string, item: string, screen: string) => `${kind}${idOf(item)}:${screen}`;
+// (What is kept for a file read, in one trip: the versions' addresses, this device's play, and whether it was ended.)
+async function fileRows(env: Env, seat: Seat, item: string): Promise<FileRows> {
+  const stream = streamKind(item), play = playKind(PLAY_KIND, item, seat.screen), ended = playKind(ENDED_KIND, item, seat.screen), got: FileRows = {kept: {}, play: null, ended: false};
+  const rows = (await env.DB.prepare('SELECT kind, at, items FROM rows_cache WHERE hub = ?1 AND person = ?2 AND kind IN (?3, ?4, ?5)').bind(seat.hub, seat.person, stream, play, ended).all<{kind: string; at: number; items: string}>()).results;
+  for (const row of rows) {
+    if (row.kind === ended) got.ended = !!seat.screen && now() - row.at < ENDED_HOLD;
+    else if (row.kind === play) {if (seat.screen && now() - row.at < PLAY_KEEP) got.play = await unseal<Play>(env, `${seat.hub}/${seat.person}/${play}`, row.items);}
+    else if (now() - row.at < STREAM_KEEP) got.kept = await unseal<Record<string, string>>(env, `${seat.hub}/${seat.person}/${stream}`, row.items) ?? {};
+  }
+  return got;
+}
+async function keepPlay(env: Env, seat: Seat, item: string, play: Play) {
+  if (!seat.screen || !/^https?:\/\/[^/\s]+/i.test(play.a) || play.a.length > 4000) return;
+  const kind = playKind(PLAY_KIND, item, seat.screen);
+  await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
+    .bind(seat.hub, seat.person, kind, now(), await seal(env, `${seat.hub}/${seat.person}/${kind}`, play)).run();
+}
+const endPlay = (env: Env, seat: Seat, item: string) => env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at')
+  .bind(seat.hub, seat.person, playKind(ENDED_KIND, item, seat.screen), now(), '1').run();
+// (The title's versions asked for by that device: an ended play of it may be tried again.)
+const endedGone = (env: Env, seat: Seat, item: string) => env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(seat.hub, seat.person, playKind(ENDED_KIND, item, seat.screen));
+/* A read that opens the file: no Range, or one from byte 0. Any other (a part past the start, the file's end, several parts) carries a
+   play on. */
+const opens = (range: string | null) => range == null || /^bytes=0+-\d*$/i.test(range.replace(/\s+/g, ''));
+/* How a device's reads of a title have gone, in this running copy: the part last asked for and how many times running it was (`same`),
+   and how many failures in a row went back to the app (`failed`). Counted only while each comes within SAME_WITHIN of the last: a
+   paused player that reconnects at the same place every few minutes (learned:L-DL-04) is not asking again. */
+const fileReads = new Map<string, {range: string; same: number; failed: number; at: number}>();
+function readOf(key: string, range: string | null) {
+  const time = now(), known = fileReads.get(key), live = known && time - known.at <= SAME_WITHIN ? known : null, part = range ?? '';
+  const next = {range: part, same: live && live.range === part ? live.same + 1 : 1, failed: live?.failed ?? 0, at: time};
+  if (fileReads.size > 5000) fileReads.clear();
+  fileReads.set(key, next);
+  return next;
 }
 /* Subtitles from the subtitle sources (external tracks) in other languages than the person's, and ones that came back marked as
    failed, are left out of what the apps are shown: AIOStreams passes on every language OpenSubtitles has (40 tracks in 24
@@ -3097,7 +3164,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const asked = seat && !gateSays ? VERSIONS.exec(path) : null, streamed = seat && !asked ? FETCH.exec(lower) : null, title = asked?.[1] ?? streamed?.[1] ?? streamed?.[2] ?? '';
   // Their server's versions asked for by that device, or the title's file read from there: a clip it was handed for the title is over
   // (clipsGone).
-  if (seat && title && (asked?.[2] || streamed)) ctx.waitUntil(logged('clips', clipsGone(env, hub, seat.person, id, title)));
+  // (A file read that may be answered as an ended play's is looked at first: `filing`, below, where the clip is let go if it is not.
+  // Versions asked for lift an ended play too: endedGone, in the same trip.)
+  const filing = !!seat && !gateSays && !!streamed?.[1] && reading;
+  if (seat && title && (asked?.[2] || (streamed && !filing))) ctx.waitUntil(logged('clips', asked?.[2] && seat.screen ? env.DB.batch([clipsGone(env, hub, seat.person, id, title), endedGone(env, seat, title)]) : clipsGone(env, hub, seat.person, id, title).run()));
   if (asked && seat && TESTING(env) && request.headers.get('x-test-dead')) deadLookUps(seat, asked[1]);
   let facts = asked && seat ? factsFor(seat, asked[1], !!asked[2]) : undefined, kin = asked && seat ? kinOf(env, seat, asked[1]) : undefined;
   if (facts) ctx.waitUntil(facts.catch(() => null));
@@ -3122,9 +3192,11 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // The version a file asked for is of (MediaSourceId; none named, the server's first), turned to its own id here, once, for all that
   // follows (versionNamed: the address kept for it, below, and the download, fetched).
   const version = seat && streamed ? versionNamed(env, seat, title, sourceId, 'first').catch((): Played => ({id: '', known: null})) : null;
-  // A stream asked of their AIOMetadata: the address kept for that version (keepStreams, by its own id), read beside the request, used
-  // only if their server fails it (below).
-  const standBy = seat?.kind === VIA && !gateSays && streamed?.[1] && version && (request.method === 'GET' || request.method === 'HEAD') ? Promise.all([keptStreams(env, seat, streamed[1]), version]).then(([kept, got]) => got.id ? kept[got.id] ?? null : null, () => null) : null;
+  // A title's file read (GET or HEAD of /Videos/{id}/stream): what is kept for it, read beside everything else (fileRows): the versions'
+  // addresses (keepStreams), this device's play of it (keepPlay) and whether that was ended. `midway`: a read of their AIOMetadata's that
+  // carries a play on (not from the file's start), answered from what is kept before their server is asked at all (below, PLAY_KIND).
+  const range = request.headers.get('range'), none: FileRows = {kept: {}, play: null, ended: false};
+  const filed = filing && seat && version ? fileRows(env, seat, streamed![1]).catch(() => none) : null, midway = !!filed && seat?.kind === VIA && !opens(range);
   const send = (live: Seat | null, at?: string, signal?: AbortSignal) => {
     const headers = new Headers(), inbound: [string, string][] = live ? [[token, live.up], [live.jf, live.upId]] : [];
     for (const name of [...AUTH_HEADERS, 'content-type', 'accept', 'user-agent', 'range', 'accept-language']) {const value = request.headers.get(name); if (value) headers.set(name, swap(value, AUTH_HEADERS.includes(name) ? inbound : []));}
@@ -3248,7 +3320,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   type Reaching = Promise<{live: Seat | null; upstream: Response}>;
   let reaching: Reaching | null = null;
   const reachNow = () => reaching ??= noHints ? Promise.resolve(noHints) : !sharing ? reach(seat) : !joined ? sharing.reaching : sharing.reaching.then(got => ({...got, live: got.live && seat ? {...seat, up: got.live.up, upId: got.live.upId} : got.live}));
-  if (!sought) reachNow();
+  // (A title's file read waits for what is kept, read since the request came: their server is asked only when that does not answer it.)
+  if (!sought && !filed) reachNow();
   // One show's Next Up (TEMPORARY, nextup.ts): its episodes read beside it, as the person, to set the answer right should it be wrong.
   const showAsk = seat?.kind === VIA && !gateSays && request.method === 'GET' ? showAsked(url, lower, seat.upId) : null;
   const showEpisodes = showAsk && seat ? send(seat, showAsk.episodes).then(got => got.ok ? got.text() : (got.body?.cancel(), null)).catch(() => null) : null;
@@ -3315,6 +3388,12 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (seat && reporting) {
     const first = reachNow(), wait = Number(TESTING(env) && request.headers.get('x-test-wait')) || REPORT_WAIT;
     const got = await Promise.race([first.catch(() => null), pause(wait).then(() => undefined)]);
+    // (A progress report or a Ping it no longer holds the play for: answered, and let go.)
+    if (got && got.upstream.status === 404 && reporting !== 'start' && reporting !== 'stop') {
+      await got.upstream.body?.cancel(); await touch();
+      console.log(JSON.stringify({report: reporting, lost: 404}));
+      return new Response(null, {status: 204, headers: CORS});
+    }
     if (!got || got.upstream.status >= 500) {
       await touch(got?.upstream.status ?? 0);
       ctx.waitUntil(logged('report', (async () => {
@@ -3330,19 +3409,80 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       return new Response(null, {status: 204, headers: CORS});
     }
   }
-  // Their server forgot the version (404), failed (5xx) or did not answer in STREAM_WAIT: the app goes to the address kept for it
-  // (see keepStreams), as their server would have sent it. One log line, without the address or whose it was.
-  if (standBy && !reached) {
-    const got = await Promise.race([reachNow().catch(() => null), pause(Number(TESTING(env) && request.headers.get('x-test-wait')) || STREAM_WAIT).then(() => undefined)]);
-    if (!got || got.upstream.status === 404 || got.upstream.status >= 500) {
-      const address = await standBy;
-      if (address) {
-        if (got) await got.upstream.body?.cancel(); else ctx.waitUntil(logged('stream', reachNow().then(late => late.upstream.body?.cancel(), () => undefined)));
-        console.log(JSON.stringify({stream: 'kept', was: got === undefined ? 'late' : got?.upstream.status ?? 0}));
-        return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: address}});
-      }
+  // A title's file handed over: noted, for the download lines on Activity (see fetched), whether their server sent the app to it or the
+  // hub did from what it keeps (below). Not from a tool by hand (BY_HAND), nor its opens: it counts toward their limit as any request
+  // does, and is no app of theirs.
+  const byHand = BY_HAND.test(request.headers.get('user-agent') ?? '');
+  const noteFetch = (live: Seat, played: Promise<Played>) => {
+    const file = byHand ? null : FETCH.exec(lower);
+    if (file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(logged('fetched', fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env), range, played)));
+  };
+  // A title's file read (see PLAY_KIND, and keepStreams). One log line for an answer made here, without the address or whose it was.
+  if (filed && seat && version && !reached) {
+    const mine = seat, item = streamed![1], rows = await filed, own = (await version).id, at = `${hub}/${mine.person}/${mine.screen || mine.on}/${idOf(item)}`;
+    const noteFile = () => {if (request.method === 'GET') noteFetch(mine, version);};
+    // Sent to an address kept here, as their server would have sent it.
+    const sent = (address: string, how: string, was?: number | string) => {
+      console.log(JSON.stringify({stream: how, ...(was === undefined ? {} : {was})}));
+      noteFile();
+      return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: address, 'x-hub-total-ms': String(Date.now() - started)}});
+    };
+    // The play ended (never spinning): the gate's clip, as it answers the part asked for, kept as handed over.
+    const end = async (why: string, first = true) => {
+      fileReads.delete(at);
+      if (first) await Promise.all([clipServed(env, hub, mine.person, id, item), mine.screen ? endPlay(env, mine, item) : null]).catch(() => null);
+      // (Held on while the app keeps asking, written once a minute at most in a running copy, as the clip is.)
+      else {const fresh = Date.now() - (clipsHeard.get(`${hub}/${mine.person}/${id}/${idOf(item)}`) ?? 0) >= CLIP_HEARD; ctx.waitUntil(logged('clips', Promise.all([clipHeard(env, hub, mine.person, id, item), fresh && mine.screen ? endPlay(env, mine, item) : null])));}
+      console.log(JSON.stringify({stream: 'ended', why}));
+      const clip = await gateClip(request, env, GATE_CLIP), headers = new Headers(clip.headers);
+      headers.set('cache-control', 'no-store'); headers.set('x-hub-total-ms', String(Date.now() - started));
+      return new Response(clip.body, {status: clip.status, headers});
+    };
+    if (rows.ended) return end('held', false);
+    // (A real read of the file: a clip this device was handed for the title is over.)
+    ctx.waitUntil(logged('clips', clipsGone(env, hub, mine.person, id, title).run()));
+    const read = readOf(at, range), failedNow = () => {const known = fileReads.get(at); if (known) known.failed += 1; return (known?.failed ?? 0) >= FAILED_MOST;};
+    if (read.same > SAME_MOST) return end('same');
+    // Kept as this device's play, before the answer goes, when it changed. Never an address on their server.
+    const remember = async (address: string, v: string) => {
+      if (mine.kind !== VIA || request.method !== 'GET' || (rows.play?.a === address && rows.play.v === v)) return;
+      if ([new URL(mine.base).origin, env.UP_ORIGIN + MOUNT, mine.up, mine.upId].some(part => part && address.includes(part))) return;
+      await logged('play', keepPlay(env, mine, item, {a: address, v}));
+    };
+    const wait = Number(TESTING(env) && request.headers.get('x-test-wait')) || STREAM_WAIT;
+    const asking = () => Promise.race([reachNow().catch(() => null), pause(wait).then(() => undefined)]);
+    const failing = (got: Reached | null | undefined) => !got || got.upstream.status === 404 || got.upstream.status >= 500;
+    const letGo = (got: Reached | null | undefined) => got ? got.upstream.body?.cancel() : ctx.waitUntil(logged('stream', reachNow().then(late => late.upstream.body?.cancel(), () => undefined)));
+    const whereTo = (got: Reached) => got.upstream.status === 302 || got.upstream.status === 307 ? got.upstream.headers.get('location') ?? '' : '';
+    if (midway) {
+      // The play this device opened, unless the read names another version than it; else that version's kept address.
+      const play = rows.play && (!named || (!!rows.play.v && rows.play.v === own)) ? rows.play : null, address = play?.a ?? (own ? rows.kept[own] : undefined);
+      // (`sure`: the version it is of, as far as is known, to ask their server by; `certain`: only as kept or as the app named it.)
+      const sure = play ? play.v : own, certain = play ? play.v : named ? own : '';
+      // (Only a start read replaces a play kept: a part of another version read meanwhile leaves it be.)
+      const again = read.same >= SAME_AGAIN && !!certain, mayKeep = !!play || !rows.play;
+      if (address && !again) {if (!rows.play) await remember(address, certain); return sent(address, play ? 'play' : 'kept');}
+      // Nothing kept, or the same part asked again: their server is asked for that version by its own id (it answers that file, or none).
+      if (sure) {const params = new URLSearchParams(search); for (const key of [...params.keys()]) if (key.toLowerCase() === 'mediasourceid') params.delete(key); params.set('MediaSourceId', sure); search = `?${params}`;}
+      const got = await asking();
+      if (failing(got)) {
+        if (address) {await letGo(got); return sent(address, play ? 'play' : 'kept', got === undefined ? 'late' : got?.upstream.status ?? 0);}
+      } else if (got && whereTo(got) && mayKeep) await remember(whereTo(got), certain);
+      reached = got === undefined ? await reachNow().catch(() => null) : got;
+    } else {
+      const got = mine.kind === VIA ? await asking() : await reachNow().catch(() => null);
+      if (mine.kind === VIA && failing(got)) {
+        // Their server forgot the version (404), failed (5xx) or did not answer in STREAM_WAIT: the address kept for it.
+        const address = own ? rows.kept[own] : undefined;
+        if (address) {await letGo(got); await remember(address, own); return sent(address, 'kept', got === undefined ? 'late' : got?.upstream.status ?? 0);}
+      } else if (got && whereTo(got)) {const to = whereTo(got); await remember(to, Object.keys(rows.kept).find(key => rows.kept[key] === to) ?? (named ? own : ''));}
+      reached = got === undefined ? await reachNow().catch(() => null) : got;
     }
-    if (got) reached = got;
+    // (An answer slower than STREAM_WAIT with nothing kept to stand in was waited for, above: slow is not failed.)
+    // A failure going back to the app: counted, and the play ended at FAILED_MOST in a row. A refused sign-in (401) is the app's to mend.
+    const status = reached?.upstream.status ?? 0;
+    if (status !== 401 && (status === 0 || status >= 400)) {if (failedNow()) {await reached?.upstream.body?.cancel(); return end('failed');}}
+    else {const known = fileReads.get(at); if (known) known.failed = 0;}
   }
   // Home per request (docs/dev/failover.md, step 5): a read (or a title's versions) their server in use fails (no answer, a 5xx, or a 404 where
   // every such server has the route: judge's failure), with no kept copy standing in above, is asked of their setup kept ready on the next
@@ -3423,9 +3563,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (live && rated && drop) ctx.waitUntil(logged('dropped', dropped(env, hub, live, rated[1], drop === 'off', whenOf(request, env), whereOf(request, env))));
   // A title's file handed over: noted, for the download lines on Activity (see fetched). Not from a tool by hand (BY_HAND), nor its
   // opens: it counts toward their limit as any request does, and is no app of theirs.
-  const byHand = BY_HAND.test(request.headers.get('user-agent') ?? '');
-  const file = live && !byHand && request.method === 'GET' && upstream.status < 400 ? FETCH.exec(lower) : null;
-  if (live && file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(logged('fetched', fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env), request.headers.get('range'), version ?? versionNamed(env, live, path.split('/')[2], MEDIASOURCEID(url), 'first'))));
+  const file = live && request.method === 'GET' && upstream.status < 400;
+  if (live && file) noteFetch(live, version ?? versionNamed(env, live, path.split('/')[2], MEDIASOURCEID(url), 'first'));
   const segments = live && !byHand && request.method === 'GET' ? SEGMENTS.exec(lower) : null;
   if (live && segments) ctx.waitUntil(logged('opened', opened(env, hub, live, segments[1], whenOf(request, env))));
   const out = new Headers(CORS), type = upstream.headers.get('content-type') ?? '';

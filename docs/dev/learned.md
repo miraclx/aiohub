@@ -2590,6 +2590,79 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   show a few reads of the clip, not hundreds, and the app stops or shows the clip; a press of play then shows the message.
 - Code: `worker/front.ts` (gateClip), `tests/api.test.mjs`, `tests/aiom.test.mjs`
 
+### L-PL-13 A player left paused overnight asks for the file again, and AIOMetadata no longer knows where it is
+- Tags: players, strand, aiom, aiostreams, cost
+- Seen (30 Dec, a bug on prod, read only): a member left an episode paused in Strand on a Mac overnight. In the morning Strand carried on
+  where it was and asked the hub for a part of the file (`/Videos/{id}/stream.mkv`, a Range mid-file). Their AIOMetadata answered 404,
+  the hub had nothing to stand in, and Strand asked again about once a second for an hour and a half: 9,374 requests, every one a 404,
+  every one counted on their limit (D-CO-9). At that pace a daily limit is gone in under three hours. Strand sent no progress and no
+  stop while it failed.
+- Read from source, from the app's version list to the file's bytes:
+  - AIOMetadata (v4.3.2, `jellyfin/index.ts`, `jellyfin/streams.ts`; a newer copy read the same): each version it lists has a Path, the
+    address the stream addon gave (AIOStreams' own, or another addon's). It remembers which address each version's id had for 12 hours
+    (`JELLYFIN_ISSUED_SOURCE_TTL`), in memory, and in Redis where it has one; a restart without Redis loses them all. A file read
+    naming a version it remembers is answered 302 to that address. One it no longer remembers makes a whole new search: a version no
+    longer in the list is 404 "Media source not found", and a read that names the title's own id (the first version carries it) is
+    sent to the first of the new list, which can be another file. Its own comment: "Resolving is for choosing a source, not for
+    playing one". On a read it also checks the profile's viewing hours and age limit, and notes the file's length.
+  - AIOStreams (v2.38.1, `routes/api/debrid.ts`, `debrid/utils.ts` generatePlaybackUrl): its playback address carries the debrid
+    sign-in (encrypted) and the file's details: in the address itself when short, else a key into its own store, kept
+    `playbackLinkValidity`, a day by default. Every read of the address asks the debrid service for the file anew and answers 307 to
+    a fresh link there. So the address goes on working after AIOMetadata forgets it: at least a day, and for good when the details
+    are in it. When debrid fails it answers 307 to a short error video; a file detail it no longer holds is a 400.
+  - So of everything between the app and the bytes, AIOMetadata's 12-hour memory was the shortest-lived, and the only part that could
+    answer with another file. The hub's own kept copy of the address was shorter still: 6 hours.
+- Inferred, not seen: which of the two forgot first that night (both had: the pause was over 12 hours); whether the address was
+  AIOStreams' or the addon's own (Comet's; its lifetime was not read); what the 404's body said.
+- Confidence: measured for the loop (Workers logs, one case); read from source for the rest.
+- Evidence: Workers logs and prod's request counts for 30 Dec, read only, kept privately under this id.
+- Led to: D-PL-1. Each version's kept address is kept a day, not 6 hours. A progress report or a Ping their server answers 404 (it
+  no longer holds the play) is answered 204 and not sent again (front.ts, REPORT_WAIT; L-RP-03: an app told a report failed may stop
+  reporting). The hub logs how long it took to answer each request (index.ts), since exact counting holds each request open after its
+  answer (D-CO-9), which made Cloudflare's own time useless for it.
+- Re-check: the next play carried on after a night's pause in Strand: Workers logs show `{"stream":"play"}` for its reads and no run
+  of 404s; if `{"stream":"ended"}` shows, what the app did next (stopped, or kept asking: then one line every read, nothing asked of
+  their server).
+- Code: `worker/front.ts` (keepStreams, keepPlay, fileRows, REPORT_WAIT), `worker/index.ts`, `tests/aiom.test.mjs`
+
+### D-PL-1 A play carries on with the same file, or ends
+- Decided: 31 Dec. The owner's part, asked after L-PL-13 ("show me the whole flow ... im surprised aiom was in this chain to begin
+  with. i mean from link to bytes"), and the rules passed on with the work: a read partway into a file gets the same file, never
+  another version; a play whose reads keep failing ends cleanly after a few, never thousands of retries, and is no watch; every request
+  still counts (D-CO-6). The shape below is mine.
+- Reason: the file's address is the one thing a play needs, AIOStreams' address stays good by itself (L-PL-13), and asking AIOMetadata
+  again at every read only added a way to fail, a way to get another file, and a round trip to each seek.
+- Rule:
+  - Where a device is sent for a file's start (a read with no Range, or from byte 0) is kept for that device and title, and every
+    other part of the file it asks for is sent there at once, their server not asked. The next start read replaces it: a fresh open
+    may be a fresh pick. Kept a week from the open.
+  - A read that names another version than the one kept goes to that version's kept address (kept a day). With nothing kept, their
+    server is asked for the version by its own id, so it answers that file or none.
+  - The same part asked three times running within 30 seconds says the address stopped playing: their server is asked for that same
+    version anew, and what it answers is kept. Only when the hub is sure which version it is (the address matched a version's, or the
+    app named one); a guess is never asked for.
+  - Five failures in a row going back to the app (each within 30 seconds of the last), or one part sent somewhere twenty times
+    running, end the play: the read gets the answer the gate's clip gives a part (L-PL-12), the clip is kept as handed over, so the
+    stop and the tick that follow are dropped (L-MK-03), and for two minutes, and for as long after as the app keeps asking, every
+    read of that title from that device gets the same, with nobody asked. Asking for the title's versions again lifts it.
+- Weighed and left:
+  - Their server first, the hub's copy second, kept 24 hours (the first design): AIOMetadata would still be asked at every read, a
+    read naming the title's id could still get another file once its memory went, and a pause past a day would end where the address
+    still plays.
+  - Which version a read is of, from the version record or the play's sitting: both move when the title's versions are asked for again
+    (the title's id passes to another version), which is just when a paused player carries on. Where the start went cannot move.
+  - A start read answered from what is kept: it would hold a person to a file that may be gone when they press play again.
+- Lost by it: AIOMetadata's viewing-hours and age checks between a title's open and its end (the hub uses neither; its own pause and
+  limits let a play under way finish: D-CO-5, D-CO-8), and its note of the file's length at each read (set at the open).
+- Not changed: a torrent or usenet version has no address of this kind, and a live channel is a start read: both are asked of their
+  server as before. Apps that play the address themselves (Odin, the AIOStreams apps: L-DL-07) never read through the hub.
+- Cost: no request more. One database read a file read, as before (one trip now reads the three rows). One write when a start read's
+  address changed, one when a play is ended, one statement more in the trip a versions request already makes. A read partway in
+  no longer asks AIOMetadata at all. A stuck app costs 5 to 20 reads before it is ended.
+- Re-check: L-PL-13's. And what Strand, Nuvio and Odin each do with the ending answer here (L-PL-12 has not seen it either).
+- Code: `worker/front.ts` (PLAY_KIND, keepPlay, fileRows, readOf, front), `worker/forget.ts`, `tests/aiom.test.mjs`
+- Home: [flows.md](flows.md), section 4.
+
 ### L-PX-01 Asking AIOStreams for a poster is slow
 - Tags: cost
 - Seen: 0.2 to 1.8 s a poster.
