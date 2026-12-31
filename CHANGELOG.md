@@ -13,6 +13,10 @@ Newest first. Dates are the commit dates on `main`.
   brings up the page with the code filled in and **Approve** ready for your tap. It never approves by itself. If you aren’t signed
   in on that phone yet, the code waits while you sign in. The code comes out of the address bar once it’s read, so it isn’t left in
   your history. [A TV of your own, with a code](docs/first-day.md#a-tv-of-your-own-with-a-code). learned:D-PE-19.
+- **Approve a TV from the AIOStreams app.** The app on your phone has its own Quick Connect, under **Settings → Account**: type
+  the code a TV shows, and the TV signs in as you. It always said “No device is waiting with that code”; now it works, just as
+  **Connect** on your hub page does. A circle’s TV can’t approve another device, and the app’s **Configuration** button now opens
+  your hub page. [Your first day](docs/first-day.md#a-tv-of-your-own-with-a-code). learned:D-PE-19.
 - **Choose your hub’s TV look.** **Hub → General** has a new **TV look**: how the AIOStreams apps look on a TV signed in to your
   hub. Every hub starts on AIO TV, made for remotes, and the page names its release. Turn it **Off** for the app’s own look, or
   take a stylesheet **From an address**: the hub fetches it as you save it, up to 100 KB, and **Fetch again** brings in a change.

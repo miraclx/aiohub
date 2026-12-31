@@ -2188,6 +2188,21 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   tvAs), `src/pages.tsx` (Connect, useCreds, ProfileName), `src/sample/fake.ts`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Signing in; [apps.md](../apps.md), Signing in; [first-day.md](../first-day.md), Signing in your apps.
 
+### D-PE-19 An app's own Quick Connect approves through Jellyfin's own endpoint, the way the site does
+- Decided: 31 Dec, by the owner ("the ethos for the hub is not to reinvent something a component or dependency already does well").
+- Seen: AIOStreams' Settings → Account shows Enter a code when `/QuickConnect/Enabled` is true, and sends the code to Jellyfin's
+  standard `POST /QuickConnect/Authorize?code=…` with the app's sign-in (read from source, packages/web/src/app/settings/account.tsx).
+  The hub answered 403 there, so the app said "No device is waiting with that code" to every code.
+- Confidence: read from source; the refusal from the hub's own code.
+- Rule: the hub answers that endpoint itself, with the same approval as the site (`approveCode`: the same row, the same wrong-guess
+  count per person and address, no profile PIN, as the site asks none). The device becomes whoever the app is signed in as, and the
+  answer is Jellyfin's, `true`. Refused (403) from a circle's TV, before or after a profile is picked, from a profile nobody opened as
+  their own (a Guest), and with a `userId` naming anyone else. The rest of `/QuickConnect/*` that the hub does not answer stays 403.
+  Server info's `aiostreams.configureUrl` names the hub's own site, which opens on the person's page: the AIOStreams server's own was
+  dropped as it names that server, so the app showed no Configuration button and no word of approving on a page.
+- Code: `worker/front.ts` (approveCode, authorized, front), `worker/api.ts` (approveTv), `tests/api.test.mjs`
+- Home: [first-day.md](../first-day.md), A TV of your own, with a code.
+
 
 ### D-PE-19 A TV's Quick Connect link opens the approve page with the code in, and the address keeps none of it
 - Decided: 31 Dec, by the owner (a QR on the TV opens the page with the code filled in, leaving one tap: Approve; never approved by

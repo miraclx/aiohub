@@ -26,7 +26,7 @@ import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, sendAddress, sendT
 import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
-import {PIN_FORGET, PIN_FREE, copied, forgetHub, forgetSeats, notMe, pinWait, wasOn, SIGNIN_FAILING} from './front';
+import {APPROVE_SAID, PIN_FORGET, PIN_FREE, approveCode, copied, forgetHub, forgetSeats, notMe, pinWait, wasOn, SIGNIN_FAILING} from './front';
 import {reportStops} from './stops';
 import {leftBehind, look} from './look';
 import {appRows} from './approws';
@@ -2087,16 +2087,12 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
   return bad(404, 'Not found');
 }
 
-/* Approving the code a device shows (Quick Connect, front.ts): the device becomes this person. Wrong codes count against them, per
-   hub and person. With a circle, the profile must be an active member; the person token then carries that circle so switching inside
+/* Approving the code a device shows, from the site: the device becomes this person (front.ts, approveCode, which an app's own Quick
+   Connect uses too). With a circle, the profile must be an active member; the person token then carries that circle so switching inside
    the app stays in it. No profile PIN is asked here: the site session already authenticated whoever is approving the device. */
 async function approveTv(request: Request, env: Env, hub: string, id: string, given: Body) {
-  const key = guesses(request, `quick:${hub}:${id}`), code = String(given.code ?? '').replace(/\D/g, ''), circle = typeof given.circle === 'string' ? given.circle.trim() : '';
-  if (await blocked(env, key)) bad(429, 'Too many tries. Wait ten minutes.');
-  if (!/^\d{6}$/.test(code)) bad(400, 'Type the 6-digit code from the device.');
-  if (circle) await env.DB.prepare('SELECT 1 AS n FROM circles c JOIN circle_members m ON m.hub = c.hub AND m.circle = c.id JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE c.hub = ? AND c.id = ? AND m.person = ? AND p.left_at = 0').bind(hub, circle, id).first<{n: number}>() ?? bad(404, 'That profile is not in that circle.');
-  const done = await env.DB.prepare('UPDATE quick SET person = ?, circle = ? WHERE hub = ? AND code = ? AND person IS NULL AND expires > ?').bind(id, circle, hub, code, now()).run();
-  if (!done.meta.changes) {await failed(env, key); bad(404, 'No device is showing that code right now. Check the code, or start again on the device.');}
+  const said = await approveCode(request, env, hub, id, String(given.code ?? ''), typeof given.circle === 'string' ? given.circle.trim() : '');
+  if (said !== 'ok') bad(APPROVE_SAID[said].status, APPROVE_SAID[said].message);
 }
 /* "Someone else" on a TV's Quick Connect page (TvGate in pages.tsx), signed in or not: the TV becomes the person whose name and
    password for this site are given, in the hub the TV asked. No session is made, so an invite link stays the only way into a

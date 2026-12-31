@@ -3032,6 +3032,42 @@ async function quick(request: Request, env: Env, hub: string, url: URL, lower: s
   return letIn(env, hub, {id: person.id, jf: person.jf, name: person.alias || person.name, avatar: person.avatar}, {device: row.device, app: row.app, name: row.name}, whereOf(request, env), base, {...(row.circle ? {circle: row.circle} : {}), later});
 }
 
+/* Approving the code a device shows: the device becomes this person, in `circle` if one is given (its picker lists the circle). For
+   the site (api.ts, approveTv) and an app's own Quick Connect (authorized, below) alike. Wrong codes count against the person, per hub,
+   and against the address; a code of the wrong shape is no guess. The code itself is never logged. */
+export const APPROVE_SAID = {
+  wait: {status: 429, message: 'Too many tries. Wait ten minutes.'},
+  shape: {status: 400, message: 'Type the 6-digit code from the device.'},
+  circle: {status: 404, message: 'That profile is not in that circle.'},
+  none: {status: 404, message: 'No device is showing that code right now. Check the code, or start again on the device.'},
+} as const;
+export async function approveCode(request: Request, env: Env, hub: string, person: string, typed: string, circle = ''): Promise<keyof typeof APPROVE_SAID | 'ok'> {
+  const key = guesses(request, `quick:${hub}:${person}`), code = typed.replace(/\D/g, '');
+  if (await blocked(env, key)) return 'wait';
+  if (!/^\d{6}$/.test(code)) return 'shape';
+  if (circle && !await env.DB.prepare('SELECT 1 AS n FROM circles c JOIN circle_members m ON m.hub = c.hub AND m.circle = c.id JOIN people p ON p.hub = m.hub AND p.id = m.person WHERE c.hub = ? AND c.id = ? AND m.person = ? AND p.left_at = 0').bind(hub, circle, person).first<{n: number}>()) return 'circle';
+  const done = await env.DB.prepare('UPDATE quick SET person = ?, circle = ? WHERE hub = ? AND code = ? AND person IS NULL AND expires > ?').bind(person, circle, hub, code, now()).run();
+  if (!done.meta.changes) {await failed(env, key); return 'none';}
+  return 'ok';
+}
+/* An app's own Quick Connect (Jellyfin's POST /QuickConnect/Authorize?code=…, as AIOStreams' Settings → Account asks it): the device
+   showing the code becomes whoever this app is signed in as, as their own page approves it (approveCode). Only from someone's own
+   sign-in: a circle's TV, before or after a profile is picked, and a profile nobody opened as their own (a Guest) are refused, as
+   Jellyfin refuses approving as another user; so is a `userId` naming anyone else. Answered as Jellyfin does: true. */
+const OWN_DEVICE = 'Approve a device from your own app or your own hub page, signed in as you.';
+async function authorized(request: Request, env: Env, hub: string, url: URL, id: string): Promise<Response> {
+  if (!id) return json(401, {Message: 'Unauthorized'});
+  if (await gateOf(env, hub, id)) return json(403, {Message: OWN_DEVICE});
+  const seat = await seatOf(env, hub, id); if (!seat) return json(401, {Message: 'Unauthorized'});
+  if (seat.circle) return json(403, {Message: OWN_DEVICE});
+  const person = await env.DB.prepare('SELECT joined FROM people WHERE hub = ? AND id = ? AND left_at = 0').bind(hub, seat.person).first<{joined: number}>();
+  if (!person?.joined) return json(403, {Message: OWN_DEVICE});
+  const plain = (value: string) => value.toLowerCase().replace(/-/g, ''), asked = url.searchParams.get('userId') ?? url.searchParams.get('UserId') ?? '';
+  if (asked && plain(asked) !== plain(seat.jf)) return json(403, {Message: OWN_DEVICE});
+  const said = await approveCode(request, env, hub, seat.person, url.searchParams.get('code') ?? url.searchParams.get('Code') ?? '');
+  return said === 'ok' ? json(200, true) : json(APPROVE_SAID[said].status, {Message: APPROVE_SAID[said].message});
+}
+
 export async function front(request: Request, site: Env, ctx: ExecutionContext, url: URL, code: string, path: string, said: {person?: string} = {}): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, {status: 204, headers: CORS});
   const found = await hubOf(site, code, ctx); if (!found) return json(404, {Message: 'Not found'});
@@ -3059,6 +3095,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (lower === '/web' || lower.startsWith('/web/')) return new Response(null, {status: 302, headers: {location: `${url.origin}/?tv=${encodeURIComponent(code)}`, 'cache-control': 'no-store'}});
   if (lower === '/quickconnect/enabled') return json(200, true);
   if (lower === '/quickconnect/initiate' || lower === '/quickconnect/connect' || (lower === '/users/authenticatewithquickconnect' && request.method === 'POST')) return quick(request, env, hub, url, lower, base, work => ctx.waitUntil(logged('signed in', work)));
+  if (lower === '/quickconnect/authorize' && request.method === 'POST') return authorized(request, env, hub, url, id);
   if (lower.startsWith('/quickconnect/') || /^\/users\/([^/]+\/)?password$/.test(lower) || lower === '/users/new') return json(403, {Message: 'Not available here'});
   if (lower === '/users/public') return json(200, []);
   if (lower === '/users/authenticatebyname' && request.method === 'POST') return signIn(request, env, hub, base, work => ctx.waitUntil(logged('signed in', work)));
@@ -3817,6 +3854,11 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     const strip = (value: unknown): unknown => typeof value === 'string' ? (hosts.some(host => value.includes(host)) ? undefined : value) : Array.isArray(value) ? value.map(strip) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([name, item]) => [name, strip(item)])) : value;
     try {text = JSON.stringify(strip(JSON.parse(text)));} catch {/* leave as is */}
   }
+  // Where the app sends someone to set up their account (Settings → Account, Configuration; and its Quick Connect screen, which says a
+  // code can be approved there): the hub's own site, which opens on their own page where they are signed in, and asks them to sign in
+  // where they are not. Their server's own page was dropped above, as it names their server; the app's guess without one (its server's
+  // address and /stremio/configure) is no page here. Only into an `aiostreams` object their server sent (tvlook.ts, dressed: never made up).
+  if (INFO.test(lower) && type.includes('json') && text.includes('"aiostreams"')) {try {const info = JSON.parse(text) as {aiostreams?: unknown}; if (info.aiostreams && typeof info.aiostreams === 'object' && !Array.isArray(info.aiostreams)) {(info.aiostreams as {configureUrl?: string}).configureUrl = `${url.origin}/`; text = JSON.stringify(info);}} catch {/* leave as is */}}
   // The versions AIOStreams gave through their own setup, counted for the Servers card (servers.ts, countStreams), as they came: a
   // placeholder alone is told for a stream source's by what passed through on its way (streams.ts, noticesNamed). With them, what the
   // person got of the open (servers.ts, OPENS), by their app, from when the app asked.

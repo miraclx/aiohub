@@ -934,6 +934,25 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   assert.equal((await stranger('GET', `${at}/QuickConnect/Connect?secret=${other.Secret}`, undefined, tv)).body.Authenticated, true);
   assert.equal((await someone('GET', '/api/state')).status, 401, 'no session is made');
   assert.equal((await stranger('POST', '/api/quick', {hub: hub.code, code: other.Code, name: 'Ada L', password: 'chosen again'}, {origin: 'https://elsewhere.example'})).status, 403);
+  // The same from an app of hers (AIOStreams' Settings → Account, Enter a code: Jellyfin's POST /QuickConnect/Authorize?code=…): the TV
+  // becomes whoever the app is signed in as, and the answer is Jellyfin's, true. A wrong code counts as one on the site does. No sign-in,
+  // a userId of anyone else, or a profile nobody opened as their own (a Guest) is refused; the rest of Quick Connect stays closed.
+  {const restoreTries = givenBack(), mine = app(first.body.AccessToken), third = (await stranger('POST', `${at}/QuickConnect/Initiate`, {}, tv)).body;
+    const tries = () => sql("SELECT coalesce(sum(count), 0) AS n FROM attempts WHERE key LIKE 'quick:%:ada'")[0].n, before = tries();
+    assert.deepEqual(await stranger('POST', `${at}/QuickConnect/Authorize?code=000000`, undefined, mine), {status: 404, body: {Message: 'No device is showing that code right now. Check the code, or start again on the device.'}});
+    assert.equal(tries(), before + 1, 'a wrong code is counted');
+    assert.equal((await stranger('POST', `${at}/QuickConnect/Authorize?code=${third.Code}`)).status, 401);
+    assert.equal((await stranger('POST', `${at}/QuickConnect/Authorize?code=${third.Code}&userId=someone-else`, undefined, mine)).status, 403);
+    sql("UPDATE people SET joined = 0 WHERE id = 'ada'");
+    try {assert.deepEqual(await stranger('POST', `${at}/QuickConnect/Authorize?code=${third.Code}`, undefined, mine), {status: 403, body: {Message: 'Approve a device from your own app or your own hub page, signed in as you.'}});}
+    finally {sql("UPDATE people SET joined = 1 WHERE id = 'ada'");}
+    for (const [method, path] of [['GET', `/QuickConnect/Authorize?code=${third.Code}`], ['POST', '/QuickConnect/Deauthorize'], ['GET', '/QuickConnect/Status']]) assert.equal((await stranger(method, `${at}${path}`, undefined, mine)).status, 403, path);
+    assert.equal((await stranger('GET', `${at}/QuickConnect/Connect?secret=${third.Secret}`, undefined, tv)).body.Authenticated, false, 'nothing refused approved it');
+    assert.equal(tries(), before + 1, 'a refusal is no guess');
+    assert.deepEqual(await stranger('POST', `${at}/QuickConnect/Authorize?code=${third.Code}`, undefined, mine), {status: 200, body: true});
+    const asHer = await stranger('POST', `${at}/Users/AuthenticateWithQuickConnect`, {Secret: third.Secret}, tv);
+    assert.equal(asHer.status, 200); assert.equal(asHer.body.User.Name, 'Ada L'); assert.equal(asHer.body.User.Id, first.body.User.Id);
+    restoreTries();}
   // What the app reports while playing shows up under Activity: for the manager, and for the person themselves, never for someone else.
   // Each report also notes roughly where the device was (made-up places here, from test headers): the latest one is kept.
   // (Its first ten minutes play over ten minutes, reports dated back: a sitting with under two minutes played is left out once over.)
@@ -5351,6 +5370,10 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.ok(gate.body.User.Id.startsWith('circle-') && gate.body.User.Id !== adaJf && gate.body.User.Id !== benJf);
     assert.notEqual(gate.body.User.Name.toLowerCase(), c1User.toLowerCase()); assert.equal(gate.body.User.EnableAutoLogin, false);
     const gateMe = await call('GET', '/Users/Me', undefined, gateToken); assert.equal(gateMe.status, 200); assert.match(gateMe.body.Id, /^circle-/);
+    // Approving another device's code is done from someone's own app: a circle's TV is refused, before a profile is picked (here) and
+    // after (below), however its profiles are protected.
+    const waiting = await (await fetch(`${BASE}${at}/QuickConnect/Initiate`, {method: 'POST', headers: auth('', 'quick-tv-2')})).json();
+    assert.deepEqual(await call('POST', `/QuickConnect/Authorize?code=${waiting.Code}`, undefined, gateToken).then(got => [got.status, got.body.Message]), [403, 'Approve a device from your own app or your own hub page, signed in as you.']);
     // Server info, as the app reads it while it asks who's watching: as an app with no sign-in gets it, the TV look with it
     // (learned:D-TV-1), and the gate's token is sent nowhere.
     const openInfo = (await call('GET', '/System/Info/Public')).body;
@@ -5358,6 +5381,8 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
       fake.infoAuth = 'unasked'; const info = await call('GET', path, undefined, gateToken);
       assert.equal(info.status, 200, path); assert.equal(info.body.Id, openInfo.Id, path); assert.equal(info.body.ServerName, openInfo.ServerName, path);
       assert.match(info.body.aiostreams.css, /^\/\*aio-tv v\S+ [0-9a-f]{8}\*\//, path); assert.ok(fake.infoAuth === undefined || fake.infoAuth === 'unasked', path);
+      // Where the app sends someone to set up their account: the hub's own site, which opens on their own page.
+      assert.equal(info.body.aiostreams.configureUrl, `${BASE}/`, path);
     }
     assert.equal((await call('GET', '/Users/Public')).status, 200); assert.deepEqual((await call('GET', '/Users/Public')).body, []);
     const roster = await call('GET', '/AIOStreams/Users', undefined, gateToken); assert.equal(roster.status, 200);
@@ -5399,6 +5424,8 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, adaToken)).body.length, 2, 'a circle-scoped person token keeps its circle for switching');
     assert.equal((await call('GET', '/AIOStreams/Users', undefined, adaToken)).body[0].needs, 'pin');
     assert.equal((await call('POST', '/AIOStreams/Token', {UserId: 'no-such-user'}, adaToken)).status, 404);
+    assert.equal((await call('POST', `/QuickConnect/Authorize?code=${waiting.Code}`, undefined, adaToken)).status, 403, 'a profile picked on a circle TV approves nothing, PIN or not');
+    assert.equal((await call('GET', `/QuickConnect/Connect?secret=${waiting.Secret}`, undefined, '', 'quick-tv-2')).body.Authenticated, false);
     // Quick Connect through a circle approves one profile in it; the site session approved it, so no profile PIN is asked here.
     const quickStart = await fetch(`${BASE}${at}/QuickConnect/Initiate`, {method: 'POST', headers: auth('', 'quick-tv')}), quick = await quickStart.json();
     assert.equal(quickStart.status, 200); assert.match(quick.Code, /^\d{6}$/);
