@@ -16,18 +16,20 @@ export default {
     // counted (reads.ts), for Needs a look past 70% of the day's free reads.
     const env = tracked(named(site));
     const url = new URL(request.url), found = /^\/h\/([^/]+)(\/.*)?$/.exec(url.pathname);
-    // How long the hub took to answer an app, and with what: one line for each request under /h/, nothing of whose or what (the request's
-    // own line at Cloudflare has its route). Cloudflare's own time for a request runs on to the end of what it does behind the answer, and
-    // the last request a running copy hears waits QUIET there to write its counts (requests.ts, hold; learned:D-CO-9), so that time says
-    // nothing of the answer. The time is to the answer's first byte: a file's bytes never pass through here.
-    const began = Date.now(), answered = (answer: Response) => {console.log(JSON.stringify({answered: answer.status, ms: Date.now() - began})); return answer;};
+    // Who asked (front.ts sets it, for a signed-in person's app), how the hub answered and how long it took: one line a request, as the
+    // answer goes, and nothing else. Cloudflare's own time for a request runs on to the end of what it does behind the answer, and the
+    // last request a running copy hears waits QUIET there to write its counts (requests.ts, hold; learned:D-CO-9), so that time says
+    // nothing of the answer. The time is to the answer's first byte: a file's bytes never pass through here. A request cut off before
+    // its answer leaves no such line.
+    const began = Date.now(), said: {person?: string} = {};
+    const answered = (answer: Response) => {if (said.person) console.log(JSON.stringify({person: said.person, answered: answer.status, ms: Date.now() - began})); return answer;};
     // Counted for the daily budget and the daily limits (requests.ts), after it is answered: never slowing or failing it.
     pick(env, request, found ? 'other' : 'site');
     try {
       if (found) {
         // (Said of nobody, as it may be the hub's own failing, as on 7 Dec 2026, not its server's: only that trying again is worth it.
         // learned:L-CF-03)
-        try {return answered(await front(request, env, ctx, url, found[1], found[2] ?? '/'));}
+        try {return answered(await front(request, env, ctx, url, found[1], found[2] ?? '/', said));}
         catch (error) {console.error('front', routeOf(found[2] ?? '/'), plain(error)); return answered(new Response(JSON.stringify({Message: 'Something went wrong here. Try again in a moment.'}), {status: 502, headers: {'content-type': 'application/json', 'access-control-allow-origin': '*'}}));}
       }
       // The gate's clip (front.ts, gateFor) from here, not as a plain file: the file server answers a request for part of a file

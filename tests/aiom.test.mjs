@@ -1249,15 +1249,14 @@ test('a Home searches TMDB by title and person alone, unless someone chose other
   playerOf('Ada')[1].config.search = structuredClone(theirs); await save(was); assert.deepEqual(playerOf('Ada')[1].config.search, theirs); playerOf('Ada')[1].config.search = before;
 });
 // Cloudflare blanks sign-ins and ids in a copy's request log, so each app request from a signed-in person writes one line of its
-// own saying who: their id within the hub, and nothing else (front.ts). The Worker's output is kept where tests/run.sh says.
-test('each app request from a signed-in person notes who it was in the log, by their id within the hub and nothing else', async () => {
+// own saying who: their id within the hub, with the answer's status and time, and nothing else (front.ts, index.ts). The Worker's output is kept where tests/run.sh says.
+test('each app request from a signed-in person notes who it was in the log, by their id within the hub, with its status and how long the answer took, and nothing else', async () => {
   const log = process.env.AIOHUB_LOG; assert.ok(log && existsSync(log), 'the Worker’s output is kept (tests/run.sh, AIOHUB_LOG)');
   const from = readFileSync(log, 'utf8').length, noted = () => readFileSync(log, 'utf8').slice(from).split('\n').map(line => line.trim()).filter(line => line.includes('"person"'));
   assert.equal((await raw('/System/Info', token)).status, 200);
   let lines = noted(); for (let i = 0; i < 50 && !lines.length; i++) {await new Promise(done => setTimeout(done, 100)); lines = noted();}
-  assert.ok(lines.length >= 1 && lines.every(line => line === '{"person":"ada"}'), JSON.stringify(lines));
-  // And one saying how it was answered and how long that took, nothing else (index.ts; learned:L-PL-13).
-  assert.match(readFileSync(log, 'utf8').slice(from), /\{"answered":200,"ms":\d+\}/);
+  // (With how it was answered and how long that took, in the same line: index.ts; learned:L-PL-13.)
+  assert.ok(lines.length >= 1 && lines.every(line => /^\{"person":"ada","answered":\d{3},"ms":\d+\}$/.test(line)), JSON.stringify(lines));
   const all = readFileSync(log, 'utf8'); assert.ok(!all.includes(token), 'never the sign-in');
 });
 // The right file first (worker/versions.ts, front.ts): the recorded cases, through the hub's player address as an app asks.

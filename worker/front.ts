@@ -2923,7 +2923,7 @@ async function quick(request: Request, env: Env, hub: string, url: URL, lower: s
   return letIn(env, hub, {id: person.id, jf: person.jf, name: person.alias || person.name, avatar: person.avatar}, {device: row.device, app: row.app, name: row.name}, whereOf(request, env), base, {...(row.circle ? {circle: row.circle} : {}), later});
 }
 
-export async function front(request: Request, site: Env, ctx: ExecutionContext, url: URL, code: string, path: string): Promise<Response> {
+export async function front(request: Request, site: Env, ctx: ExecutionContext, url: URL, code: string, path: string, said: {person?: string} = {}): Promise<Response> {
   if (request.method === 'OPTIONS') return new Response(null, {status: 204, headers: CORS});
   const found = await hubOf(site, code, ctx); if (!found) return json(404, {Message: 'Not found'});
   // The hub's maintenance switch on (down.ts): every app is told to wait and ask again, with nothing read or written.
@@ -3026,9 +3026,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // A play it refused (its versions or its file; never a title's page): they are told how to play something else (together.ts, refusedPlay).
   if (seat && elsewhere?.together && (GATE_ANSWER.test(lower) || FETCH.test(lower))) ctx.waitUntil(logged('together', refusedPlay(env, hub, seat.person, elsewhere.lines)));
   // Who asked, for the copy owner's own request log at Cloudflare, which blanks sign-ins and ids itself: the person's id within
-  // the hub (people.id) and nothing else, never a sign-in, key, hub code, device or address. One line a request, from what is
-  // already known. (PRIVACY.md, Where it lives.)
-  if (seat) console.log(JSON.stringify({person: seat.person}));
+  // the hub (people.id), never a sign-in, key, hub code, device or address. One line a request, from what is already known, written
+  // as the answer goes, with its status and how long the hub took (`said`: index.ts). (PRIVACY.md, Where it lives.)
+  if (seat) said.person = seat.person;
   if (seat) {
     if (lower === '/sessions/logout') {seats.delete(id); await env.DB.prepare('DELETE FROM devices WHERE id = ? AND hub = ?').bind(id, hub).run(); return new Response(null, {status: 204, headers: CORS});}
     // Paused, past today's limit, or watching together elsewhere: the gate (see gateFor), answered here, before anything is noted or

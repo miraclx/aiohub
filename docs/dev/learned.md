@@ -2618,8 +2618,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Evidence: Workers logs and prod's request counts for 30 Dec, read only, kept privately under this id.
 - Led to: D-PL-1. Each version's kept address is kept a day, not 6 hours. A progress report or a Ping their server answers 404 (it
   no longer holds the play) is answered 204 and not sent again (front.ts, REPORT_WAIT; L-RP-03: an app told a report failed may stop
-  reporting). The hub logs how long it took to answer each request (index.ts), since exact counting holds each request open after its
-  answer (D-CO-9), which made Cloudflare's own time useless for it.
+  reporting). The hub's one line for each app request, which said who asked, now also says the answer's status and how long the hub took, and is
+  written as the answer goes (index.ts: no line more; one cut off before its answer leaves none), since exact counting holds each
+  request open after its answer (D-CO-9), which made Cloudflare's own time useless for it.
 - Re-check: the next play carried on after a night's pause in Strand: Workers logs show `{"stream":"play"}` for its reads and no run
   of 404s; if `{"stream":"ended"}` shows, what the app did next (stopped, or kept asking: then one line every read, nothing asked of
   their server).
