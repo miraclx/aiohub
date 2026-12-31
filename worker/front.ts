@@ -47,6 +47,7 @@ import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, k
 import {pushTo} from './push';
 import {lastPlay, lastPlayNote, openedNote, pinTriesNote, signedInNote} from './members';
 import {ZONE, clockIn, knownZone} from './year';
+import {everyoneAsked, everyoneDoc, everyoneOf, withEveryone} from './appdefaults';
 import {APP_ACTIVITY, APP_CLEAR, APP_EXPORT, APP_HISTORY, activity, exported, forgetCounts, nobodys, ownAsked, pages} from './appactivity';
 import {INFO, TAG, dressed} from './tvlook';
 // (The most titles one Remove from history takes: each is Not me's work for every play of it.)
@@ -102,16 +103,17 @@ const whenOf = (request: Request, env: Env) => Date.now() - (env.TEST_WHERE === 
 // rarely changes, so each running copy of the Worker remembers it for an hour and browsers keep it for a day. Adds no requests.
 const pictures = new Map<string, {location: string; until: number}>(), PICTURE = /^\/items\/[^/]+\/images\//, PICTURE_KEEP = 'public, max-age=86400';
 interface Upstream {user: string; pass: string; auth?: string; base?: string}
-interface Answer {AccessToken: string; User: {Id: string; Name?: string}; SessionInfo?: Record<string, unknown>}
+interface Answer {AccessToken: string; User: {Id: string; Name?: string; aiostreams?: {everyone?: unknown}}; SessionInfo?: Record<string, unknown>}
 // hub: which hub the sign-in belongs to; a remembered seat answers only for that hub.
 // trakt: their Trakt is connected to the hub (its rows, and Favorites if they turned that on). scrobble: their Trakt sync is on
 // too, so what they play is passed on to Trakt (see scrobble, below, which asks again each time).
 // limit: the daily limit that applies to them, 0 for none (requests.ts: their share of the hub's budget; read with the seat, so a change reaches their apps
 // within twenty seconds, as a pause does).
 // from: a person's setup kept ready on another listed Home server, answering while the one in use fails (readyFor, below): that server's host.
+// everyone: on AIOStreams' own server, the id its sign-in says it keeps everyone's app settings under (appdefaults.ts); none on their own setup.
 // on: the device as people read it (app and name). screen: the device itself, its sign-in as the site shows and removes it by (devices.ref,
 // never the token's hash): two devices of one person can have the same name (learned:D-WT-1, amended 14 Dec; learned:D-PB-1).
-interface Seat {setup: string; limit: number; cap: number; hub: string; person: string; circle: string; subs: string[]; audio: string[]; mode: SubtitleMode; sound: AudioMode; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; screen: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string; alias?: string; avatar?: string}
+interface Seat {setup: string; limit: number; cap: number; hub: string; person: string; circle: string; subs: string[]; audio: string[]; mode: SubtitleMode; sound: AudioMode; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; screen: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string; alias?: string; avatar?: string; everyone?: string}
 // Kept for a few seconds per running copy of the Worker, so a page of posters is one lookup, not fifty.
 // homes: with a Home list (api.ts, setHomes), every Home server of the hub, the one in use first, then the list in order: each person's
 // setup is kept ready on each but the one it is on (readyFor). The one in use too, as what a running copy read may be a switch old.
@@ -262,10 +264,12 @@ async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${row.person}/${kind}`, row.via ?? row.value);
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, row.person, row.jf, upstream, kind) : null;
   if (!answer) return null;
-  const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, circle: row.circle ?? '', subs: languagesOf(row.subs), audio: languagesOf(row.audio), mode: modeOf(row.mode), sound: soundOf(row.sound), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), screen: row.ref, app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID, alias: row.alias ?? '', avatar: row.avatar ?? ''};
+  const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, circle: row.circle ?? '', subs: languagesOf(row.subs), audio: languagesOf(row.audio), mode: modeOf(row.mode), sound: soundOf(row.sound), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), screen: row.ref, app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID, alias: row.alias ?? '', avatar: row.avatar ?? '', everyone: kind === VIA ? '' : upEveryone(answer)};
   if (seats.size > 2000) seats.clear(); if (!row.circle) seats.set(id, seat);
   if (whose.size > 2000) whose.clear(); whose.set(id, seat); return seat;
 }
+/* AIOStreams' own everyone id, as its sign-in says it (users.ts, userDto), or none. */
+const upEveryone = (answer: Answer) => {const id = answer.User.aiostreams?.everyone; return typeof id === 'string' && /^[\w-]{1,64}$/.test(id) ? id : '';};
 /* Whose a request answered before its sign-in is looked up is (a poster, an avatar: front, below), when this copy does not remember the
    sign-in (`seats`, held): found after the answer, for their count (learned:D-CO-6). Each copy keeps every seat it looked up WHOSE_KEEP,
    circle ones too (which `seats` never keeps, as they are checked live), for this alone: a profile switched in a circle counts its posters
@@ -664,6 +668,16 @@ function merge(parts: [number, number][]) {
   return out;
 }
 const asPerson = (seat: Seat) => `MediaBrowser Client="AIOHub", Device="AIOHub", DeviceId="hub-${seat.jf}", Version="1", Token="${seat.up}"`;
+/* AIOStreams' own everyone document of an app's settings (appdefaults.ts), for someone on its server: read as them, within
+   EVERYONE_WAIT; null with none (their own setup keeps no such document), or when it does not answer in time, so the hub's two answer
+   alone. */
+const EVERYONE_WAIT = 2500;
+async function keptEveryone(seat: Seat, prefsId: string, client: string): Promise<unknown> {
+  if (!seat.everyone) return null;
+  const asked = new URLSearchParams({...(client ? {client} : {}), userId: seat.everyone});
+  const got = await fetch(`${seat.base}/DisplayPreferences/${encodeURIComponent(prefsId)}?${asked}`, {headers: {accept: 'application/json', authorization: asPerson(seat)}, signal: AbortSignal.timeout(EVERYONE_WAIT)}).catch(() => null);
+  return got?.ok ? await got.json().catch(() => null) : (await got?.body?.cancel(), null);
+}
 /* What is watched here, to Trakt, for a person whose Trakt is connected and whose sync is on (see trakt.ts, sync.ts). With sync
    off none of this runs: the seat says so (kept twenty seconds), the one read below asks the database again (`synced`), so a
    seat remembered from before sync went off sends, holds and notes nothing, and deliver asks a third time.
@@ -2404,11 +2418,12 @@ function configured(user: unknown, seat: Playback) {
   const config = (user as {Configuration?: unknown}).Configuration;
   if (config && typeof config === 'object' && !Array.isArray(config)) Object.assign(config, mappedConfig(seat));
 }
-/* The user (or the list of one) an app reads, saying the person's audio and subtitles. Anything else as it came. */
-function subtitled(text: string, seat: Playback & {alias?: string; avatar?: string}) {
+/* The user (or the list of one) an app reads, saying the person's audio and subtitles, and the hub's everyone id (appdefaults.ts).
+   Anything else as it came. */
+function subtitled(text: string, seat: Playback & {alias?: string; avatar?: string}, everyone: string) {
   let user: unknown; try {user = JSON.parse(text);} catch {return text;}
   for (const one of Array.isArray(user) ? user : [user]) {
-    configured(one, seat);
+    configured(one, seat); withEveryone(one, everyone);
     if (one && typeof one === 'object' && !Array.isArray(one) && typeof (one as {Name?: unknown}).Name === 'string') {
       const shown = one as {Name: string; PrimaryImageTag?: string};
       if (seat.alias) shown.Name = seat.alias;
@@ -2799,7 +2814,7 @@ async function avatarFor(env: Env, hub: string, id: string, token: string): Prom
 async function nativeUser(env: Env, hub: string, serverName: string, person: {id: string; jf: string; name: string; avatar?: string | null}, pin: boolean, serverId?: string) {
   const prefs = await playbackChoice(env, hub, person.id), at = new Date().toISOString(), id = serverId ?? await serverIdFor(env, hub);
   return {Name: person.name, ServerId: id, ServerName: serverName, Id: person.jf, PrimaryImageTag: avatarTagFor(person.name, person.avatar), HasPassword: true, HasConfiguredPassword: true, HasConfiguredEasyPassword: false, EnableAutoLogin: !pin,
-    LastLoginDate: at, LastActivityDate: at, Configuration: configuration(prefs), aiostreams: {profile: person.id, owner: false}, Policy: defaultPolicy()};
+    LastLoginDate: at, LastActivityDate: at, Configuration: configuration(prefs), aiostreams: {profile: person.id, owner: false, everyone: await everyoneOf(hub)}, Policy: defaultPolicy()};
 }
 /* The non-person placeholder a circle gate signs in as. Its Id is not a person's and its Name differs from the typed circle username, so
    AIOStreams calls the picker instead of adopting it as a profile. It is never stored as a device or a seat. */
@@ -2977,6 +2992,8 @@ async function letIn(env: Env, hub: string, person: {id: string; jf: string; nam
   (answer.User as {PrimaryImageTag?: string}).PrimaryImageTag = avatarTagFor(person.name, person.avatar);
   // Their audio and subtitles, as every later read of the user says them (subtitled, configured).
   configured(answer.User, await playbackChoice(env, hub, person.id));
+  // And the hub's everyone id, for the defaults the AIOStreams apps start with (appdefaults.ts), as every later read of the user says it.
+  withEveryone(answer.User, await everyoneOf(hub));
   if (answer.SessionInfo) Object.assign(answer.SessionInfo, {DeviceId: client.device, DeviceName: client.name, Client: client.app, UserName: person.name});
   const text = outward(JSON.stringify(answer), upId, person.jf, via ? await serverIdFor(env, hub) : '', false);
   return new Response(swap(text, [[upstream.base ?? env.UP_ORIGIN + MOUNT, base], [up, token], [upId, person.jf]]), {status: 200, headers: {'content-type': 'application/json', ...CORS}});
@@ -3147,6 +3164,14 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: url.origin + await linkFor(GATE_CLIP)}});
     }
     if (now() - seat.seen > SEEN_EVERY) {const where = whereOf(request, env); seat.seen = now(); ctx.waitUntil(logged('seen', env.DB.prepare('UPDATE devices SET seen = ?, place = ?, net = ? WHERE id = ? AND hub = ?').bind(seat.seen, where.place, where.net, id, hub).run()));}
+    // The defaults every AIOStreams app starts with (appdefaults.ts; learned:D-PL-2): the document of the hub's everyone id, answered
+    // here and never asked of their own setup (which would answer, and keep, theirs); on AIOStreams' own server, its own everyone
+    // document laid over the hub's (keptEveryone). Read only: a write to it is refused, as AIOStreams refuses anyone but its owner.
+    if (lower.startsWith('/displaypreferences/') && everyoneAsked(url, lower, await everyoneOf(hub))) {
+      if (!reading) return json(403, {Message: 'Everyone’s settings here are the hub’s. Change your own in the app.'});
+      const prefsId = /^\/displaypreferences\/([\w.-]{1,80})$/i.exec(path)?.[1] ?? '', client = url.searchParams.get('client') ?? url.searchParams.get('Client') ?? '';
+      return json(200, everyoneDoc(prefsId, client, prefsId ? await keptEveryone(seat, prefsId, client) : null));
+    }
     // An AIOStreams app's Activity: answered here from the hub's own history, theirs alone (appactivity.ts; learned:D-AC-6), whichever server
     // serves them, and Remove from history the same way (Clear with titles named: learned:D-AC-7). Anything else of AIOStreams' people and
     // history routes is never passed on: their server's own answers would be its history, not the hub's.
@@ -3813,7 +3838,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       const target = CONFIG.exec(lower)?.[1]?.toLowerCase(), other = target && target !== 'me' && target !== live.jf.toLowerCase()
         ? await env.DB.prepare('SELECT id FROM people WHERE hub = ? AND jf = ? AND left_at = 0').bind(hub, target).first<{id: string}>() : null;
       text = configurationShown(text, other ? await playbackChoice(env, hub, other.id) : live);
-    } else if (USER.test(lower)) text = subtitled(text, live);
+    } else if (USER.test(lower)) text = subtitled(text, live, await everyoneOf(hub));
   }
   // What is known of each version (the version record, offered): from their server's answer, and the app's for the subtitle each starts
   // with; with each version's stream address, kept from their server's answer to a play (see keepStreams).

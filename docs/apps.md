@@ -65,6 +65,10 @@ The AIOStreams apps, on Android TV, Android phones and tablets, and the Mac, are
 ask who’s watching. That makes them the apps for a TV that several people share with a circle:
 [A screen you share](shared-screen.md). Get them from **Connect → Where to watch**.
 
+Your hub turns on two settings in every AIOStreams app. The big picture at the top of Home follows the poster you’re on, and Play
+starts the top stream straight away. To pick another stream, hold OK on the remote, or open the poster’s menu and pick “Choose a
+version”. You can change either one in the app’s own settings, and your choice stays.
+
 Their **Activity** page is your own history on the hub, the same as **Activity** on the site: each title once, at the last time you
 watched it, and what you’re playing now. Nobody else’s shows there, and a TV in a circle shows nothing until someone picks their
 profile.

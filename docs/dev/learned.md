@@ -2783,6 +2783,31 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `worker/front.ts` (PLAY_KIND, keepPlay, fileRows, readOf, front), `worker/forget.ts`, `tests/aiom.test.mjs`
 - Home: [flows.md](flows.md), section 4.
 
+### D-PL-2 Every AIOStreams app starts with Hero following the card and Play going to the first version
+- Decided: 31 Dec, by the owner ("send it", after seeing both settings captured on a TV): the hub turns on, for everyone, Settings,
+  Browsing, Home, Hero "Follows the selected card" (`heroMode` "follow", the app's own default "rotate") and "Auto-play the first
+  version" (`autoPlayFirst` "1"); each person's own choice in the app wins. Holding OK on the remote, or a card menu's "Choose a
+  version", still opens the list. How the hub says them, below, is mine.
+- Reason: read from the app's source (AIOStreams web 2.39.4): the signed-in user says `aiostreams.everyone`, an id
+  (lib/jellyfin/session.tsx, SessionProvider), and the app then reads, beside the person's own
+  `GET /DisplayPreferences/aiostreams-web?client=aiostreams-web&userId=<theirs>`, the same for that id (lib/settings/store.ts,
+  syncPreferences), and lays the person's own CustomPrefs over its CustomPrefs (a synced flag "1"/"0", a choice its option, a device
+  setting's default `d:<key>`). A value a person never set is not in their document, so everyone's shows through; one they set wins.
+  AIOStreams' own server already says such an id (users.ts, userDto: everyoneUserId) and keeps that document, which only its owner
+  may write. AIOMetadata says none, and keeps preferences by setup whatever userId names: asked for another id, it answers (and on
+  a write, replaces) the person's own.
+- Rule: every user an app reads (signing in, /Users/Me, /Users/{id}, /Users, the picker and a circle's switch) says the hub's own
+  everyone id, one a hub (32 hex, hashed from the hub's id, so neither it nor any server's id is shown). Its document
+  (`/DisplayPreferences/{id}` with that userId, any case or dashes) is answered by the hub, never asked of the person's setup:
+  CustomPrefs the hub's two, and for someone on AIOStreams' own server, the server's own everyone document read as them (within 2.5 s)
+  and laid over them, so a value its manager set there wins. Read only: a write naming it is refused, 403, as AIOStreams refuses
+  anyone but its owner (nobody is, here); the app's save lets a failure go. A person's own document is passed on as before.
+- Cost: one more request from an AIOStreams app each time it loads a person's settings (as it opens, or a profile is picked): its read
+  of everyone's document, counted on them as every request is (D-CO-6), answered without asking their setup. For someone on
+  AIOStreams' own server, one read of it with each (it was asked the same before, under its own id). No background work.
+- Code: `worker/appdefaults.ts`, `worker/front.ts` (keptEveryone, everyoneAsked, subtitled, nativeUser, letIn, upEveryone),
+  `tests/api.test.mjs`
+
 ### L-PX-01 Asking AIOStreams for a poster is slow
 - Tags: cost
 - Seen: 0.2 to 1.8 s a poster.

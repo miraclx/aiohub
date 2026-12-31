@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-31
 
+- **Two settings on in the AIOStreams apps.** Your hub now turns these on for everyone: the big picture at the top of Home follows
+  the poster you’re on, rather than taking turns through the row, and Play starts the top stream straight away. Holding OK on the
+  remote, or “Choose a version” in a poster’s menu, still opens the full list. Anyone can change either one in the app’s settings,
+  and their own choice wins. learned:D-PL-2.
 - **⚡ on every stream that plays at once.** A stream from a direct link, one added by its link rather than through a debrid
   service, plays at once too, but its label had no first mark, so it looked slower than one marked ⚡. It now shows ⚡ like any
   other, in Standard, Compact and Full. ⏳ and ☁️ mean what they did. And the sound line always starts with 🎧: a file that names
