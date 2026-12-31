@@ -79,9 +79,10 @@ What you watched elsewhere, on Trakt for one, isn’t in it; it’s in **Recentl
 
 ### On a TV
 
-On a TV, the AIOStreams apps wear your hub’s TV look, made to be read from the sofa. Whatever the remote is on lifts a little and
-wears a white ring, so you always know where you are. Words are bigger, and nothing sits in the edge of the screen, where some TVs
-cut it off. The hub hands it to every app by itself: nobody installs anything. Phones, tablets and computers keep the look they had.
+On a TV, the AIOStreams apps wear your hub’s TV look, made to be read from the sofa. Whatever the remote is on turns white, so you
+always know where you are, and nothing jumps or grows. Words are bigger, there’s less on each screen, every button says its name
+when you’re on it, and Subtitles sits right after the Pause button. Search puts the field on the left and the results on the right, so the
+results stay in view while the TV’s keyboard is open. Nothing sits in the edge of the screen, where some TVs cut it off. The hub hands it to every app by itself: nobody installs anything. Phones, tablets and computers keep the look they had.
 
 It shows whenever the app’s TV layout is on. On Android TV the app turns it on by itself. On a TV that opens the app in its web
 browser, a VIDAA TV for one, turn it on once on that TV: in the app, Settings → Interface → TV layout → On. The app reloads in the

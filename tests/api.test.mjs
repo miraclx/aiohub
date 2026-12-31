@@ -4073,7 +4073,7 @@ test('the TV look (learned:D-TV-1): every server info answer carries the stylesh
       assert.equal(got.status, 200, label); const css = got.body.aiostreams.css;
       if (label === 'public') {assert.ok(css.startsWith('.theirs{color:red}\n'), css.slice(0, 40)); assert.equal(TAGGED.exec(css.slice(css.indexOf('\n') + 1))?.[1], got.tag);}
       else assert.equal(TAGGED.exec(css)?.[1], got.tag, label);
-      assert.ok(css.includes(':is(html[data-tv],html[data-nav^="tv"])'), label); assert.ok(!css.includes('Frosted glass') && !css.slice(css.indexOf('*/') + 2).includes('/*') && !/\n/.test(css.slice(css.indexOf('aiohub-tv'))), label);
+      assert.ok(css.includes('html[data-tv]{') && css.includes('[data-name="subtitles"]'), label); assert.ok(!css.includes('Frosted glass') && !css.slice(css.indexOf('*/') + 2).includes('/*') && !/\n/.test(css.slice(css.indexOf('aiohub-tv'))), label);
       // The step that drops strings naming their server ran on the same answer (their logo is gone), and left the sheet whole.
       assert.equal(got.body.aiostreams.logo, undefined, label); assert.ok(!got.text.includes(`127.0.0.1:${STANDIN}`), label);
       assert.equal(got.body.aiostreams.features.configSignIn, undefined, label); assert.equal(got.etag, null, label);
