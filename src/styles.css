@@ -102,7 +102,9 @@ main { display: block; }
 /* (And each person's lead on their bar, By person and their own under You: learned:D-CO-7.) */
 .card.today .bar .pace, .own-today .bar .pace { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--accent) 28%, transparent); border-radius: 999px; }
 .card.today .bar i, .own-today .bar i { position: relative; }
-.own-today { padding: 0 0 14px; }
+/* Under the Daily limit row, held in by the rows' own 16px on each side and below, so the capsule sits clear of the card's rounded corners. */
+.own-today { padding: 0 16px 16px; }
+.own-today > .bar { margin-top: 0; }
 .own-today > p { margin: 8px 0 0; font-size: 14px; }
 .card.today > p.today-pace { font-size: 14px; }
 .card.today li > p { margin: 4px 0 0; }
