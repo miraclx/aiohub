@@ -370,7 +370,7 @@ html[data-tv] [data-ui="overview-more"] {
    "Play from the start"), as the player's buttons do. The names are the app's own and follow what the button will do
    ("Remove favorite" once it is one) in the viewer's language. Drawn on a layer of their own: the button's box, which the
    arrow keys measure, does not change. The same for the other icon buttons a remote reaches: "Search again" in the
-   versions list, a playlist's and a download's buttons, and a title's outside links where a TV browser shows them. */
+   versions list, and a playlist's and a download's buttons. */
 html[data-tv] :is([data-ui="item-actions"] [data-ui="item-action"], [data-ui="versions-action"], [data-ui="external-link"],
   [data-ui="playlist-action"], [data-ui="download-action"])[aria-label] {
   position: relative;
@@ -390,6 +390,36 @@ html[data-tv] :is([data-ui="item-actions"] [data-ui="item-action"], [data-ui="ve
   color: rgb(255 255 255);
   text-shadow: 0 0.0625rem 0.25rem rgb(0 0 0 / 0.8);
   pointer-events: none;
+}
+/* Trailers is a word button among round ones. On TVs it is round too, the same size, with its own word ("Trailer" or
+   "Trailers", in the app's language) moved under it as its name in focus. The word stays in the button, unseen until
+   focus, so a screen reader still reads it. */
+html[data-tv] [data-ui="item-actions"] [data-ui="item-action"][data-name="trailer"] {
+  position: relative;
+  width: 3.5rem;
+  padding: 0 !important;
+  border-color: transparent !important;
+}
+html[data-tv] [data-ui="item-actions"] [data-ui="item-action"][data-name="trailer"] > .UI-Button__icon {
+  margin: 0 !important;
+}
+html[data-tv] [data-ui="item-actions"] [data-ui="item-action"][data-name="trailer"] > span:not(.UI-Button__icon) {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-top: 0.375rem;
+  white-space: nowrap;
+  font-size: 1rem;
+  font-weight: 500;
+  line-height: 1.25;
+  color: rgb(255 255 255);
+  text-shadow: 0 0.0625rem 0.25rem rgb(0 0 0 / 0.8);
+  pointer-events: none;
+  opacity: 0;
+}
+html[data-tv] [data-ui="item-actions"] [data-ui="item-action"][data-name="trailer"]:focus-visible > span:not(.UI-Button__icon) {
+  opacity: 1;
 }
 /* "Search again" sits at the versions list's far edge, which cuts off anything past it: there its name ends under the
    button's edge instead of being centred. */
@@ -476,8 +506,9 @@ html[data-tv] [data-ui="versions-start"] {
   background: none !important;
 }
 html[data-tv] [data-ui="versions-start"] button {
+  position: relative;
   min-height: 2.75rem;
-  padding-inline: 1.25rem;
+  padding-inline: 2.25rem;
   font-size: 1.0625rem;
 }
 html[data-tv] [data-ui="versions-start"] button:not(.bg-white):not(:focus-visible) {
@@ -485,13 +516,12 @@ html[data-tv] [data-ui="versions-start"] button:not(.bg-white):not(:focus-visibl
   box-shadow: inset 0 0 0 0.0625rem rgb(255 255 255 / 0.35) !important;
   color: rgb(255 255 255 / 0.85) !important;
 }
-html[data-tv] [data-ui="versions-start"] button::before {
+/* The tick sits in the chosen one's own start padding, and both have the same room on each side: choosing one never
+   changes either button's size, and each one's words stay centred. */
+html[data-tv] [data-ui="versions-start"] button.bg-white::before {
   content: "\2713";
-  margin-inline-end: 0.5rem;
-}
-/* The other keeps the tick's room, unseen, so choosing one never changes either button's size. */
-html[data-tv] [data-ui="versions-start"] button:not(.bg-white)::before {
-  visibility: hidden;
+  position: absolute;
+  inset-inline-start: 0.875rem;
 }
 html[data-tv] [data-ui="version-badge"] {
   font-size: 1rem;
@@ -862,11 +892,32 @@ html[data-tv] [data-page="search"] [data-ui="search-history"] > div {
   margin-bottom: 0.5rem;
 }
 
+/* A title's outside links (IMDb, TMDB, TVDB) and the line before them: on a TV they open a website the remote can't
+   use, and the ratings line already shows those scores. (The app drops them itself on its own TV apps; a computer or
+   browser with the TV layout on still shows them.) */
+html[data-tv] [data-ui="item-actions"] :is([data-ui="item-actions-divider"], [data-ui="item-actions-divider"] + div) {
+  display: none !important;
+}
+/* The same on a person's page: their outside links lead to a website the remote can't use (owner, 31 Dec). */
+html[data-tv] [data-ui="external-links"] {
+  display: none !important;
+}
+
+/* ---------- Trailers ---------- */
+
+/* The "Playing" line and "Press Up for playback controls" over a title page's trailer: up to the 1rem floor (the app
+   draws them at 14 px). */
+html[data-tv] [data-ui="item-trailer-hint"] :is(p, [data-name="controls"]) {
+  font-size: 1rem;
+}
+
 /* ---------- The owner's choices (31 Dec) ----------
    A calmer title page: Play or Resume, Restart, Mark watched and Favourite (the watchlist) stay. Random, Rate, Add to
    playlist, Drop and Watch together go: a show goes from 8 stops to 4, a film from 6 to 3. Drop stays in other apps. */
 html[data-tv] [data-ui="item-action"]:is([data-name="random"], [data-name="party"], [data-name="add-to-playlist"],
   [data-name="drop"], [data-name="rating"]) { display: none !important; }
+/* Rate sits in a wrapper of its own (the bare span in the row), which kept a gap's worth of room after Rate went. */
+html[data-tv] [data-ui="item-actions"] > span:not([data-ui]) { display: none !important; }
 html[data-tv] [data-ui="item-meta"] [data-name="age-rating"],
 html[data-tv] [data-ui="item-meta"] [data-name="age-rating"] * { border: 0 !important; padding: 0 !important; background: none !important; }
 
@@ -889,3 +940,42 @@ html[data-tv] [data-ui="player-menu"][data-name="subtitles"] [data-ui="player-me
 /* Fewer player buttons: Watch together and Statistics go (by the app's data-name, so it holds in every language). */
 html[data-tv] [data-ui="player-bottom-bar"] [data-ui="player-button"]:is([data-name="party"],
   [data-name="statistics"]) { display: none !important; }
+
+/* ---------- Seasons ---------- */
+
+/* Seasons as words on TVs (owner, 31 Dec, after seeing both): the app draws seasons with art of their own as a row of tall
+   posters, a whole screen of height before any episode. Here they read like the season pills: the chosen one quiet grey,
+   the rest words only, white in focus, and the episodes sit right below. */
+html[data-tv] [data-ui="media-row"][data-row="seasons"] [data-ui="media-row-item"] {
+  flex: 0 0 auto !important;
+  max-width: none !important;
+}
+html[data-tv] [data-ui="season-poster"] {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding-inline: 1.25rem;
+  border-radius: 9999px;
+  transition: background-color 140ms, color 140ms;
+}
+html[data-tv] [data-ui="season-poster"] > [data-focus-frame],
+html[data-tv] [data-ui="season-poster"] [data-ui="season-indicator"] {
+  display: none !important;
+}
+html[data-tv] [data-ui="season-poster"] [data-ui="season-name"] {
+  margin: 0 !important;
+  font-size: 1.125rem;
+  color: var(--muted);
+}
+html[data-tv] [data-ui="season-poster"][data-selected]:not(:focus-visible) {
+  background-color: var(--tv-chosen);
+}
+html[data-tv] [data-ui="season-poster"][data-selected] [data-ui="season-name"] {
+  color: rgb(255 255 255);
+}
+html[data-tv] [data-ui="season-poster"]:focus-visible {
+  background-color: var(--tv-fill);
+}
+html[data-tv] [data-ui="season-poster"]:focus-visible [data-ui="season-name"] {
+  color: var(--tv-on-fill);
+}
