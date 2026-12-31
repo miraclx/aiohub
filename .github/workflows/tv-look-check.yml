@@ -1,0 +1,61 @@
+# Once a day: does the TV look (worker/tv.css) still fit the newest AIOStreams release? When a release renames or drops a hook the
+# sheet aims at, an issue says which, the rules that use it and what TV viewers lose. One issue per release and count: an open one
+# with the same title is not opened again. The release's source is downloaded and read as text, never built or run.
+# Run by hand from the Actions tab too. Details: docs/dev/README.md, The TV look check.
+name: TV look check
+
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: package.json
+
+      - name: The newest AIOStreams release, its app's source
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh release view --repo Viren070/AIOStreams --json tagName --jq .tagName)
+          [[ "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "Unexpected tag: $tag"; exit 1; }
+          dir="$RUNNER_TEMP/aiostreams"
+          mkdir -p "$dir"
+          curl -fsSL "https://github.com/Viren070/AIOStreams/archive/refs/tags/$tag.tar.gz" -o "$RUNNER_TEMP/aiostreams.tar.gz"
+          # Only the web app and its UI kit. A release that has moved packages/ui still has its web app checked.
+          tar -xzf "$RUNNER_TEMP/aiostreams.tar.gz" -C "$dir" --strip-components=1 --wildcards '*/packages/web/*' '*/packages/ui/*' \
+            || test -d "$dir/packages/web/src"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Every hook the sheet uses, looked for in it
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          DIR: ${{ steps.release.outputs.dir }}
+        run: node scripts/tv-look-check.mjs "$DIR" --tag "$TAG" --issue "$RUNNER_TEMP/issue"
+
+      - name: An issue, once, when something is missing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f "$RUNNER_TEMP/issue/title.txt" ] || { echo "Nothing missing."; exit 0; }
+          title=$(cat "$RUNNER_TEMP/issue/title.txt")
+          if gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json title \
+            | jq -e --arg title "$title" 'any(.[]; .title == $title)' > /dev/null; then
+            echo "Already open: $title"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/issue/body.md"
+          fi

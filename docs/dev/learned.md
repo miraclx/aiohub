@@ -5434,3 +5434,25 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `worker/tvlook.ts`, `worker/tv.css`, `worker/front.ts` (unsigned, the gate branch, the kept stand-in, the last step),
   `worker/util.ts` (Env, TV_LOOK), `wrangler.jsonc` (rules), `tests/api.test.mjs`, `tests/entry.ts`
 - Home: [apps.md](../apps.md#on-a-tv), [configuration.md](../configuration.md), [features.md](features.md), Playing.
+### D-TV-2 A daily check says when an AIOStreams release breaks part of the TV look
+- Decided: 31 Dec, by the owner, asked whether the repo should check every day for an AIOStreams update that removes a part the TV
+  look relies on, and open an issue when one does: “send it”.
+- Rule:
+  - Once a day, and by hand, GitHub fetches the newest AIOStreams release’s source and reads it as text, never building or running
+    it. Every hook `worker/tv.css` aims at is looked for in it: each `data-ui`, `data-name` and `data-page` value, its other `data-*`
+    attributes, each class (the `UI-*` ones and the utility classes it names), and each of the app’s variables the sheet sets or
+    reads.
+  - Something missing opens one issue, “AIOStreams <tag>: the TV look lost <n> part(s)”, naming each hook, the rules that use it with
+    their lines, and what TV viewers lose, from the comment above the rule. An open issue with that title is not opened again.
+    Everything found: nothing happens.
+  - It runs with the repo’s own token, allowed to read the code and write issues, nothing more.
+  - Mine, building it: the `UI-*` classes are made in the app’s kit of parts (`packages/ui`), not in `packages/web/src`, so both are
+    read (on v2.39.4 the web app alone left 13 of the sheet’s hooks unfound, every one there). Hooks from a library the app bundles
+    (the message stack’s `data-sonner-*` and `--offset-*`, Radix’s `data-state`) count as there while a package.json lists the
+    library. Variables starting `--tv-` are the sheet’s own and are not looked for. A value counts as there when the source holds it
+    as a quoted string or a selector’s value, since the app often sets `data-name` from a variable. The issue stays under GitHub’s
+    size limit: past it, hooks are named only.
+- Seen: v2.39.4 (28 Dec) holds all 146 hooks the sheet of 31 Dec uses, in 158 rules; a copy of the sheet with a made-up part, and one
+  with three real hooks renamed, had each reported with its line.
+- Code: `scripts/tv-look-check.mjs`, `.github/workflows/tv-look-check.yml`, `worker/tv.css`, `tests/api.test.mjs`
+- Home: [dev/README.md](README.md#the-tv-look-check).

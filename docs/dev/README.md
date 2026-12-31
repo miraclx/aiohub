@@ -175,6 +175,8 @@ profile circle, Netflix, every source) appear only inside bold or quotes, and ev
 | `scripts/default-home.mjs` | Prints the rows a new hub’s Home starts with. |
 | `scripts/down.mjs` | Turns a hub’s maintenance switch on or off (below). |
 | `scripts/site.mjs` | Makes the public site’s docs, search and host files (see [The public site](#the-public-site)). |
+| `scripts/tv-look-check.mjs` | Checks that the TV look still fits the newest AIOStreams release (see [The TV look check](#the-tv-look-check)). |
+| `.github/workflows/` | The one job GitHub runs for the repo: that check, once a day. |
 | `docs/` | The product docs: for the people who run a hub and the people in one. |
 | `docs/dev/` | These pages: for people working on AIOHub. |
 
@@ -194,6 +196,28 @@ updating. Back in a minute.", so do AIOMetadata's calls for rows and streams, th
 the hub answers again, the background work does not start and failover leaves the hub alone. A background run already under way
 keeps going until it ends: start the work once the script says none is running. The switch comes off by itself ten minutes after it
 was last turned on, so one left on never keeps the hub down for good. How it works: `worker/down.ts`.
+
+## The TV look check
+
+The TV look in the AIOStreams apps (`worker/tv.css`) is rules aimed at names the app gives its parts: `data-ui` and `data-name`
+values, `UI-Button__root` classes, colours such as `--ring`. When an AIOStreams release renames one, the rules aimed at it stop
+working on every TV, and nothing says so. So once a day GitHub fetches the newest release’s source, reads it as text (it is never
+built or run), and looks for every name the sheet uses: in the web app (`packages/web`) and in the kit of parts it is built from
+(`packages/ui`). Names that come from a library the app bundles, the message stack’s and the switches’ `data-state`, count as there
+while the app still lists the library.
+
+When something is gone, an issue opens: “AIOStreams v2.40.0: the TV look lost 2 part(s)”. It lists each missing name, the rules
+that use it with their lines, and what TV viewers lose, in the words of the comment above the rule. An open issue with the same
+title is not opened again. When everything is found, nothing happens. Fix the sheet, then close the issue.
+
+Run it from the Actions tab (**TV look check**, Run workflow), or on your own machine against a release you have unpacked:
+
+```sh
+node scripts/tv-look-check.mjs <unpacked release> --tag v2.39.4                  # checks worker/tv.css
+node scripts/tv-look-check.mjs <unpacked release> --sheet <another sheet>         # checks a sheet in progress
+```
+
+GitHub stops a daily job in a repo that has had no commits for 60 days; Run workflow starts it again. learned:D-TV-2.
 
 ## Tables no longer used
 
