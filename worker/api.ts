@@ -5,7 +5,7 @@ import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import type {LeadPlay, OwnNeed} from '../src/data';
 import {BUSY_FOR, BUSY_LONG, BUSY_SEEN, busyOf, leadOf} from '../src/data';
-import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, heardNow, movedOn, hubNear, hubNearSaid, hubNeedsOf, hubReached, inAbout, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
+import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, heardNow, movedOn, hubNear, hubNearSaid, hubNeedsOf, hubReached, inAbout, playsAnywhere, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, loginOf, traktRows} from '../src/data';
 import {FINISHED_AT, NEAR_END, listLink, sentKindOf, yearShown} from '../src/data';
 import {boxdPage} from './linkrows';
@@ -560,7 +560,7 @@ export async function needsNow(env: Env, hub: {id: string; data: string}, time: 
   }
   return [...(reached ? [own(`${HUB_NEED} ${ceiling}`, hubReached(when, total.extra > 0))] : []), ...(near ? [own(`near ${ceiling}`, hubNearSaid(total.count, budget + total.extra, when))] : []),
     // (The database's line once a day, by the day, as the near line's: reads.ts.)
-    ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, reads: (reads => reads?.past ? {share: reads.share, when} : null)(readsOf(env, readRows.results)), traktApp: appOf(appRows.results)}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${day}` : one.key, one.text)),
+    ...hubNeedsOf({late, backupAt: fact?.backupAt, made: fact?.created, plays: playsAnywhere(data, (groups.results as {id: string; data: string}[]).map(row => ({id: row.id, settings: (JSON.parse(row.data) as GroupData).settings})), persons.map(row => ({groupId: row.grp, settings: (JSON.parse(row.data) as PersonData).settings}))), reads: (reads => reads?.past ? {share: reads.share, when} : null)(readsOf(env, readRows.results)), traktApp: appOf(appRows.results)}, time * 1000).map(one => own(one.key === 'reads' ? `reads ${day}` : one.key, one.text)),
     // (Someone's reached line keyed by the day and their whole, as told: the page keys it `limit` alone.)
     ...needsOfPeople(shown, left, time * 1000, [...groupOf].map(([id, group]) => ({id, paused: !!group.paused}))).map(need => need.key === 'limit' ? {...need, key: `limit ${day} ${wholeOf.get(need.person.id) ?? 0}`} : need)];
 }
@@ -2278,12 +2278,16 @@ async function service(request: Request, env: Env, who: Who, name: string, body:
   const data = JSON.parse(who.hub.data) as HubData, id = text(name, 40, 'Account');
   if (request.method === 'PUT') {
     const key = text(body.key, 400, 'Key').trim() || bad(400, 'Paste the key');
-    const next = {...data, services: [...new Set([...data.services, id])]};
+    // A hub whose default account is not connected (none was given at setup, or the last was disconnected) plays through this one from
+    // now on, so the built-in sources come on with it (learned:D-AD-6).
+    const next = {...data, services: [...new Set([...data.services, id])], ...(data.services.includes(data.defaults.debrid) ? {} : {defaults: {...data.defaults, debrid: id}})};
     await env.DB.batch([await putSecret(env, who.hub.id, HUB_OWNER, `debrid:${id}`, key), env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id)]);
     return {v: who.hub.version + 1};
   }
+  // Any account may go, the last one too: a hub with a source that plays without one goes on playing (learned:D-AD-6).
   if (request.method === 'DELETE') {
-    const next = {...data, services: data.services.filter(item => item !== id)};
+    // (The hub's default, when it goes and another stays, moves to the first that stays: Sources asks for that first, but nothing else does.)
+    const services = data.services.filter(item => item !== id), next = {...data, services, ...(data.defaults.debrid === id && services.length ? {defaults: {...data.defaults, debrid: services[0]}} : {})};
     await env.DB.batch([env.DB.prepare('DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = ?').bind(who.hub.id, HUB_OWNER, `debrid:${id}`), env.DB.prepare('UPDATE hubs SET data = ?, version = version + 1 WHERE id = ?').bind(JSON.stringify(next), who.hub.id)]);
     return {v: who.hub.version + 1};
   }
@@ -3034,15 +3038,15 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
       // (The test run may say how many calls a pass may make, x-test-most, to stop a move after any one of them.)
       // (Only the flag as it was before the setups were read goes: one made again meanwhile moves on, foryou.ts, flag, and stays.)
       const at = (await env.DB.prepare('SELECT at FROM foryou_sync WHERE hub = ?').bind(who.hub.id).first<{at: number}>())?.at ?? 0, {changed, others, ...got} = (await syncInTurn(env, who.hub, url.origin, Number(TESTING(env) && request.headers.get('x-test-most')) || 30, true))!;
-      // (Nothing to play from yet: there is nothing to send, and connecting an account flags it again.)
-      if ((got.state === 'ok' && !got.more) || got.state === 'needs-key') await env.DB.batch([env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(who.hub.id, at), ...(got.state === 'ok' ? [unrested(env, who.hub.id)] : [])]);
+      // (Nothing can play: nothing more to send until a debrid account is connected or a source added, which flags it again.)
+      if ((got.state === 'ok' && !got.more) || got.state === 'nothing-plays') await env.DB.batch([env.DB.prepare('DELETE FROM foryou_sync WHERE hub = ? AND at <= ?').bind(who.hub.id, at), ...(got.state === 'ok' ? [unrested(env, who.hub.id)] : [])]);
       // A change that reached the apps is told to the address the hub's manager set, if any (notice.ts), once the page has its
       // answer. Whether anything was written is the hub's own business, and no part of the answer.
       const told = logged('notice', homeChanged(env, who.hub.id, {...got, changed}));
       if (ctx) ctx.waitUntil(told); else await told;
       // The hub's own Home setup may be on another server now (Use this one now, taken up by this sync): posters' address read again here.
       forgetHub(who.hub.code);
-      // What needs the hub's manager (a debrid key to connect or replace: native.ts) is said to anyone else as theirs to do: only the
+      // What needs the hub's manager (a debrid key to replace, or nothing that can play: native.ts) is said to anyone else as theirs to do: only the
       // manager can open Hub, Sources. The manager's own view, and a person's tab held beside it, get it as it is.
       return reply(who.person && !who.manager?.beside && others ? {...got, message: others} : got);
     }

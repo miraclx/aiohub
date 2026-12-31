@@ -606,7 +606,14 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     if (third === 'end') {if (session.starter !== as) return bad(403, 'Only whoever started it can end it.'); session.ended = true; return {};}
   }
   if (first === 'account' && second === 'passkeys' && third && method === 'DELETE') {hub.me.passkeys = hub.me.passkeys.filter((key: Any) => key.id !== third); return {};}
-  if (first === 'services' && second) {hub.services = method === 'PUT' ? [...new Set([...hub.services, second])] : hub.services.filter((item: string) => item !== second); return bump();}
+  // (As the hub does: a default not connected follows the account connected, and one disconnected moves to the first that stays: learned:D-AD-6.)
+  if (first === 'services' && second) {
+    const was: string[] = hub.services;
+    hub.services = method === 'PUT' ? [...new Set([...was, second])] : was.filter(item => item !== second);
+    if (method === 'PUT' && !was.includes(hub.defaults.debrid)) hub.defaults.debrid = second;
+    if (method !== 'PUT' && hub.defaults.debrid === second && hub.services.length) hub.defaults.debrid = hub.services[0];
+    return bump();
+  }
   console.warn(`sample: no answer for ${method} ${path}`);
   return bad(404, 'The preview has nothing for that yet.');
 }

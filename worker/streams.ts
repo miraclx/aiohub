@@ -214,9 +214,10 @@ export const sourceIn = (names: [string, string][], said: unknown) => {
 const read = <T>(text: string | null, none: T): T => {try {return (JSON.parse(text ?? 'null') as T) ?? none;} catch {return none;}};
 const listedOf = (hubRow: {addons: string | null}) => read<Listed[]>(hubRow.addons, []).filter(addon => typeof addon?.id === 'string');
 /* Who looked had these on, by the server that answered (`at`), or null when that is not known. */
-function countingOf(hubRow: {addons: string | null; sources: string | null; missing: string | null}, mine: Streamed, at: string, first: string, also: {url?: string; missing?: string[]}[], when: number): Counting | null {
+// (`keyed`: the hub's default debrid account is connected, so the built-ins are on with it: learned:D-AD-6.)
+function countingOf(hubRow: {addons: string | null; sources: string | null; missing: string | null; keyed: number | null}, mine: Streamed, at: string, first: string, also: {url?: string; missing?: string[]}[], when: number): Counting | null {
   const addons = listedOf(hubRow), missing = read<string[]>(hubRow.missing, []);
-  const on = mine.on ?? (mine.variant ? null : sourcesOn(read<string[]>(hubRow.sources, []), addons, missing));
+  const on = mine.on ?? (mine.variant ? null : sourcesOn(read<string[]>(hubRow.sources, []), addons, missing, !!hubRow.keyed));
   if (!on) return null;
   const without = at === first ? missing : also.find(one => one.url === at)?.missing ?? [];
   return {on: on.filter(id => !without.includes(id)), day: new Date(when).toISOString().slice(0, 10), gone: new Date(when - SOURCE_COUNTS_KEEP * 86_400_000).toISOString().slice(0, 10)};
@@ -298,9 +299,9 @@ export async function streams(request: Request, env: Env, ctx: ExecutionContext,
   if (request.method !== 'GET' || !TOKEN.test(token) || !rest || rest === '/') return said(404, {err: 'Not found'});
   // (With the hub's row, read anyway: its sources by id and name, and which are on by default, for what each did on a lookup: SOURCE_COUNTS.)
   const owner = await env.DB.prepare(`SELECT k.hub, k.person, json_extract(h.data, '$.hostUrl') AS up, json_extract(h.data, '$.streamsAlso') AS also, h.down, json_extract(h.data, '$.missing') AS missing,
-    json_extract(h.data, '$.defaults.sources') AS sources, (SELECT json_group_array(json_object('id', json_extract(e.value, '$.id'), 'name', json_extract(e.value, '$.name'), 'custom', json_extract(e.value, '$.custom'), 'url', json_extract(e.value, '$.url') IS NOT NULL)) FROM json_each(h.data, '$.addons') e) AS addons
+    json_extract(h.data, '$.defaults.sources') AS sources, EXISTS (SELECT 1 FROM json_each(h.data, '$.services') v WHERE v.value = json_extract(h.data, '$.defaults.debrid')) AS keyed, (SELECT json_group_array(json_object('id', json_extract(e.value, '$.id'), 'name', json_extract(e.value, '$.name'), 'custom', json_extract(e.value, '$.custom'), 'url', json_extract(e.value, '$.url') IS NOT NULL)) FROM json_each(h.data, '$.addons') e) AS addons
     FROM rows_keys k JOIN hubs h ON h.id = k.hub WHERE k.id = ?`)
-    .bind(await keyOf(token)).first<{hub: string; person: string; up: string | null; also: string | null; down: number; missing: string | null; sources: string | null; addons: string | null}>();
+    .bind(await keyOf(token)).first<{hub: string; person: string; up: string | null; also: string | null; down: number; missing: string | null; sources: string | null; keyed: number | null; addons: string | null}>();
   if (!owner) return said(404, {err: 'Not found'});
   // The hub's maintenance switch on (down.ts): asked again in a moment.
   if (isDown(owner.down)) return downAnswer(true);

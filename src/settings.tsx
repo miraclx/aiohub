@@ -4,8 +4,8 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {own, resetIn} from './live';
-import {FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, REVIEW_KIND, addonTroubleSaid, addonWhen, failedSaid, foundWhen, playsBar, sourceSaid, shippedNote} from './data';
-import type {AudioMode, ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SourcesFound, SubtitleMode, Watched} from './data';
+import {FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, keyedFor, playingOf, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, REVIEW_KIND, addonTroubleSaid, addonWhen, failedSaid, foundWhen, playsBar, sourceSaid, shippedNote} from './data';
+import type {Addon, AudioMode, ForYouDetail, Hub, Label, Reach, Resolved, Settings, Shown, SourcesFound, SubtitleMode, Watched} from './data';
 import {AddRow, Chips, Confirm, FromPill, Segments, Setting, Switch, hash, useInPlace} from './ui';
 import type {Scope, Toast} from './ui';
 import {Grip, atOf, moved} from './home';
@@ -200,12 +200,13 @@ function StreamLabel({value, canWrite, mine, editor, onSave}: {value: Label; can
   </div>;
 }
 
+/* Names in a sentence: "Pithos", "Pithos and Nuvio", "a, b and c". */
+const joined = (names: string[]) => names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 /* Who keeps a debrid account from being disconnected, said under its Disconnect: the hub's default (what every group that hasn't
-   picked one uses), each group and each person that picked it for themselves. Empty when nothing does. */
-const heldBy = (hub: Hub, debrid: string, item: string) => {
-  const names = [...(debrid === item ? ['the hub’s default'] : []), ...hub.groups.filter(group => group.settings.debrid === item).map(group => `the ${group.name} group`), ...hub.people.filter(person => person.settings.debrid === item).map(person => person.name)];
-  return names.length < 2 ? names[0] ?? '' : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
-};
+   picked one uses), each group and each person that picked it for themselves. Empty when nothing does. The last account connected is
+   held by nobody: with it gone, nothing plays through a debrid account anywhere, which its Disconnect says (learned:D-AD-6). */
+const heldBy = (hub: Hub, debrid: string, item: string) => hub.services.length < 2 ? ''
+  : joined([...(debrid === item ? ['the hub’s default'] : []), ...hub.groups.filter(group => group.settings.debrid === item).map(group => `the ${group.name} group`), ...hub.people.filter(person => person.settings.debrid === item).map(person => person.name)]);
 /* A source added by its manifest link is named and described by the manifest, falling back to its host only when the manifest
    cannot be read. Its row shows the description: Remove already says it was added by link. `configurable`: the manifest says the
    addon has a page of its own to change its setup (behaviorHints.configurable), so its row offers Configure. The link goes in the
@@ -232,6 +233,14 @@ const addonHost = (url: string) => url.replace(/^https?:\/\//, '').split('/')[0]
 const configureOf = (url: string) => url.replace(/\/manifest\.json(\?.*)?$/, '/configure');
 const OLD_ADDON_NOTE = /^Added by link\.(?: Remove it under Hub\.)?$/;
 const addonNote = (description: string, level: Scope['level'], fallback: string) => description ? level === 'hub' ? description : `${description} Remove it under Hub.` : fallback;
+/* A source from the link pasted for it, as Sources adds one, and the first-time setup too (pages.tsx, SetupPage): its id from the link, its
+   name and description from its manifest (addonMeta). A link that is no manifest's is thrown, to be said in the form. */
+export async function sourceFromLink(link: string, level: Scope['level']): Promise<Addon> {
+  const url = addonLink(link);
+  if (!ADDON_LINK.test(url)) throw new Error('Paste the https address of the source’s manifest.json');
+  const meta = await addonMeta(url, addonHost(url)), fallback = level === 'hub' ? 'Added by link.' : 'Added by link. Remove it under Hub.';
+  return {id: `custom-${hash(url)}`, name: meta.name, note: addonNote(meta.description, level, fallback), custom: true, url};
+}
 /* The hub's plays by source, one bar over Search these (learned:D-AD-5, amended 28 Dec): each source's part as wide as its share, the
    most first, each in its own colour (data.ts, SOURCE_HUES), and under it a legend of each name and share that wraps on a phone. The
    bar says the same to a screen reader in one line; the legend is read as it is. */
@@ -259,6 +268,10 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
     return () => {on = false;};
   }, [scope.level]);
   const isOn = (addon: Hub['addons'][number]) => !hub.missing?.includes(addon.id) && (!!addon.locked || values.sources.includes(addon.id));
+  // What plays here with no debrid account (the sources added by link that are on), and whether this page has one connected: the
+  // built-ins play through it (learned:D-AD-6).
+  const keyless = playingOf({...hub, services: []}, values).map(addon => addon.name), keyed = keyedFor(hub.services, values.debrid, hub.defaults.debrid);
+  const through = hub.services.includes(values.debrid) ? values.debrid : hub.defaults.debrid, plays = (names: string[]) => `${joined(names)} ${names.length === 1 ? 'plays' : 'play'}`;
   // With the counts, the sources stand most plays first and those off last, in the order they had when the counts came: the ones that
   // carry the hub's watching are what the manager weighs first, in the bar's own order, and an off one has nothing new to show. The
   // order is when they were added nowhere: a source added later stands above an older one it outplays. A card switched on or off stays
@@ -317,16 +330,20 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
     {scope.level === 'hub' && <><h3 className="sub first">Debrid accounts</h3>
       <ul className="accounts">{hub.services.map(item => {const users = heldBy(hub, values.debrid, item); return <li key={item} className="debrid"><div><h3>{item}</h3><p>{(names => names ? `Used by ${names}.` : 'No group uses it.')(hub.groups.filter(group => (group.settings.debrid ?? hub.defaults.debrid) === item).map(group => group.name).join(', '))}</p>
         {/* Why Disconnect is greyed, said where it can be read, not only in a tooltip. */}
-        {hub.services.length > 1 && users && <p className="muted small">To disconnect it, pick another account for {users} first.</p>}
+        {users && <p className="muted small">To disconnect it, pick another account for {users} first.</p>}
         {/* Real-Debrid lets an account stream to one IP at a time; the hub leaves AIOStreams' proxy setting alone, so one set there stays. */}
         {item === 'Real-Debrid' && <p className="muted small">Real-Debrid allows one IP at a time, so people watching from different places can trip it. A proxy set in AIOStreams avoids that; its login is under <a className="link" href="#/hub/general">General, Advanced</a>.</p>}</div>
         {replacing === item
           ? <form {...keyForm.props} className="field-row narrow" onSubmit={event => {event.preventDefault(); service_('PUT', item, {key: fresh}, `${item} key replaced`); setReplacing(''); setFresh('');}}><input type="password" aria-label={`New ${item} key`} placeholder="New API key" autoComplete="off" autoFocus value={fresh} onChange={event => setFresh(event.target.value)}/><button className="ghost small" disabled={!fresh.trim()}>Save</button></form>
           : <button ref={node => {replaceFrom.current[item] = node;}} type="button" className="ghost small" onClick={() => {replaced.current = item; setReplacing(item); setFresh('');}}>Replace key</button>}
-        {hub.services.length > 1 && <button type="button" className="ghost small" disabled={!!users} onClick={() => setAsk({title: `Disconnect ${item}?`, body: `Its key leaves the hub, and nothing plays from ${item} until it is connected again.`, action: 'Disconnect', yes: () => service_('DELETE', item, undefined, `${item} disconnected`)})}>Disconnect</button>}</li>;})}
-        {/* None: the site's setup connects the first and Disconnect is never offered on the last, so this is for a hub left that way
-            some other way. Said in the list, with the add closed under it as on every list (learned:D-UI-6). */}
-        {!hub.services.length && <li><p>No debrid account is connected, so nothing plays. Connect one below.</p></li>}
+        {/* The last one says what goes with it: Your library and the torrent sources, and whether anything else plays on (learned:D-AD-6). */}
+        <button type="button" className="ghost small" disabled={!!users} onClick={() => setAsk({title: `Disconnect ${item}?`, body: hub.services.length > 1 ? `Its key leaves the hub, and nothing plays from ${item} until it is connected again.`
+          : `Its key leaves the hub. Your library and the torrent sources stop until a debrid account is connected again. ${keyless.length ? `${plays(keyless)} on, as ${keyless.length === 1 ? 'it needs' : 'they need'} no debrid account.` : 'Nothing else here plays without one, so nothing can play until one is connected or a source is added by its link.'}`,
+          action: 'Disconnect', yes: () => service_('DELETE', item, undefined, `${item} disconnected`)})}>Disconnect</button></li>;})}
+        {/* None: the first-time setup can start with a source added by its link alone, and the last account can be disconnected. What
+            plays without one is said, or that nothing can play yet. In the list, with the add closed under it as on every list (learned:D-UI-6). */}
+        {!hub.services.length && <li><p>{keyless.length ? `No debrid account is connected. ${plays(keyless)} without one. Connect one below for Your library and the torrent sources too.`
+          : 'No debrid account is connected, and no source here plays without one, so nothing can play yet. Connect one below, or add a source by its link under Stream sources.'}</p></li>}
       </ul>
       {/* The shared add, in a sheet as a form with choices is (learned:D-UI-6): the services not connected yet, the key, and where to
           get an account. With every one connected there is nothing to add, so no button. A refusal is said in the form. */}
@@ -336,10 +353,11 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
         <label htmlFor="debrid-key">API key</label><input id="debrid-key" type="password" placeholder="API key" autoComplete="off" value={key} onChange={event => setKey(event.target.value)}/>
         <p className="muted small">No {picked} account yet? <a className="link" href={signUp[picked]} target="_blank" rel="noreferrer">Get one here</a>{picked === 'TorBox' || picked === 'Real-Debrid' ? ' (a referral link: it supports whoever runs this site).' : '.'}</p>
       </AddRow>)(free.includes(service) ? service : free[0])}</>}
-    <div className={`card settings${scope.level === 'hub' ? ' gap' : ''}`}>
+    {/* Which account plays here, once there is one to pick (with none, the list above says so). */}
+    {!!hub.services.length && <div className={`card settings${scope.level === 'hub' ? ' gap' : ''}`}>
       <Setting title="Debrid account" hint={scope.level === 'hub' ? 'The one new groups use.' : 'Which connected account plays the streams.'} {...line('debrid')}>
-        {hub.services.length > 1 ? <Segments label="Debrid account" value={values.debrid} onChange={value => set('debrid', value)} options={hub.services.map(item => ({value: item, label: item}))}/> : <span className="pill">{values.debrid}</span>}</Setting>
-    </div>
+        {hub.services.length > 1 ? <Segments label="Debrid account" value={values.debrid} onChange={value => set('debrid', value)} options={hub.services.map(item => ({value: item, label: item}))}/> : <span className="pill">{through}</span>}</Setting>
+    </div>}
     {scope.level === 'hub' && <SubSourceKey hub={hub} live={live} toast={toast}/>}
     <h3 className="sub">Stream sources</h3>
     <div className="card settings">
@@ -347,7 +365,7 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
         {bar && <PlaysBar parts={bar}/>}
         <ul className="addons">{listed.map(addon => {
           const absent = !!hub.missing?.includes(addon.id), on = isOn(addon);
-          const note = absent ? 'Not offered by your AIOStreams server.' : !addon.custom && shipped.some(item => item.id === addon.id) ? shippedNote(addon.id, values.debrid) : addon.custom && described[addon.id] ? addonNote(described[addon.id], scope.level, addon.note ?? '') : addon.note;
+          const note = absent ? 'Not offered by your AIOStreams server.' : !addon.custom && shipped.some(item => item.id === addon.id) ? shippedNote(addon.id, through, keyed) : addon.custom && described[addon.id] ? addonNote(described[addon.id], scope.level, addon.note ?? '') : addon.note;
           // What it did for the hub, in one sentence (sourceSaid: played, never played, no streams, or off), and what failed, if anything,
           // while it was on; its colour in the bar beside its name, when it has a part there. Nothing for one the server doesn't offer.
           const count = weighed && !absent ? found.counts[addon.id] ?? {found: 0, only: 0, asked: 0, had: 0, failed: 0, late: 0, retried: 0, switched: 0, early: 0} : null;
@@ -368,11 +386,9 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
         {weighed && <p className="muted small found-how">{foundWhen(found)}</p>}
         {/* Its name and description are read from its manifest (addonMeta); a link that isn't one is said in the form (AddRow). */}
         <AddRow label="Add a source by link" hint="The https link to its manifest.json. Its name and description are read from it." submit="Add" busyLabel="Checking…" ready={!!link.trim()} onClose={() => setLink('')} onAdd={async () => {
-          const url = addonLink(link), id = `custom-${hash(url)}`;
-          if (!ADDON_LINK.test(url)) throw new Error('Paste the https address of the source’s manifest.json');
-          const meta = await addonMeta(url, addonHost(url)), fallback = scope.level === 'hub' ? 'Added by link.' : 'Added by link. Remove it under Hub.';
-          if (!hub.addons.some(addon => addon.id === id)) update(next => {next.addons.push({id, name: meta.name, note: addonNote(meta.description, scope.level, fallback), custom: true, url});});
-          set('sources', [...values.sources.filter(item => item !== id), id], `Added ${meta.name}`);
+          const added = await sourceFromLink(link, scope.level), id = added.id;
+          if (!hub.addons.some(addon => addon.id === id)) update(next => {next.addons.push(added);});
+          set('sources', [...values.sources.filter(item => item !== id), id], `Added ${added.name}`);
         }}><input aria-label="Addon link" placeholder="https://…/manifest.json" value={link} onChange={event => setLink(event.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/></AddRow>
       </Setting>
     </div>

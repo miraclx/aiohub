@@ -40,13 +40,13 @@ If a Stream server fails, the next one is asked on the same request.
 The people in a hub need only an app. To run one, you need:
 
 - A debrid account: a paid service that fetches films and shows and streams them to your apps. TorBox, Real-Debrid, AllDebrid,
-  Premiumize, Debrid-Link or EasyDebrid.
+  Premiumize, Debrid-Link or EasyDebrid. Or a source that plays on its own, added by its link.
 - A free Cloudflare account, where your hub runs, and for the one-click setup, a GitHub or GitLab account, which keeps your
   copy of its code.
 - A free TMDB key, for what the hub knows about titles.
 - A Home server and a Stream server: public ones that volunteers run, or your own. You choose them as you set up.
 
-The debrid account is the only thing you pay for. [What it costs](setup.md#what-it-costs) has the numbers, and
+The debrid account is the only thing you pay for, if you have one. [What it costs](setup.md#what-it-costs) has the numbers, and
 [Run your own](setup.md) sets it up.
 
 ## How it fits together

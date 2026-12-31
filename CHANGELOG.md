@@ -2,6 +2,16 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2026-12-31
+
+- **A hub with no debrid account.** A source that plays on its own, added by its link, is now enough to run a hub: everyone’s apps
+  are set up from it, Home and all. Before, the hub set nobody up until a debrid key was given, even when nothing needed one. Your
+  library and the torrent sources play through a debrid account, so they wait until one is connected, each saying so under **Hub →
+  Sources**, and come on for everyone with it. Creating a hub, **Where do your streams come from?** takes a debrid key, a source’s
+  link, or both. The last debrid account can be disconnected too: what plays without one plays on. With nothing that can play,
+  **Needs a look** says so: “Nothing can play yet. Connect a debrid account under Hub, Sources, or add a source there by its link.”
+  learned:D-AD-6.
+
 ## 2026-12-30
 
 - **Downloads are downloads.** Activity no longer says someone “started a download” when they only opened a title in Nuvio Web, or

@@ -5,22 +5,29 @@ them nothing else had”, so it stays.
 
 ## Debrid accounts
 
-Everything your hub plays comes through a debrid account: a paid service that fetches a film’s file and streams it to the app. The
-one you gave while creating the hub plays for everyone.
+Your library and the torrent sources play through a debrid account: a paid service that fetches a film’s file and streams it to the
+app. Some sources you add by their link play on their own, with no account at all. Your hub needs one of the two to play anything, and
+can have both. The account you gave while creating the hub plays for everyone.
+
+Started with only a source’s link? Everyone’s apps are set up from it, and Your library and the torrent sources wait, each saying
+“They play once one is connected.” Connect an account whenever you like, and they come on for everyone with it.
 
 Under **Hub → Sources**, **Debrid accounts** lists each one you connected, and who uses it. **+ Connect a debrid account** takes
 another: TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid, with its API key. To put a group or a person on a
 different one, choose it under **Debrid account** on their own **Sources** tab. Nobody but you sees the keys.
 
-- **Replace key** swaps a key. **Disconnect** asks first, and waits until nobody uses that account.
+- **Replace key** swaps a key. **Disconnect** asks first, and while you have others, waits until nobody uses that account. The
+  last one can go too: Your library and the torrent sources stop, and a source you added by its link plays on.
+- With nothing left that can play, **Needs a look** says so: “Nothing can play yet. Connect a debrid account under Hub, Sources, or
+  add a source there by its link.”
 - Real-Debrid allows one IP address at a time, so people watching from different places can trip it. A proxy set in AIOStreams
   avoids that: its login is under **Hub → General → Advanced**.
-- If the debrid account fails, nothing plays: [Your debrid account](keep-it-running.md#your-debrid-account) says what covers it.
+- If the debrid account fails, nothing plays through it: [Your debrid account](keep-it-running.md#your-debrid-account) says what covers it.
 
 ## Your library
 
 **Your library** is the stream source that is always on: what is already saved in the debrid account. Its streams play at once,
-and an app’s list marks them ☁️.
+and an app’s list marks them ☁️. It plays while a debrid account is connected.
 
 ## Stream sources and their counts
 

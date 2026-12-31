@@ -54,6 +54,8 @@ can’t wait. [When a limit applies](playing.md#when-a-limit-applies)
 - [How do visitors watch on our TV?](people.md#a-guest-for-visitors) Add a Guest to its circle, and what visitors watch
   goes into Guest’s history.
 - [What does it cost?](setup.md#what-it-costs) Your debrid account; the rest runs on free plans.
+- [Do I need a debrid account?](sources.md#debrid-accounts) Only for Your library and the torrent sources. A source that plays on
+  its own, added by its link, is enough to start.
 - [Why does Real-Debrid stop when two people watch?](sources.md#debrid-accounts) It allows one IP address at a time.
 - [What if my debrid account fails?](sources.md#debrid-accounts) Every Stream server uses it, so only a second debrid service in
   your AIOStreams setup covers it.
@@ -137,6 +139,12 @@ Get a new key from [MDBList](https://mdblist.com/preferences/) and paste it wher
 For the manager: one person’s apps have failed to sign in for half an hour. Check their debrid account under **Hub → Sources**,
 then their setup under **Hub → General → Advanced**. It goes away the next time they sign in.
 [Keep it running](keep-it-running.md#advanced)
+
+<a id="nothing-can-play"></a>
+### Nothing can play yet. Connect a debrid account under Hub, Sources, or add a source there by its link.
+For the manager: no debrid account is connected, and no source that plays without one is on, so nothing plays for anyone. Connect
+an account, or add a source by its link, under **Hub → Sources**. Everyone else is told the manager needs to.
+[Where it plays from](sources.md#debrid-accounts)
 
 <a id="trakt-app-refused"></a>
 ### Trakt is refusing the hub’s Trakt app. Check its keys on trakt.tv.

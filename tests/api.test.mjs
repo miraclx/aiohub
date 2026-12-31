@@ -639,12 +639,42 @@ test('New link: the manager replaces a person’s invite link; the old one opens
   assert.equal((await client()('POST', '/api/join', {token: link, password: 'chosen again'})).status, 200);
   assert.ok(!JSON.stringify((await owner('GET', '/api/state')).body).includes(link), 'the link rides only in sign-in details, one person at a time');
 });
-test('what only the manager can fix (a debrid key under Hub, Sources, which only they can open) is said to a person as the manager’s to do', async () => {
-  const was = sql("SELECT json_extract(data, '$.defaults.debrid') AS debrid FROM hubs")[0].debrid; sql("UPDATE hubs SET data = json_set(data, '$.defaults.debrid', 'Real-Debrid')");
+test('what only the manager can fix (nothing that can play: a debrid account or a source to add under Hub, Sources, which only they can open) is said to a person as the manager’s to do', async () => {
+  // No debrid account connected, and only the built-in sources, which play through one (learned:D-AD-6).
+  const was = sql("SELECT json_extract(data, '$.services') AS services FROM hubs")[0].services; sql("UPDATE hubs SET data = json_set(data, '$.services', json('[]'))");
   try {
-    assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'needs-key', message: 'Connect Real-Debrid under Hub, Sources, so there is something to play from.'});
-    assert.deepEqual((await guest('POST', '/api/sync', {})).body, {state: 'needs-key', message: 'Nothing can play yet: the manager needs to connect Real-Debrid.'});
-  } finally {sql(`UPDATE hubs SET data = json_set(data, '$.defaults.debrid', '${was}')`);}
+    assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'nothing-plays', message: 'Nothing can play yet. Connect a debrid account under Hub, Sources, or add a source there by its link.'});
+    assert.deepEqual((await guest('POST', '/api/sync', {})).body, {state: 'nothing-plays', message: 'Nothing can play yet. The manager needs to connect a debrid account or add a source.'});
+    assert.equal(fake.creates, 0, 'nothing is made on a server while nothing can play');
+  } finally {sql(`UPDATE hubs SET data = json_set(data, '$.services', json('${was}'))`);}
+});
+test('what can play: a source added by its link always, the built-in sources only with a debrid key for that level, and a hub whose sources can’t play says so first on Needs a look (learned:D-AD-6)', {skip: !process.features.typescript}, async () => {
+  const {registerHooks} = await import('node:module');
+  const hooks = registerHooks({load: (url, context, next) => url.endsWith('.json') ? {format: 'module', source: `export default ${readFileSync(new URL(url), 'utf8')}`, shortCircuit: true} : next(url, context)});
+  const {hubNeedsOf, keyedFor, playingOf, playsAnywhere, shippedNote, NOTHING_PLAYS, defaultAddons, defaultSettings} = await import('../src/data.ts'); hooks.deregister();
+  const pithos = {id: 'custom-pithos', name: 'Pithos', note: '', custom: true}, addons = [...defaultAddons(), pithos], defaults = {...defaultSettings(), debrid: 'TorBox'};
+  const names = (hub, settings = hub.defaults) => playingOf(hub, settings).map(addon => addon.id);
+  // A key for the hub's own account: its built-ins that are on, Your library always.
+  assert.deepEqual(names({services: ['TorBox'], addons, defaults}), ['library', 'torrentio', 'comet', 'meteor']);
+  // None: nothing plays, until a source added by its link is on; one the server does not offer never counts.
+  assert.deepEqual(names({services: [], addons, defaults}), []);
+  assert.deepEqual(names({services: [], addons, defaults: {...defaults, sources: [...defaults.sources, pithos.id]}}), ['custom-pithos']);
+  assert.deepEqual(names({services: ['TorBox'], addons, missing: ['comet'], defaults: {...defaults, sources: ['torrentio', 'comet']}}), ['library', 'torrentio']);
+  // A level plays through its own account when that is connected, else the hub's default when that is.
+  assert.equal(keyedFor(['Real-Debrid'], 'Real-Debrid', 'TorBox'), true); assert.equal(keyedFor(['TorBox'], 'Real-Debrid', 'TorBox'), true); assert.equal(keyedFor(['AllDebrid'], 'Real-Debrid', 'TorBox'), false);
+  // Anywhere: the hub's own, or a group's or a person's sources over it.
+  const bare = {services: [], addons, defaults};
+  assert.equal(playsAnywhere(bare, [{id: 'family', settings: {}}], [{groupId: 'family', settings: {}}]), false);
+  assert.equal(playsAnywhere(bare, [{id: 'family', settings: {sources: [pithos.id]}}], []), true, 'a group with Pithos on');
+  assert.equal(playsAnywhere(bare, [{id: 'family', settings: {sources: [pithos.id]}}], [{groupId: 'family', settings: {sources: []}}]) , true, 'the group itself still plays');
+  assert.equal(playsAnywhere(bare, [{id: 'family', settings: {}}], [{groupId: 'family', settings: {sources: [pithos.id]}}]), true, 'one person with Pithos on');
+  // The hub's line comes first, to Hub, Sources; with something that plays, there is none.
+  assert.deepEqual(hubNeedsOf({plays: false, made: Date.now() / 1000}, Date.now())[0], {key: 'plays', text: NOTHING_PLAYS, to: '#/hub/sources'});
+  assert.ok(!hubNeedsOf({plays: true, made: Date.now() / 1000}, Date.now()).some(line => line.key === 'plays')); assert.ok(!hubNeedsOf({}, Date.now()).some(line => line.key === 'plays'));
+  // A built-in's line on Sources with no key says it plays once one is connected.
+  assert.equal(shippedNote('torrentio', 'TorBox'), 'Torrent sources, played through TorBox.');
+  assert.equal(shippedNote('torrentio', 'TorBox', false), 'Torrent sources, played through a debrid account. They play once one is connected.');
+  assert.equal(shippedNote('library', 'TorBox', false), 'What is already saved in a debrid account. It plays once one is connected.');
 });
 test('the player address refuses strangers', async () => {
   const at = `/h/${hub.code}`;
@@ -5845,7 +5875,7 @@ test('a hub whose setup never finished is deleted the same way: nothing was made
   assert.equal((await mistaken('POST', '/api/signup', {password: 'started by mistake', code: 'local-claim', hub: open.hub, proof: open.proof})).status, 200);
   // As far as the first steps go: a key given, no group and nobody yet, so no setup is made on either server.
   assert.equal((await mistaken('PUT', '/api/keys/tmdb', {key: 'good-tmdb-key'})).status, 200); assert.equal((await mistaken('GET', '/api/state')).body.hub.groups.length, 0);
-  assert.equal((await mistaken('POST', '/api/sync', {})).body.state, 'needs-key'); assert.deepEqual([fake.configs.size, fake.homes.size], [0, 0]);
+  assert.equal((await mistaken('POST', '/api/sync', {})).body.state, 'nothing-plays'); assert.deepEqual([fake.configs.size, fake.homes.size], [0, 0]);
   assert.equal((await mistaken('POST', '/api/hub/delete', {password: 'not it'})).status, 403);
   const gone = await mistaken('POST', '/api/hub/delete', {password: 'started by mistake'}); assert.equal(gone.status, 200); assert.deepEqual(gone.body.stays, []);
   assert.equal((await mistaken('GET', '/api/state')).status, 401); assert.equal(sql(`SELECT count(*) AS n FROM hubs WHERE code = '${open.hub}'`)[0].n, 0); assert.equal(sql(`SELECT count(*) AS n FROM accounts WHERE username = '${open.hub}'`)[0].n, 0);
@@ -5927,6 +5957,50 @@ test('a new hub’s servers: chosen in advance only where the site sets them; Pi
     await vars({}); fake.uptime = undefined; fake.serverConfigs = undefined; fake.serverStatus = undefined; sql("DELETE FROM rows_cache WHERE kind = 'uptime'");
     sql(health ? `UPDATE rows_cache SET items = '${health.replaceAll("'", "''")}' WHERE hub = '#site' AND person = '#hub' AND kind = 'servers'` : "DELETE FROM rows_cache WHERE hub = '#site' AND person = '#hub' AND kind = 'servers'");
     await sam('POST', '/api/hub/delete', {password: 'picking servers', anyway: true});
+    giveBack();
+  }
+});
+test('a hub with no debrid key: nothing can play with only the built-in sources, and nothing is made; a source added by its link builds everyone’s setups with no debrid service; a key added later turns the built-ins on, and the last one disconnected turns them off with Pithos playing on; with nothing left that can play, the setups are kept in step and it is said (learned:D-AD-6)', async () => {
+  const keyless = client(), open = (await keyless('GET', '/api/open')).body, giveBack = givenBack(), sync = async () => (await keyless('POST', '/api/sync', {})).body;
+  const nothing = {state: 'nothing-plays', message: 'Nothing can play yet. Connect a debrid account under Hub, Sources, or add a source there by its link.'};
+  assert.equal((await keyless('POST', '/api/signup', {password: 'no debrid here', code: 'local-claim', hub: open.hub, proof: open.proof})).status, 200);
+  try {
+    assert.equal((await keyless('PUT', '/api/keys/tmdb', {key: 'good-tmdb-key'})).status, 200);
+    assert.equal((await keyless('PUT', '/api/groups/family', {name: 'Family', rows: null, settings: {}})).status, 200);
+    assert.equal((await keyless('PUT', '/api/people/kit', {name: 'Kit', groupId: 'family', rows: null, settings: {}, can: {arrange: true, add: false, playback: false}, trakt: false, lists: false})).status, 200);
+    // Only the built-ins, and no key: nothing can play, and no setup is made on either server.
+    const before = fake.creates, homes = fake.homes.size;
+    assert.deepEqual(await sync(), nothing); assert.equal(fake.creates, before); assert.equal(fake.homes.size, homes);
+    // Pithos, added by its link, plays with no account: everyone's setups are made. The setup holds no debrid service, and every built-in
+    // is in it, off; Pithos is on.
+    let hub = (await keyless('GET', '/api/state')).body.hub;
+    const pithos = {id: 'custom-keylesspithos', name: 'Pithos', note: 'MovieBox streams.', custom: true, url: 'https://pithos.example/keyless/manifest.json'};
+    assert.equal((await keyless('PUT', '/api/hub', {...hub, addons: [...hub.addons, pithos], defaults: {...hub.defaults, sources: [...hub.defaults.sources, pithos.id]}})).status, 200);
+    assert.deepEqual(await sync(), {state: 'ok'}); assert.equal(fake.creates, before + 1); assert.ok(playerOf('Kit'), 'Kit’s own setup is made');
+    const made = `cfg-${fake.creates}`, setup = () => fake.configs.get(made).config, on = () => setup().presets.filter(item => item.enabled).map(item => item.type === 'custom' ? item.options.name : item.type);
+    const BUILT_IN = ['stremthruStore', 'torrentio', 'comet', 'meteor', 'stremthruTorz'];
+    assert.deepEqual(setup().services, []); assert.deepEqual(on(), ['opensubtitles-v3-plus', 'Pithos']);
+    assert.deepEqual(setup().presets.filter(item => BUILT_IN.includes(item.type)).map(item => [item.type, item.enabled]), BUILT_IN.map(type => [type, false]));
+    // A key added later: the hub's default follows it (it named an account never connected), and the built-ins that are on come on.
+    assert.equal((await keyless('GET', '/api/state')).body.hub.defaults.debrid, 'TorBox');
+    assert.equal((await keyless('PUT', '/api/services/Real-Debrid', {key: 'rd-later-key'})).status, 200);
+    assert.equal((await keyless('GET', '/api/state')).body.hub.defaults.debrid, 'Real-Debrid');
+    assert.deepEqual(await sync(), {state: 'ok'}); assert.equal(fake.creates, before + 1, 'the same setup, kept in step');
+    assert.deepEqual(setup().services, [{id: 'realdebrid', enabled: true, credentials: {apiKey: 'rd-later-key'}}]);
+    assert.deepEqual(on(), ['stremthruStore', 'torrentio', 'comet', 'meteor', 'opensubtitles-v3-plus', 'Pithos']);
+    // The hub's default disconnected while another stays: the default moves to it, and the setup plays through it.
+    assert.equal((await keyless('PUT', '/api/services/AllDebrid', {key: 'ad-second-key'})).status, 200); assert.equal((await keyless('GET', '/api/state')).body.hub.defaults.debrid, 'Real-Debrid');
+    assert.equal((await keyless('DELETE', '/api/services/Real-Debrid')).status, 200); assert.equal((await keyless('GET', '/api/state')).body.hub.defaults.debrid, 'AllDebrid');
+    assert.deepEqual(await sync(), {state: 'ok'}); assert.deepEqual(setup().services, [{id: 'alldebrid', enabled: true, credentials: {apiKey: 'ad-second-key'}}]); assert.ok(on().includes('torrentio'));
+    // The last account disconnected: its key leaves the setup and the built-ins go off, and Pithos plays on.
+    assert.equal((await keyless('DELETE', '/api/services/AllDebrid')).status, 200); assert.deepEqual((await keyless('GET', '/api/state')).body.hub.services, []);
+    assert.deepEqual(await sync(), {state: 'ok'}); assert.deepEqual(setup().services, []); assert.deepEqual(on(), ['opensubtitles-v3-plus', 'Pithos']);
+    // Pithos off too: nothing can play. The setup already there is kept in step (Pithos off in it), and that is said.
+    hub = (await keyless('GET', '/api/state')).body.hub;
+    assert.equal((await keyless('PUT', '/api/hub', {...hub, defaults: {...hub.defaults, sources: hub.defaults.sources.filter(id => id !== pithos.id)}})).status, 200);
+    assert.deepEqual(await sync(), nothing); assert.deepEqual(on(), ['opensubtitles-v3-plus']); assert.equal(fake.creates, before + 1);
+  } finally {
+    await keyless('POST', '/api/hub/delete', {password: 'no debrid here', anyway: true});
     giveBack();
   }
 });

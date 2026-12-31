@@ -300,7 +300,7 @@ await owner.getByRole('heading', {name: 'Choose your servers'}).waitFor(); const
   // Back to the site's own: nothing is kept for the hub, so it follows the site's choice.
   await up.fill(usual); await owner.getByRole('button', {name: 'Use these'}).click();
 }
-await owner.getByRole('heading', {name: /Which account/}).waitFor(); await shot(owner, '2-setup');
+await owner.getByRole('heading', {name: /Where do your streams come from/}).waitFor(); await shot(owner, '2-setup');
 // Every supported debrid service is offered at setup, so someone with only Debrid-Link or EasyDebrid can finish it: picking one names
 // its key and its sign-up page. Back to TorBox, which the rest of the run uses.
 {
@@ -310,6 +310,10 @@ await owner.getByRole('heading', {name: /Which account/}).waitFor(); await shot(
   await owner.getByLabel('EasyDebrid API key').waitFor(); assert.equal(await owner.getByRole('link', {name: 'Get one here'}).getAttribute('href'), 'https://easydebrid.com/');
   for (const [theme, width, height] of SIZES) if (theme === 'dark') await looked(owner, 'setup-debrid', theme, width, height);
   await owner.getByRole('button', {name: 'TorBox', exact: true}).click(); await owner.getByLabel('TorBox API key').waitFor();
+  // A key, a source's link or both (learned:D-AD-6): with neither there is nothing to play from, so it can't go on.
+  assert.ok(await owner.getByRole('button', {name: 'Continue'}).isDisabled(), 'neither a key nor a link');
+  await owner.getByLabel(/A source’s link/).fill('https://pithos.example/manifest.json'); assert.ok(!await owner.getByRole('button', {name: 'Continue'}).isDisabled(), 'a link alone can go on');
+  await owner.getByLabel(/A source’s link/).fill('');
 }
 {const kept = (await (await owner.request.get(BASE + '/api/state')).json()).hub; assert.equal(kept.hostUrl, ''); assert.equal(kept.metaUrl, ''); assert.deepEqual(kept.usual, {aiostreams: UP, aiometadata: UP});}
 await owner.getByLabel('TorBox API key').fill('tb-key-for-test'); await owner.getByRole('button', {name: 'Continue'}).click(); await owner.getByRole('heading', {name: 'What fills Home?'}).waitFor();
@@ -4587,8 +4591,8 @@ await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}
   const sampleUp = sample.locator('#setup-aiostreams');
   await sample.getByRole('heading', {name: 'Choose your servers'}).waitFor(); assert.equal(await sampleUp.inputValue(), 'https://aiostreams.lighthouse.example.net'); assert.equal(await sample.locator('#setup-aiometadata').inputValue(), 'https://aiometadata.lighthouse.example.net');
   await sampleUp.fill('https://aiostreams.example.com/'); await sample.getByRole('button', {name: 'Check and continue'}).click();
-  await sample.getByRole('heading', {name: /Which account/}).waitFor(); await sample.getByRole('button', {name: 'Back'}).click(); assert.equal(await sampleUp.inputValue(), 'https://aiostreams.example.com'); await sample.getByRole('button', {name: 'Use these'}).click();
-  await sample.getByRole('heading', {name: /Which account/}).waitFor(); await sample.getByLabel('TorBox API key').fill('any key'); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByRole('heading', {name: 'What fills Home?'}).waitFor();
+  await sample.getByRole('heading', {name: /Where do your streams come from/}).waitFor(); await sample.getByRole('button', {name: 'Back'}).click(); assert.equal(await sampleUp.inputValue(), 'https://aiostreams.example.com'); await sample.getByRole('button', {name: 'Use these'}).click();
+  await sample.getByRole('heading', {name: /Where do your streams come from/}).waitFor(); await sample.getByLabel('TorBox API key').fill('any key'); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByRole('heading', {name: 'What fills Home?'}).waitFor();
   await sample.getByLabel('TMDB API key').fill('any key'); await sample.getByRole('button', {name: 'Continue'}).click(); await sample.getByRole('heading', {name: /How should it pick/}).waitFor(); await sample.getByRole('button', {name: 'Continue'}).click();
   await sample.getByLabel('Name').fill('Zed'); await sample.getByRole('button', {name: 'Finish'}).click(); await sample.getByRole('heading', {name: 'Zed', exact: true}).waitFor(); await sample.locator('.share-text code').filter({hasText: '#/join/sample-'}).waitFor();
   await at('/'); assert.deepEqual(await sample.locator('.people .person-text strong').allTextContents(), ['Zed']); await at('/activity'); await sample.getByText('Nothing watched yet.').waitFor();

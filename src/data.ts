@@ -1945,8 +1945,10 @@ export const addonWhen = (ms: number, now = Date.now()) => {const at = new Date(
 export const addonToldSaid = (name: string, one: Pick<AddonTrouble, 'what' | 'reason'>) => one.what === 'streams' && one.reason ? `${name} isn’t finding streams. It says: “${one.reason}”`
   : `${name} ${one.what === 'answer' ? 'isn’t answering' : 'isn’t finding streams'}, so it adds nothing to anyone’s streams for now.`;
 export const lateSaid = (name: string) => `Old setups on ${name} couldn’t be removed yet. The hub keeps trying weekly; your keys may still be there.`;
-export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt?: number | null; made?: number; reads?: {share: number; when: string} | null; traktApp?: {since: number; at: number} | null}, now: number): HubNeed[] {
+export function hubNeedsOf(hub: {late?: {host: string; name: string}[]; backupAt?: number | null; made?: number; reads?: {share: number; when: string} | null; traktApp?: {since: number; at: number} | null; plays?: boolean}, now: number): HubNeed[] {
   const time = now / 1000, out: HubNeed[] = [], last = hub.backupAt || hub.made || 0;
+  // Nothing can play for anyone (playsAnywhere; learned:D-AD-6): first, as nobody can watch anything until it is put right.
+  if (hub.plays === false) out.push({key: 'plays', text: NOTHING_PLAYS, to: '#/hub/sources'});
   // The hub's database past 70% of the reads it may make today (worker/reads.ts): first, as it stops everything when it runs out.
   if (hub.reads) out.push({key: 'reads', text: readsSaid(hub.reads.share, hub.reads.when), to: '#/hub/status'});
   if (hub.traktApp && time - hub.traktApp.at < APP_LAST && hub.traktApp.at - hub.traktApp.since >= APP_FOR) out.push({key: 'trakt-app', text: APP_SAID, to: '#/hub/status'});
@@ -2109,8 +2111,34 @@ export const defaultAddons = (): Addon[] => [
   {id: 'torz', name: 'StremThru Torz', note: 'Torrent sources, played through your debrid account.'},
 ];
 /* A built-in source's line on Sources, with the debrid account it plays through there by its service's name (`debrid`: the hub's, a
-   group's or a person's, as that page has it): "Torrent sources, played through TorBox." */
-export const shippedNote = (id: string, debrid: string) => id === 'library' ? 'What is already saved in the debrid account.' : `Torrent sources, played through ${debrid || 'your debrid account'}.`;
+   group's or a person's, as that page has it): "Torrent sources, played through TorBox." With no debrid account connected for that page
+   (`keyed` false: keyedFor, below), it says it plays once one is (learned:D-AD-6). */
+export const shippedNote = (id: string, debrid: string, keyed = true) => !keyed
+  ? id === 'library' ? 'What is already saved in a debrid account. It plays once one is connected.' : 'Torrent sources, played through a debrid account. They play once one is connected.'
+  : id === 'library' ? 'What is already saved in the debrid account.' : `Torrent sources, played through ${debrid || 'your debrid account'}.`;
+/* What can play (owner, 31 Dec: learned:D-AD-6). The built-in sources (Your library and the torrent sources) play through a debrid
+   account, so they count only where one with its key is connected; a source added by its link carries what it needs in its own link,
+   and counts always. A hub needs at least one source that can play, and builds everyone's setups once it has one, debrid key or not.
+   `keyedFor`: a level plays through its own account when that is connected, else through the hub's default when that is (as
+   worker/native.ts, patch and differences, send it). `services`: the accounts connected (Hub.services, the vault's keys on the Worker). */
+export const viaDebrid = (addon: Pick<Addon, 'custom'>) => !addon.custom;
+export const keyedFor = (services: readonly string[], debrid: string | undefined, hubDebrid: string) => (!!debrid && services.includes(debrid)) || services.includes(hubDebrid);
+type Playing = {services: readonly string[]; addons: readonly Addon[]; missing?: readonly string[]; defaults: Pick<Settings, 'sources' | 'debrid'>};
+/* The sources on for one level (its resolved sources and debrid account) that can play there: on, offered by the server, and a source
+   added by link, or a built-in with a debrid key. Your library is always on (locked), so it counts wherever there is a key. */
+export const playingOf = (hub: Playing, settings: Pick<Settings, 'sources' | 'debrid'>): Addon[] => {
+  const keyed = keyedFor(hub.services, settings.debrid, hub.defaults.debrid);
+  return hub.addons.filter(addon => !hub.missing?.includes(addon.id) && (!!addon.locked || settings.sources.includes(addon.id)) && (viaDebrid(addon) ? keyed : true));
+};
+/* Whether anything can play for anyone: the hub's own sources, or any group's or person's (their own over their group's over the hub's). */
+export const playsAnywhere = (hub: Playing, groups: readonly {id: string; settings?: Overrides}[], people: readonly {groupId: string; settings?: Overrides}[]): boolean => {
+  const at = (...levels: (Overrides | undefined)[]) => playingOf(hub, {sources: levels.reduce<string[]>((was, level) => level?.sources ?? was, hub.defaults.sources), debrid: levels.reduce<string>((was, level) => level?.debrid ?? was, hub.defaults.debrid)}).length > 0;
+  return at() || groups.some(group => at(group.settings)) || people.some(person => at(groups.find(group => group.id === person.groupId)?.settings, person.settings));
+};
+/* Said when nothing can play: to whoever runs the hub, where they put it right, and to anyone else, as the manager's to do (worker/api.ts,
+   sync). The hub's own line on Needs a look says the first (hubNeedsOf). */
+export const NOTHING_PLAYS = 'Nothing can play yet. Connect a debrid account under Hub, Sources, or add a source there by its link.';
+export const NOTHING_PLAYS_OTHERS = 'Nothing can play yet. The manager needs to connect a debrid account or add a source.';
 /* What each source did for the hub, as Hub, Sources shows it on each one that is on (worker/found.ts, sourcesFound; learned:D-AD-4,
    D-AD-5): per source id, the plays and downloads it found (`found`), of those the ones no other source had (`only`), and on the
    lookups of a title's versions, how many it was asked on, had streams on, failed on, and was said to have timed out on (`late`);

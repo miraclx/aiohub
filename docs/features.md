@@ -119,6 +119,7 @@ Every feature in one line, grouped as the pages are, each linked to where it’s
 
 - [A debrid account per group or person](sources.md#debrid-accounts): nobody else sees the keys.
 - [Your library](sources.md#your-library): the files already in your debrid account, always one of the sources.
+- [A hub with no debrid account](sources.md#debrid-accounts): a source that plays on its own, added by its link, is enough.
 - [Stream sources and their counts](sources.md#stream-sources-and-their-counts): add a source by its link, and see which ones your plays come from.
 - [A source that stops working is named](sources.md#stream-sources-and-their-counts): one you added stops finding streams, and you hear once.
 - [Playback for everyone](sources.md#playback-for-everyone): quality, and no spoilers in the pictures of episodes not watched yet.

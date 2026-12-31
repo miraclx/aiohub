@@ -1235,7 +1235,7 @@ async function pickFor(env: Env, waiting: Due[], time: number, writes: D1Prepare
      a day's picks reach the apps in one go; any other is seen to now. So a flagged hub is in step by the next run or the one
      after, whoever is still to be picked for.
    - With no flagged hub to see to, the early step takes a hub whose setups are from before an update instead (catchUp, below).
-   - A try that fails (AIOMetadata down, no debrid key yet) rests the hub, longer each time it fails in a row (RESTS, as a step that
+   - A try that fails (AIOMetadata down, nothing that can play yet) rests the hub, longer each time it fails in a row (RESTS, as a step that
      throws does: index.ts), whatever flags it meanwhile: a flag made again sets `tries` back, so the rest is kept beside it
      (rows_cache, SETUPS_OWNER, RESTING: when it may be tried again, and how many failed). Until 4 Dec 2026 such a hub took a run every
      time it came round, about thirty a day. A sync from the site is never held back by it.
@@ -1289,7 +1289,7 @@ async function sendNow(env: Env, hub: string): Promise<boolean> {
    - Never two runs in a row (PACE): each such resend takes a run from the steps after it (index.ts), and the first run after
      an update finds every hub differing. Every other run at most, so that work goes on between them: N hubs are all in step
      about N x 10 minutes after the update, the oldest hub first.
-   - A hub that needs several goes (`more`) carries on at its next turn. One that cannot be brought in step (no debrid key
+   - A hub that needs several goes (`more`) carries on at its next turn. One that cannot be brought in step (nothing can play
      yet, or stuck) is let go at once: its next sync from the site notes the number. One whose servers did not answer is tried
      again an hour later, CATCH_TRIES times in all, then let go the same way.
    True when it took the run. */
@@ -1305,7 +1305,7 @@ async function catchUp(env: Env): Promise<boolean> {
   if (!got) return true;
   await homeChanged(env, hub.id, got);
   if (got.state === 'ok' || got.more) return true;
-  const tries = (read<{tries?: number}>(hub.items || '{}', {}).tries ?? 0) + 1, over = got.state === 'needs-key' || got.state === 'stuck' || tries >= CATCH_TRIES;
+  const tries = (read<{tries?: number}>(hub.items || '{}', {}).tries ?? 0) + 1, over = got.state === 'nothing-plays' || got.state === 'stuck' || tries >= CATCH_TRIES;
   // Why, with any address or id taken out (as the site shows a setup error).
   console.error('setups catch-up', got.state, over ? 'let go' : tries, plain((got as {message?: string}).message));
   if (over) await inStep(env, hub.id).run();

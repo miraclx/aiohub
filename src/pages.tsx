@@ -2,14 +2,14 @@ import {Fragment, useEffect, useRef, useState} from 'react';
 import type {FormEvent, KeyboardEvent, ReactNode} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {ACCENTS, SAMPLE, deviceKind, backgroundNotes, defaultAddons, startsOn, switchesOf, TROUBLE_QUIET, FOR_YOU_KINDS, said, budgetOf, shareLimit, KEEPS_ROWS, isPlace, orderOf, allServices, signUp, defaultRows, defaultSettings, groupRows, isTrakt, newPerson, placed, TRAKT_IDS, withKids, withForYou, START, anyChange, groupChanges, hubChanges, hubHome, ownChanges, placedAfter, whence, onceOn, quietOf, sharesOn, personRows, fromShare, linkedOf, needOf, waitingRows, resolve, newGroupId, traktRows, pillOf, SHELF_TITLES, watchedReach, watchedTitles} from './data';
-import type {Accent, Circle, CircleTv, Device, DeviceKind, Group, HomeChange, Hub, Level, Person, Settings} from './data';
+import type {Accent, Addon, Circle, CircleTv, Device, DeviceKind, Group, HomeChange, Hub, Level, Person, Settings} from './data';
 import {waitsOf} from './graph';
 import type {NodeId} from './graph';
 import {Activity, PeoplePick, Picker, daysAgo, heardNow, span, weeksInBrief} from './activity';
 import {YearCard} from './year';
 import {FindMe, TogetherBar, TogetherCard, WithAsks} from './together';
 import {LEFT_SAID, MDBLIST_REFUSED, MEMBER_KINDS, STARTING_BUDGET, STEP_JOBS, TRAKT_REFUSED, addonTroubleSaid, addonWhen, backSaid, hubNear, hubNearSaid, hubNeedsOf, hubReached, inGroups, leftOf, needsOf, paceSaid, readsToday, refusedOf} from './data';
-import {BUSY_SEEN, leadOf, leadSaid, leadTo, pinWaitSaid, waitSaid} from './data';
+import {BUSY_SEEN, keyedFor, leadOf, leadSaid, leadTo, pinWaitSaid, playingOf, playsAnywhere, waitSaid} from './data';
 import type {AddonTrouble, Lead, Left, Need, OwnNeed} from './data';
 import type {Noted} from './activity';
 import {DragDropProvider} from '@dnd-kit/react';
@@ -17,7 +17,7 @@ import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import {GroupOrder, Grip, HomeEditor, moved} from './home';
 import type {AppRowsRead} from './home';
 import {Bring, BringCard, BringStep, bringing} from './bring';
-import {Catalogs, DailyLimit, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEditor} from './settings';
+import {Catalogs, DailyLimit, ForYouEditor, HomeHint, NumberField, PlaybackEditor, SourcesEditor, sourceFromLink} from './settings';
 import type {EditorProps} from './settings';
 import {addPasskey, beAs, canPasskey, hubCode, leave, leaveAs, outside, own, passkeyOffer, picture, resetIn, usePasskey} from './live';
 import type {Live} from './live';
@@ -681,7 +681,7 @@ function NeedsLook({needs, hub, servers = [], addons = [], live, toast, update}:
   const used = (hub?.today?.apps ?? []).reduce((sum, app) => sum + app.count, 0), whole = hub && budgetOf(hub) > 0 ? budgetOf(hub) + (hub.today?.extra ?? 0) : 0, near = !reached && hubNear(used, whole);
   // The hub's own lines, after its budget's (src/data.ts, hubNeedsOf): its database past 70% of today's reads, old setups still there past
   // 30 days, a backup due (none downloaded in 7).
-  const own = hub ? hubNeedsOf({late: [...new Map((hub.leaving ?? []).filter(one => one.late).map(one => [one.host, {host: one.host, name: one.name || one.host}])).values()], backupAt: hub.jobs?.backupAt, made: hub.jobs?.made, reads: hub.reads?.past ? {share: hub.reads.share, when: resetIn()} : null, traktApp: hub.traktApp}, Date.now()) : [];
+  const own = hub ? hubNeedsOf({late: [...new Map((hub.leaving ?? []).filter(one => one.late).map(one => [one.host, {host: one.host, name: one.name || one.host}])).values()], backupAt: hub.jobs?.backupAt, made: hub.jobs?.made, reads: hub.reads?.past ? {share: hub.reads.share, when: resetIn()} : null, traktApp: hub.traktApp, plays: playsAnywhere(hub, hub.groups, hub.people)}, Date.now()) : [];
   if (!reached && !near && !own.length && !people.length && !servers.length && !addons.length && !after.length) return null;
   return <div className="card needs"><h3>Needs a look</h3><ul>{(reached || near) && <HubBudget line={reached ? hubReached(resetIn(), !!hub?.today?.extra) : hubNearSaid(used, whole, resetIn())} said={hubSaid} live={live} toast={toast} onAdded={setHubSaid}/>}{own.map(line => <li key={line.key}><a href={line.to}>{line.text}</a></li>)}{people.map(person => <li key={person.id}><strong>{person.name}</strong>
     <ul>{needs.filter(need => need.person.id === person.id).map(need => <li key={need.key} className={need.extra || need.left ? 'with-action' : undefined}>{need.extra && added[person.id] ? <span role="status">{added[person.id].said}</span> : <a href={need.to}>{need.text}</a>}{need.extra && <AddToday person={person} live={live} toast={toast} again={!!added[person.id]} onAdded={gave(person)}/>}{need.left && <LeftActions person={person} live={live} toast={toast} update={update}/>}</li>)}</ul></li>)}
@@ -923,7 +923,7 @@ function Connect({page, person, mine}: {page: PageProps; person: Person; mine: b
       {mine && !on && !!last && <button type="button" className="link small wasnt-you" onClick={openPin}>{person.pin ? 'Wasn’t you? Change your PIN' : 'Wasn’t you? Set a PIN'}</button>}</div></div>
     {on && <button type="button" className="ghost small" disabled={busy} aria-label={`Switch profile on ${tv.name}`} onClick={() => switchProfile(tv)}>Switch profile</button>}</li>;})}</ul></div>;
   return <div className="connect-page">
-    {!person.ready && <div className="notice"><span>{mine ? 'Your' : `${person.name}’s`} apps can’t sign in yet. {mine && !hub.manager ? 'It’s still being set up. If this lasts, let the manager know.' : 'It is being set up on the hub’s servers; if this stays, check that a debrid account is connected under Hub, Sources.'}</span></div>}
+    {!person.ready && <div className="notice"><span>{mine ? 'Your' : `${person.name}’s`} apps can’t sign in yet. {mine && !hub.manager ? 'It’s still being set up. If this lasts, let the manager know.' : 'It is being set up on the hub’s servers; if this stays, check that Hub, Sources has something that can play.'}</span></div>}
     <section className="connect-apps">
       <div className="section-head"><div><h2>Getting into the apps</h2><p className="muted">{`${mine ? 'Your' : `${person.name}’s`} login for any app, Quick Connect for a TV, and which app to get for each screen.`}</p></div></div>
       <h3 className="sub first">{Whose} app login</h3>
@@ -1019,7 +1019,10 @@ function Accounts({page, person, mine, base}: {page: PageProps; person: Person; 
     {/* What they watched elsewhere, brought into their history here (src/bring.tsx). */}
     <BringCard page={page} person={person} mine={mine} base={base}/>
     {/* A member is not told which service streams come through (no servers or debrid in their words: owner, 11 Dec). */}
-    <p className="muted small foot">{mine && !hub.manager ? 'Streams are taken care of by the manager. Nothing to set up.' : `Streams play through the shared ${resolve(hub, group, person).values.debrid} account. Nothing to set up.`}</p>
+    {/* The account their streams play through, when they have one; else the sources that play for them without one (learned:D-AD-6). */}
+    <p className="muted small foot">{mine && !hub.manager ? 'Streams are taken care of by the manager. Nothing to set up.' : (values => keyedFor(hub.services, values.debrid, hub.defaults.debrid)
+      ? `Streams play through the shared ${hub.services.includes(values.debrid) ? values.debrid : hub.defaults.debrid} account. Nothing to set up.`
+      : playingOf(hub, values).length ? 'Streams come from the hub’s sources that play without a debrid account. Nothing to set up.' : 'Nothing can play here yet. Connect a debrid account or add a source under Hub, Sources.')(resolve(hub, group, person).values)}</p>
   </section>;
 }
 /* Trakt: one connection, the hub's own. Connecting gives the Trakt rows on Home and nothing else. Connecting is Trakt's own
@@ -2868,7 +2871,7 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
   const [mine] = useState(offer?.hub ?? ''), [proof] = useState(offer?.proof ?? '');
   const [tmdb, setTmdb] = useState(''), [lists, setLists] = useState('');
   const [typed, setCode] = useState(''), code = linkCode || typed, [busy, setBusy] = useState(false);
-  const [step, setStep] = useState(signedIn ? 1 : 0), [pass, setPass] = useState(''), [service, setService] = useState(hub.services[0] ?? 'TorBox'), [key, setKey] = useState(''), [quality, setQuality] = useState<Settings['quality']>('balanced'), [first, setFirst] = useState(''), [groupName, setGroupName] = useState('Family');
+  const [step, setStep] = useState(signedIn ? 1 : 0), [pass, setPass] = useState(''), [service, setService] = useState(hub.services[0] ?? 'TorBox'), [key, setKey] = useState(''), [link, setLink] = useState(''), [source, setSource] = useState<Addon | null>(null), [quality, setQuality] = useState<Settings['quality']>('balanced'), [first, setFirst] = useState(''), [groupName, setGroupName] = useState('Family');
   const back = <button type="button" className="ghost" onClick={() => setStep(step - 1)}>Back</button>;
   const work = (job: Promise<unknown>, then: () => void) => {setBusy(true); void job.then(then, fail(toast)).finally(() => setBusy(false));};
   // The two servers (learned:D-FO-3): no site names one of its own unless whoever runs it set one (AIOSTREAMS_ORIGIN, AIOMETADATA_ORIGIN:
@@ -2927,13 +2930,17 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
       <p className="muted small">Public servers are run by volunteers. <a className="link" href="https://aiostreams.org/getting-started/public-instances" target="_blank" rel="noreferrer">More public AIOStreams servers</a> · <a className="link" href="https://uptime.ibbylabs.dev" target="_blank" rel="noreferrer">Are they up?</a></p>
       <div className="split"><button className="primary big" disabled={busy || picking || !up.trim() || !meta.trim()}>{busy ? 'Checking…' : unchanged ? 'Use these' : 'Check and continue'}</button></div>
     </form>}
-    {at === 'Streams' && <form className="stack" onSubmit={event => {event.preventDefault(); setStep(step + 1);}}>
-      <h1>Which account do your streams come from?</h1><p className="muted">One account powers everyone. People you add never see the key. More can be connected later.</p>
+    {/* A debrid account, a source added by its link, or both: the hub needs one thing that can play (learned:D-AD-6). The link is read
+        here, so one that is no manifest's is said before going on, and kept for the last step, which adds it with the first person. */}
+    {at === 'Streams' && <form className="stack" onSubmit={event => {event.preventDefault(); if (!link.trim()) return setStep(step + 1); work(sourceFromLink(link, 'hub').then(found => {setSource(found);}), () => setStep(step + 1));}}>
+      <h1>Where do your streams come from?</h1><p className="muted">A debrid account plays torrent sources for everyone, and some sources play with no account at all. Give a key, a source’s link, or both. People you add never see either, and more can be added later under Hub, Sources.</p>
       <div className="choices">{allServices.map(item => <button key={item} type="button" aria-pressed={service === item} className={service === item ? 'on' : ''} onClick={() => setService(item)}>{item}</button>)}</div>
       <p className="muted small">Stored encrypted and passed only to your hub’s own setup on AIOStreams.</p>
       <label htmlFor="setup-key">{service} API key</label><input id="setup-key" type="password" value={key} onChange={event => setKey(event.target.value)} autoComplete="off" placeholder="Paste it here"/>
       <p className="muted small">No {service} account yet? <a className="link" href={signUp[service]} target="_blank" rel="noreferrer">Get one here</a>{service === 'TorBox' || service === 'Real-Debrid' ? ' (a referral link: it supports whoever runs this site).' : '.'}</p>
-      <div className="split">{back}<button className="primary big" disabled={busy || !key.trim()}>Continue</button></div>
+      <label htmlFor="setup-source">A source’s link <span className="muted">(optional with a key)</span></label><input id="setup-source" value={link} onChange={event => {setLink(event.target.value); setSource(null);}} placeholder="https://…/manifest.json" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} inputMode="url"/>
+      <p className="muted small">The https link to a source’s manifest.json. A source like this plays on its own, with no debrid account.</p>
+      <div className="split">{back}<button className="primary big" disabled={busy || (!key.trim() && !link.trim())}>{busy ? 'Checking…' : 'Continue'}</button></div>
     </form>}
     {at === 'Home' && <form className="stack" onSubmit={event => {event.preventDefault(); work(live.call('PUT', '/api/keys/tmdb', {key: tmdb}).then(() => lists.trim() ? live.call('PUT', '/api/keys/mdblist', {key: lists}) : undefined), () => setStep(step + 1));}}>
       <h1>What fills Home?</h1><p className="muted">The rows people see when they open their apps are built from two free catalogs. Both keys stay with your hub.</p>
@@ -2954,12 +2961,15 @@ export function SetupPage({hub, go, update, toast, live, signedIn, needCode, lin
       const person = newPerson({...hub, people: []}, text, group.id);
       const finish = () => {
         update(next => {
-          next.defaults = {...defaultSettings(), quality, debrid: service}; next.rows = defaultRows(); next.home = []; next.groups = [group]; next.people = [person];
+          // The source given by its link is on for everyone, beside the built-ins, which play once a debrid key is there.
+          const usual = defaultSettings();
+          next.defaults = {...usual, quality, debrid: service, ...(source ? {sources: [...usual.sources, source.id]} : {})}; next.rows = defaultRows(); next.home = []; next.groups = [group]; next.people = [person];
+          if (source && !next.addons.some(addon => addon.id === source.id)) next.addons.push(source);
         });
         toast('You’re set up'); go(`/person/${person.id}/settings`);
       };
-      // The key is stored first, on its own, so it never rides along with an ordinary save.
-      work(live.call('PUT', `/api/services/${encodeURIComponent(service)}`, {key}).then(() => live.reload()), finish);
+      // The key is stored first, on its own, so it never rides along with an ordinary save. With only a source's link, there is no key.
+      work(key.trim() ? live.call('PUT', `/api/services/${encodeURIComponent(service)}`, {key}).then(() => live.reload()) : Promise.resolve(), finish);
     }}>
       <h1>Who’s first?</h1><p className="muted">Add yourself or someone you’re sharing with. People sit in groups that share a Home and playback; more of both can come later.</p>
       <label htmlFor="setup-group">Group</label><input id="setup-group" value={groupName} onChange={event => setGroupName(event.target.value)} autoComplete="off"/>

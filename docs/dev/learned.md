@@ -4882,6 +4882,40 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `scripts/record-sample.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), What each stream source did; [running-your-hub.md](../running-your-hub.md); [PRIVACY.md](../../PRIVACY.md), Stream lookups.
 
+### D-AD-6 A hub needs one source that can play, debrid key or not
+- Decided: 31 Dec, by the owner, asked "should I fix the hub so one with only keyless sources like Pithos works without debrid?
+  Today the hub refuses to build any setup without a debrid key, even when nothing needs one": "ah yeah this makes sense". The rule
+  as written below, and everything past "a hub with only keyless sources builds and plays", is mine, built on that yes.
+- Seen (read from source, 31 Dec): every sync stopped at the hub's default debrid account with no key ("Connect TorBox under Hub,
+  Sources, so there is something to play from."), before any setup on either server, so a hub whose only source was one added by its
+  link (Pithos, a MovieBox source that needs no account) could not set anyone up, Home included. Nothing else needed the key: a source
+  added by its link carries whatever it needs in its own link, and AIOStreams takes a setup with no debrid service.
+- Rule (mine):
+  - What can play: a source added by its link, always; a built-in (Your library, Torrentio, Comet, Meteor, StremThru Torz), only
+    where a debrid account is connected for that level, its own or else the hub's default (src/data.ts, keyedFor, playingOf). The
+    hub needs one that can play for someone: the hub, a group or a person (playsAnywhere).
+  - With one, everyone's setups are built. With no key the AIOStreams setup holds no debrid service, and every built-in is in it,
+    off; a variant turns them on only for a level with a key of its own (native.ts, patch, differences). Each person's record of the
+    sources on for them leaves the built-ins out without a key (sourcesOn), so Sources counts no lookups for them.
+  - With none, nothing is made on a server and a sync answers `nothing-plays`: "Nothing can play yet. Connect a debrid account under
+    Hub, Sources, or add a source there by its link.", to anyone else "Nothing can play yet. The manager needs to connect a debrid
+    account or add a source." Setups made already are still kept in step first (a key just disconnected leaves them, and a source just
+    switched off goes off), then it is said. Needs a look says the first line on top, to Hub, Sources, and it is sent once as the
+    hub's other lines are.
+  - The first-time setup's step is **Where do your streams come from?**: a debrid key, a source's link (read from its manifest before
+    going on, then on for everyone), or both; one of them to go on.
+  - Every account can be disconnected, the last one too: its confirmation says Your library and the torrent sources stop, and names
+    what plays on, or says nothing can play. A key connected while the hub's default names an account that isn't connected becomes
+    the default, so the built-ins come on with it; the default disconnected while another stays moves to the first that stays.
+  - No SETUPS_VERSION bump: a hub with a key writes exactly what it did, and a hub with none had no setup to change.
+- Not changed: the Balanced and Fast searches stop early on what Your library has (native.ts, SEARCH); with no key that preset is
+  off, so they wait for the sources that are on, up to their caps (8 and 10 seconds), as for a library that is slow.
+- Code: `src/data.ts` (viaDebrid, keyedFor, playingOf, playsAnywhere, NOTHING_PLAYS, shippedNote, hubNeedsOf), `worker/native.ts`
+  (patch, differences, sourcesOn, setups, NOTHING), `worker/api.ts` (service, needsNow, sync), `worker/streams.ts` (countingOf),
+  `worker/foryou.ts` (catchUp), `src/settings.tsx` (SourcesEditor, heldBy, sourceFromLink), `src/pages.tsx` (SetupPage, NeedsLook,
+  Accounts), `src/App.tsx`, `src/sample/fake.ts`, `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), Debrid accounts; [sources.md](../sources.md#debrid-accounts).
+
 ## Bring your history
 
 ### D-HI-1 What someone watched in another app comes into their own setup through the hub, theirs alone

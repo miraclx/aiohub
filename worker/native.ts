@@ -1,7 +1,7 @@
 // The hub's own setup on the streaming server (AIOStreams): created once per hub, then kept in step with what the site holds.
 // The hub only ever talks to a setup it created itself, whose id and password it keeps in the vault. Nothing here names an id in an
 // error or a log line. Each request shape was proven by script against a live server first.
-import {CERTS, LANGUAGES, POPULAR, REVIEW_KIND, TRAKT_IDS, current, defaultAddons, reaches, hubHome, folderFits, isPlace, isShared, isSharedList, labelText, offOf, onceOn, partId, rowsOf, serviceOf, settingsOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids} from '../src/data';
+import {CERTS, LANGUAGES, NOTHING_PLAYS, NOTHING_PLAYS_OTHERS, POPULAR, REVIEW_KIND, TRAKT_IDS, current, defaultAddons, keyedFor, playsAnywhere, reaches, hubHome, folderFits, isPlace, isShared, isSharedList, labelText, offOf, onceOn, partId, rowsOf, serviceOf, settingsOf, sharesFor, suggestionOf, tilesOf, watchedTitles, withKids} from '../src/data';
 import {start as startLevel, startAll} from './level';
 import type {Addon, HomeChange, Kept, Kind, Limit, Part, Row, Settings, Shared} from '../src/data';
 import {homeAbove} from './homes';
@@ -52,9 +52,10 @@ export const SOURCE_SAID: Record<string, string> = Object.fromEntries(Object.ent
 export const sourceNames = (addon: {id: string; name: string; custom?: boolean}): string[] => addon.custom ? [addon.name] : SOURCE[addon.id] ? [SOURCE[addon.id].name, SOURCE_SAID[SOURCE[addon.id].name]] : [];
 /* The stream sources on for a level whose sources are `ids`, as its setup has them (patch, differences): Your library always, each
    built-in the server offers (not in `missing`), and each source added by a link. For what each did on a lookup (streams.ts,
-   SOURCE_COUNTS; learned:D-AD-5). */
-export const sourcesOn = (ids: string[], addons: {id: string; custom?: unknown; url?: unknown}[], missing: string[] = []): string[] =>
-  [...new Set(['library', ...ids])].filter(id => SOURCE[id] ? !missing.includes(id) : addons.some(addon => addon.id === id && !!addon.custom && !!addon.url));
+   SOURCE_COUNTS; learned:D-AD-5). The built-ins only with a debrid key for the level (`keyed`): without one they are off in its setup
+   (learned:D-AD-6). */
+export const sourcesOn = (ids: string[], addons: {id: string; custom?: unknown; url?: unknown}[], missing: string[] = [], keyed = true): string[] =>
+  [...new Set(['library', ...ids])].filter(id => SOURCE[id] ? keyed && !missing.includes(id) : addons.some(addon => addon.id === id && !!addon.custom && !!addon.url));
 // The Home entry a hub once kept in its AIOStreams setup, and the start of the ids of the rows shown from it (see patch).
 const HOME = 'h01', ADDON = `${HOME}e3b0`;
 // `sent`: on the server in use, while others are listed, a hash of its setup as last read (hand edits in its Advanced page and all), so a
@@ -69,8 +70,10 @@ interface Preset {type: string; instanceId: string; enabled: boolean; options: R
 interface Stored {services?: unknown; presets?: Preset[]; formatter?: unknown; jellyfin?: {primary?: unknown; personas?: Persona[]; segments?: boolean}; [key: string]: unknown}
 // `changed`: at least one setup was written (made or saved again) on AIOStreams or AIOMetadata. For the hub itself (notice.ts);
 // never part of what a page is answered. `others`: what anyone but the hub's manager is told instead of `message`, where that asks
-// for something only the manager can do (they alone open Hub, Sources): api.ts, sync.
-export interface Synced {state: 'ok' | 'partial' | 'needs-key' | 'stuck' | 'error'; message?: string; others?: string; more?: boolean; changed?: boolean}
+// for something only the manager can do (they alone open Hub, Sources): api.ts, sync. `nothing-plays`: no source can play for anyone
+// (learned:D-AD-6), said once the setups that are there are in step, or at once when there are none to keep in step.
+export interface Synced {state: 'ok' | 'partial' | 'nothing-plays' | 'stuck' | 'error'; message?: string; others?: string; more?: boolean; changed?: boolean}
+const NOTHING: Synced = {state: 'nothing-plays', message: NOTHING_PLAYS, others: NOTHING_PLAYS_OTHERS};
 
 const basic = (home: Home) => ({authorization: `Basic ${btoa(`${home.uuid}:${home.password}`)}`, accept: 'application/json', 'user-agent': 'AIOHub/1.0'});
 const short = () => [...crypto.getRandomValues(new Uint8Array(2))].map(n => n.toString(16).padStart(2, '0')).join('').slice(0, 3);
@@ -188,16 +191,18 @@ const extrasOf = (data: HubData) => data.addons.filter(addon => addon.custom && 
 interface Variant {id: string; name: string; enabled: boolean; script: string}
 const OURS = 'hub-';
 // (What this writes is part of every setup: a change to it with no stored setting changing needs SETUPS_VERSION bumped, below.)
-function patch(stored: Stored, data: HubData, key: string, people: {id: string; name: string; tracks?: boolean}[], variants: Variant[] = [], tmdb: string | null = null, subsource: string | null = null) {
+// `key`: the debrid key of the hub's default account, null with none connected: then the setup holds no debrid service and the built-in
+// sources, which play through one, are off; a source added by its link plays all the same (learned:D-AD-6).
+function patch(stored: Stored, data: HubData, key: string | null, people: {id: string; name: string; tracks?: boolean}[], variants: Variant[] = [], tmdb: string | null = null, subsource: string | null = null) {
   if (tmdb) stored[tmdb.length > 40 ? 'tmdbAccessToken' : 'tmdbApiKey'] = tmdb;
-  stored.services = [{id: SERVICE[data.defaults.debrid], enabled: true, credentials: {apiKey: key}}];
+  stored.services = key ? [{id: SERVICE[data.defaults.debrid], enabled: true, credentials: {apiKey: key}}] : [];
   // Every source the hub knows is kept in the setup, on or off, so a group or a person can switch one on for themselves.
   const wanted = new Set(['library', ...data.defaults.sources]), presets = stored.presets ?? [];
   for (const [id, source] of Object.entries(SOURCE)) {
     if (data.missing?.includes(id)) continue; // this server does not offer it
     const found = presets.find(item => item.type === source.type);
-    if (found) found.enabled = wanted.has(id);
-    else presets.push({type: source.type, instanceId: short(), enabled: wanted.has(id), options: {name: source.name, timeout: 30000, resources: ['stream'], mediaTypes: [], ...source.options}});
+    if (found) found.enabled = !!key && wanted.has(id);
+    else presets.push({type: source.type, instanceId: short(), enabled: !!key && wanted.has(id), options: {name: source.name, timeout: 30000, resources: ['stream'], mediaTypes: [], ...source.options}});
   }
   // Nobody browses through AIOStreams: it only finds streams. A Home entry the hub once kept there (its id is HOME), and the
   // rows it showed from it, are switched off wherever they are still found.
@@ -264,8 +269,10 @@ function differences(above: Settings, own: Settings, keys: Map<string, string>, 
   say('sortCriteria.global', (a.sortCriteria as {global: unknown}).global, (b.sortCriteria as {global: unknown}).global); say('dynamicAddonFetching', a.dynamicAddonFetching, b.dynamicAddonFetching);
   say('bitrate', a.bitrate, b.bitrate); say('preferredEncodes', a.preferredEncodes, b.preferredEncodes);
   say('formatter', label(above), label(own));
+  // The built-ins play through a debrid account: on only where the level has one connected, its own or else the hub's (learned:D-AD-6).
+  const connected = [...keys.keys()], keyedAbove = keyedFor(connected, above.debrid, above.debrid), keyedOwn = keyedFor(connected, own.debrid, above.debrid);
   for (const [id, source] of Object.entries(SOURCE)) {
-    const was = id === 'library' || above.sources.includes(id), is = id === 'library' || own.sources.includes(id);
+    const was = keyedAbove && (id === 'library' || above.sources.includes(id)), is = keyedOwn && (id === 'library' || own.sources.includes(id));
     if (was !== is) lines.push(`${is ? 'enable' : 'disable'} presets[type="${source.type}"]`);
   }
   const account = keys.get(own.debrid);
@@ -322,7 +329,9 @@ async function create(env: Env, hub: string, config: Stored, service: string, ta
     // AIOStreams tries the debrid key while checking a new setup; a key it cannot use is by far the usual reason for a refusal.
     const why = unkeyed(answer.status === 429 ? '' : ((await answer.json().catch(() => null)) as {error?: {message?: string}} | null)?.error?.message ?? '', config);
     if (answer.status === 429) return {state: 'error', message: 'AIOStreams is not taking new setups right now. Try again in an hour.'};
-    if (/401|403|unauthori[sz]ed|forbidden/i.test(why)) return {state: 'error', message: `${service} did not accept the key. Replace it under Hub, Sources.`, others: `${service} did not accept the hub’s key, so nothing can play yet. The manager needs to replace it.`};
+    // (Only a setup with a debrid service in it has a key to refuse: one with none, a hub playing from sources added by link alone, says
+    // the refusal as any other: learned:D-AD-6.)
+    if (Array.isArray(config.services) && config.services.length && /401|403|unauthori[sz]ed|forbidden/i.test(why)) return {state: 'error', message: `${service} did not accept the key. Replace it under Hub, Sources.`, others: `${service} did not accept the hub’s key, so nothing can play yet. The manager needs to replace it.`};
     console.error('create refused', answer.status, plain(why));
     return {state: 'error', message: 'AIOStreams refused the setup. Nothing was created; it will be tried again on your next change.'};
   }
@@ -1252,8 +1261,12 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   const played = new Set(whoPlayed.filter(row => row.played === 1).map(row => row.id)), fetched = new Set(whoPlayed.filter(row => row.played !== null).map(row => row.id));
   const vault = vaultFrom(secretRows.results), accounts = new Map<string, string>();
   for (const name of data.services) {const account = SERVICE[name] ? await held<string>(env, vault, hub.id, HUB_OWNER, `debrid:${name}`) : null; if (account) accounts.set(name, account);}
-  const key = accounts.get(service);
-  if (!key) return {state: 'needs-key', message: `Connect ${service} under Hub, Sources, so there is something to play from.`, others: `Nothing can play yet: the manager needs to connect ${service}.`};
+  const key = accounts.get(service) ?? null;
+  // Whether anything can play for anyone (learned:D-AD-6): a source added by its link, or a built-in with a debrid key. With nothing, no
+  // setup is made; setups made already are still kept in step (a key just disconnected leaves them), and then it is said.
+  const plays = playsAnywhere({...data, services: [...accounts.keys()]}, (groupRows.results as {id: string; data: string}[]).map(row => ({id: row.id, settings: (JSON.parse(row.data) as {settings?: Partial<Settings>}).settings})),
+    (personRows.results as {grp: string; data: string}[]).map(row => ({groupId: row.grp, settings: (JSON.parse(row.data) as {settings?: Partial<Settings>}).settings})));
+  if (!plays && !vault.has(`${HUB_OWNER}/players`)) return NOTHING;
   const top: Want = {rows: hubHome(data), settings: settingsOf(data.defaults)}, watching = new Map<string, string>();
   // A key kept while its person moves where progress is kept (places.ts) records nothing and hides nothing: they are still on Here,
   // or on their way back to it, and ticks Here then never echo into MDBList.
@@ -1429,7 +1442,7 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
     // Whether each person's streams go through their variant, now that AIOStreams holds it (streams.ts reads it with their token), and
     // which sources are on for them there (sourcesOn: for what each did on their lookups).
     for (const person of people) {
-      const kept = streamed.get(person.id)!.kept, variant = variants.some(item => item.id === variantOf(person.id)), on = sourcesOn(person.want.settings.sources, extras, data.missing);
+      const kept = streamed.get(person.id)!.kept, variant = variants.some(item => item.id === variantOf(person.id)), on = sourcesOn(person.want.settings.sources, extras, data.missing, keyedFor([...accounts.keys()], person.want.settings.debrid, service));
       if (!!kept.variant !== variant || JSON.stringify(kept.on) !== JSON.stringify(on)) writes.push(await putSecret(env, hub.id, person.id, STREAMS, {...kept, variant, on}));
     }
     if (writes.length) await env.DB.batch(writes);
@@ -1453,11 +1466,12 @@ async function setups(site: Env, hub: {id: string; data: string}, origin: string
   }
   // AIOStreams said what is wrong there: that is what this answers, the rest having been done all the same.
   if ('state' in up) return up;
-  if (note || more) return {state: 'partial', message: note, ...(more ? {more: true} : {})};
+  // Nothing can play: said over any other note once nothing more is left to do (learned:D-AD-6).
+  if (note || more) return !plays && !more ? NOTHING : {state: 'partial', message: note, ...(more ? {more: true} : {})};
   // Every setup is in step, so none finds streams through the AIOStreams setup the hub moved away from: it is left behind now.
   const was = streamsMoved || vault.has(`${HUB_OWNER}/players-was`) ? await getSecret<Home>(env, hub.id, HUB_OWNER, 'players-was') : null;
   if (was?.at) await env.DB.batch([await leftOf(env, hub.id, HUB_OWNER, {...was, at: was.at}, 'players'), env.DB.prepare("DELETE FROM secrets WHERE hub = ? AND owner = ? AND kind = 'players-was'").bind(hub.id, HUB_OWNER)]);
-  return {state: 'ok'};
+  return plays ? {state: 'ok'} : NOTHING;
 }
 
 /* Each person's own Jellyfin server on AIOMetadata. Worked out again on every sync from the hub, their group and themselves, and
