@@ -26,7 +26,7 @@ Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL dow
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
 limits, NT notifications, ST the manager's Status page, WT watching together, PB playback across someone's devices, AU audio, UI the words on the site and in
-notifications, GR the source graph, AD stream addons, TS the test suite, VR the right file first, QL picture quality, YR a year in review, RC recommending rows) and a number. Confidence: measured
+notifications, GR the source graph, AD stream addons, TS the test suite, VR the right file first, QL picture quality, YR a year in review, RC recommending rows, TV the TV look in the AIOStreams apps) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -5360,3 +5360,52 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Bring your history; [trakt-and-mdblist.md](../trakt-and-mdblist.md#bring-your-history);
   [PRIVACY.md](../../PRIVACY.md), History brought from other apps.
+
+## The TV look
+
+### L-TV-01 The AIOStreams app wears the stylesheet its server info names, under the person's own
+- Tags: players, AIOStreams app, TV
+- Seen, in the app (the desktop app's web build, "d38ecf2c (2026-12-25)", read as data) and in AIOStreams' server (its Jellyfin
+  `system.ts`, source of 9 Dec):
+  - The server puts its manager's app CSS in `aiostreams.css` of `/System/Info/Public` (null when unset; not Branding's CustomCss,
+    which stock Jellyfin apps apply too), and `/System/Info` is the same answer with more. AIOMetadata's Jellyfin answers carry an
+    `aiostreams` object too.
+  - The app reads `/System/Info/Public` alone for it, with the sign-in once signed in and with a circle's gate token while it asks
+    who's watching, and keeps the answer 5 minutes (staleTime 300000). It puts the CSS in a `<style data-ui="server-css">` in the
+    page's head while "Use this server's CSS" (Settings → Theme; kept per profile and device) is on, which it is unless turned off.
+    The person's own Custom CSS goes in after it, so theirs wins. Its help says: "This server styles the app for everyone. Your own CSS
+    applies on top of it."
+  - An answer with no `aiostreams` object marks the server as stock Jellyfin, and the app then plays a version's file through
+    `/Videos/{id}/stream` instead of its own address.
+  - TV layout is Settings → Interface → TV layout: Automatic, On or Off ("Automatic uses it on TVs and games consoles. The app
+    reloads to change it."). A TV that opens the app in its browser, a VIDAA TV for one, is not found by Automatic.
+  - Before this change, a circle's gate token was answered `{"Items": []}` for server info, as for any read (front.ts), so an app
+    asking who's watching had no server name, features or CSS from the hub.
+- Confidence: read from the app's bundle and the server's source; the look itself was checked in the app's web build against a
+  stand-in server (before and after, 15 screens), not yet on a real TV through a hub.
+- Led to: D-TV-1.
+- Code: `worker/tvlook.ts`, `worker/front.ts`
+- Re-check: after an AIOStreams app update (the field's name, the toggle, the TV root the sheet's rules start with).
+
+### D-TV-1 Every AIOStreams app on a hub gets the TV look, from the hub, with nobody doing anything
+- Decided: 31 Dec, by the owner, after going through the before-and-after page of 15 screens: "it's impressive nice". Handed out by
+  the hub to every app on every hub, per the coordinator's brief the same day. The owner also wants the design perfected before it
+  goes live, so the sheet's content is to be revised after a design review; how it goes out is this entry.
+- Rule:
+  - One stylesheet, `worker/tv.css`, the whole of the look: swapped without touching code. It goes out minified (comments and the
+    spaces it does not need taken out), led by a tag made from its content (`/*aiohub-tv <8 hex>*/`, FNV-1a; the answer's
+    `x-hub-tv-look` header says it too), so the tag changes whenever the sheet does.
+  - Every server info answer carries it as `aiostreams.css`: `/System/Info/Public` before sign-in and signed in, the copy that
+    stands in for a silent server, and `/System/Info`. A circle's gate token is answered server info as an app with no sign-in is,
+    by the hub's one server id, its token sent nowhere.
+  - Mine, building it: it is added last, after the step that drops strings naming their server (so that step never sees it) and
+    after the public answer is kept, so the kept copy holds none and a deploy's sheet goes out at once, kept answers too (a version
+    key on the kept copy is not needed). Their server's own CSS stays, and ours follows it, so where both style the same thing on a
+    TV ours wins and the rest of theirs is as before; with the look off it is theirs alone, as before. An answer with no
+    `aiostreams` object is left as it is, as making one up would tell the app the server is AIOStreams' (L-TV-01). No feature
+    flag is added.
+  - `TV_LOOK` set to `off` hands out none; the apps drop it at their next look, within about 5 minutes. As a secret it needs no
+    deploy.
+- Code: `worker/tvlook.ts`, `worker/tv.css`, `worker/front.ts` (unsigned, the gate branch, the kept stand-in, the last step),
+  `worker/util.ts` (Env, TV_LOOK), `wrangler.jsonc` (rules), `tests/api.test.mjs`, `tests/entry.ts`
+- Home: [apps.md](../apps.md#on-a-tv), [configuration.md](../configuration.md), [features.md](features.md), Playing.

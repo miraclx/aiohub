@@ -77,6 +77,19 @@ profile.
 
 What you watched elsewhere, on Trakt for one, isn’t in it; it’s in **Recently Watched** on your Home.
 
+### On a TV
+
+On a TV, the AIOStreams apps wear your hub’s TV look, made to be read from the sofa. Whatever the remote is on lifts a little and
+wears a white ring, so you always know where you are. Words are bigger, and nothing sits in the edge of the screen, where some TVs
+cut it off. The hub hands it to every app by itself: nobody installs anything. Phones, tablets and computers keep the look they had.
+
+It shows whenever the app’s TV layout is on. On Android TV the app turns it on by itself. On a TV that opens the app in its web
+browser, a VIDAA TV for one, turn it on once on that TV: in the app, Settings → Interface → TV layout → On. The app reloads in the
+TV look.
+
+Rather have the app’s own look on a device? In the app, Settings → Theme, turn off Use this server’s CSS. Your own Custom CSS, if
+you have any, applies either way.
+
 ## A browser
 
 **Connect → Where to watch** has **Watch in a browser**, if your site offers it. Pressing it opens the player and copies

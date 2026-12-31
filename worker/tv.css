@@ -1,0 +1,378 @@
+/* AIOHub TV look for the AIOStreams app.
+   A server stylesheet: the hub hands it out as `aiostreams.css` in /System/Info/Public and /System/Info (worker/tvlook.ts), and
+   every app that keeps "Use this server’s CSS" on (the default) wears it. This file is the whole of it: replace it and deploy, and
+   the hub serves the new one, minified, tagged by its content. Nothing here touches phones, tablets or computers: every rule starts
+   with the TV root below, which the app sets only while its TV layout is on (Settings > Interface > TV layout).
+     html[data-tv]       the app’s TV layout is on (forced on, or found by itself on Android TV, Apple TV, LG, Samsung, Xbox)
+     html[data-nav^=tv]  its TV navigation (rail or top tabs) is showing
+   Rules lean only on the app’s documented hooks (data-ui parts, data-name values, variables, UI-<Component> classes), never on
+   its utility classes, which change from version to version. No CSS nesting and no :has(), so older TV browsers read it all.
+
+   The idea, from across the room:
+   1. One thing is in focus, and you can always see which: it lifts, grows a little, and wears a white ring and a soft glow.
+   2. Nothing sits in the TV’s edge: 5% kept clear on every side, the way TV makers ask.
+   3. Words are big enough to read from the sofa.
+   4. Few heavy effects: no frosted glass and no hover zoom, so a cheap TV box stays smooth. */
+
+:is(html[data-tv], html[data-nav^="tv"]) {
+  /* The focus colour the app draws its own rings in: white reads on any artwork, any theme. (A whole colour, not R G B.) */
+  --ring: rgb(255 255 255);
+  /* The edge kept clear (5% of a 1280-wide TV page across, 5% of 720 down). */
+  --tv-safe-x: 4rem;
+  --tv-safe-y: 2.25rem;
+  /* How a focused thing lifts. */
+  --tv-lift: 1.07;
+  --tv-glow: 0 0.75rem 2rem rgb(0 0 0 / 0.65), 0 0 1.5rem rgb(255 255 255 / 0.18);
+  --tv-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+/* A TV browser that lays the page out 1920 wide (some sideloaded web tiles do) would show everything at two-thirds size.
+   Sizes in the app are in rem, so one bigger root size brings it back to the size a 1280-wide page has. */
+@media (min-width: 1600px) {
+  :is(html[data-tv], html[data-nav^="tv"]) { font-size: 150%; }
+}
+
+/* ---------- Heavy effects off ---------- */
+
+/* Frosted glass is redrawn on every frame something moves under it: the costliest effect on a TV box. Surfaces keep their colour. */
+:is(html[data-tv], html[data-nav^="tv"]) * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+/* The artwork’s own zoom on focus or hover: the card itself lifts instead (below), one moving layer, not two. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="artwork"] {
+  transform: none !important;
+}
+
+/* ---------- Focus on cards: lift, ring, glow ---------- */
+
+/* Rows cut off what lies past their edges; give a lifted card room above, below and at the start, so its ring and glow
+   are never cut. (Room made with padding, taken back with a negative margin, so nothing moves. The row still scrolls as
+   before: its scrolling needs it to keep cutting off, so it does.) */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="media-row"] .UI-Carousel__content {
+  padding-block: 1.5rem;
+  margin-block: -1.5rem;
+  padding-inline-start: 0.875rem;
+  margin-inline-start: -0.875rem;
+  scroll-padding-inline-start: 0.875rem;
+}
+
+/* Every card’s picture (posters, wide cards, episodes, cast): rounder, and ready to lift. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-focus-frame] {
+  border-radius: 0.75rem;
+  transform-origin: 50% 70%;
+  transition: transform 180ms var(--tv-ease), box-shadow 180ms var(--tv-ease);
+}
+/* The focused card: grows a little (a touch more upward than down, so its title below stays clear), a white ring outside
+   the picture (never over its badges or progress bar), and a glow that separates it from the art behind. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-focus="own"]:focus-visible [data-focus-frame] {
+  transform: scale(var(--tv-lift));
+  outline: 0.1875rem solid rgb(255 255 255) !important;
+  outline-offset: 0.25rem !important;
+  box-shadow: var(--tv-glow);
+  position: relative;
+  z-index: 2;
+}
+/* Episodes: focus sits on the episode’s name, under its picture; the picture lifts, glows and wears the ring like any card. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="episode-image"] {
+  transform-origin: 50% 70%;
+  transition: transform 180ms var(--tv-ease), box-shadow 180ms var(--tv-ease);
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="episode-card"]:focus-within [data-ui="episode-image"] {
+  transform: scale(var(--tv-lift));
+  box-shadow: var(--tv-glow);
+  outline: 0.1875rem solid rgb(255 255 255);
+  outline-offset: 0.25rem;
+}
+/* (The app’s own ring for this sits inside the picture, over its watched badge: the ring above replaces it.) */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="episode-title"]:focus-visible::before {
+  box-shadow: none !important;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="episode-card"]:focus-within [data-ui="episode-title"] {
+  color: rgb(255 255 255);
+  font-weight: 700;
+}
+/* Room between a card’s picture and its title, so a lifted picture never covers the title. */
+:is(html[data-tv], html[data-nav^="tv"]) :is([data-ui="poster-card-text"], [data-ui="wide-card-text"], [data-ui="episode-head"]) {
+  padding-top: 0.5rem;
+}
+/* Titles under cards: the focused one bright and bold, the rest quieter, so the eye lands on one. */
+:is(html[data-tv], html[data-nav^="tv"]) :is([data-ui="poster-card-title"], [data-ui="wide-card-title"]) {
+  font-size: 1rem;
+  transition: color 180ms;
+}
+:is(html[data-tv], html[data-nav^="tv"]) :is([data-ui="poster-card-subtitle"], [data-ui="wide-card-subtitle"], [data-ui="wide-card-meta"]) {
+  font-size: 0.9375rem;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-focus="own"]:focus-visible :is([data-ui="poster-card-title"], [data-ui="wide-card-title"]) {
+  color: rgb(255 255 255);
+  font-weight: 700;
+}
+/* The wide preview a card opens into: words a size up. */
+:is(html[data-tv], html[data-nav^="tv"]) :is([data-ui="card-preview-meta"], [data-ui="card-preview-genres"], [data-ui="card-preview-overview"]) {
+  font-size: 0.875rem;
+}
+
+/* ---------- Rows ---------- */
+
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="media-row-title"] {
+  font-size: 1.5rem;
+  letter-spacing: -0.01em;
+  /* Room so a lifted card under it never covers it. */
+  margin-bottom: 0.75rem;
+}
+/* Mouse arrows at a row’s ends: a remote never uses them. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="media-row-nav"] {
+  display: none !important;
+}
+/* Rows and the banner keep clear of the TV’s right edge. */
+:is(html[data-tv], html[data-nav^="tv"]) :is([data-ui="home-rows"], [data-ui="hero-content"], [data-ui="item-body"]) {
+  padding-inline-end: var(--tv-safe-x) !important;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="home-rows"] {
+  padding-bottom: var(--tv-safe-y);
+}
+
+/* ---------- Buttons: focused means filled ---------- */
+
+/* Any button, pill or chip in focus turns solid white with dark text, wears the white ring a little outside, and grows a
+   touch. (The ring is what tells a focused Play from an unfocused one: Play is already white.) */
+:is(html[data-tv], html[data-nav^="tv"]) :is(.UI-Button__root, .UI-IconButton__root, [data-ui="hero-action"], [data-ui="item-action"],
+  [data-ui="episode-action"], [data-ui="pill-tab"], [data-ui="filter-chip"], [data-ui="season-pill"], [data-ui="item-genre"],
+  [data-ui="versions-action"], [data-ui="bar-button"]) {
+  transition: transform 160ms var(--tv-ease), background-color 160ms, color 160ms;
+}
+:is(html[data-tv], html[data-nav^="tv"]) :is(.UI-Button__root, .UI-IconButton__root, [data-ui="hero-action"], [data-ui="item-action"],
+  [data-ui="episode-action"], [data-ui="pill-tab"], [data-ui="filter-chip"], [data-ui="season-pill"], [data-ui="item-genre"],
+  [data-ui="versions-action"], [data-ui="bar-button"]):focus-visible {
+  background-color: rgb(255 255 255) !important;
+  color: rgb(10 10 10) !important;
+  border-color: transparent !important;
+  outline: 0.1875rem solid rgb(255 255 255) !important;
+  outline-offset: 0.1875rem !important;
+  box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.5) !important;
+  transform: scale(1.06);
+}
+/* The title page’s and banner’s buttons: bigger targets, bigger words. */
+:is(html[data-tv], html[data-nav^="tv"]) :is([data-ui="hero-action"], [data-ui="item-action"]) {
+  min-height: 3rem;
+  min-width: 3rem;
+  font-size: 1.0625rem;
+}
+:is(html[data-tv], html[data-nav^="tv"]) :is([data-ui="hero-actions"], [data-ui="item-actions"]) {
+  gap: 0.75rem;
+  /* Room for a grown button, so it is never cut. */
+  padding: 0.375rem;
+  margin: -0.375rem;
+}
+/* Pills in a scrolling strip (seasons, filters, tabs): room so a grown pill is never cut at the strip’s edge. */
+:is(html[data-tv], html[data-nav^="tv"]) :is([data-ui="season-pills"], [data-ui="pill-tabs"], [data-ui="filter-bar"], [data-ui="item-genres"]) {
+  padding-block: 0.375rem;
+  padding-inline: 0.25rem;
+}
+
+/* ---------- The side rail ---------- */
+
+/* Closed, each place is a clean circle instead of an oval (app issue #1508); open, a full pill with its name. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="tv-rail"]:not(:focus-within) [data-ui="nav-item"] {
+  width: 3rem;
+  padding-inline: 0.75rem;
+  margin-inline-start: 0.25rem;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="nav-item"] {
+  font-size: 1.0625rem;
+  transition: background-color 160ms, color 160ms;
+}
+/* The page you are on: a quiet marker. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="nav-item"][aria-current="page"] {
+  background-color: rgb(255 255 255 / 0.14);
+  color: rgb(255 255 255);
+}
+/* The place in focus: solid white, dark icon and name. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="nav-item"]:focus-visible {
+  background-color: rgb(255 255 255) !important;
+  color: rgb(10 10 10) !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+/* ---------- Title pages ---------- */
+
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="overview"] {
+  font-size: 1.125rem;
+  line-height: 1.55;
+  max-width: 48rem;
+}
+:is(html[data-tv], html[data-nav^="tv"]) :is([data-ui="item-meta"], [data-ui="item-details"]) {
+  font-size: 1.0625rem;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="section-title"] {
+  font-size: 1.5rem;
+}
+/* Episodes: the one in focus gets the same lift and ring as a card; their words a size up. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="episode-title"] { font-size: 1.0625rem; }
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="episode-synopsis"] { font-size: 0.9375rem; }
+
+/* ---------- Versions ---------- */
+
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="dialog"][data-name="versions"] {
+  border-radius: 1.25rem;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="versions-list"] {
+  /* Room so the focused version’s ring is never cut by the list’s edge. */
+  padding: 0.375rem;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="version"] {
+  border-radius: 1rem;
+  transition: background-color 160ms, transform 160ms var(--tv-ease), box-shadow 160ms;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="version-name"] {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="version-description"] {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+/* The version in focus: the whole row lights up and wears the ring, so you see the row you’d play, not a box inside it. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="version"]:focus-within {
+  background-color: rgb(255 255 255 / 0.12);
+  border-color: transparent;
+  box-shadow: 0 0 0 0.1875rem rgb(255 255 255), 0 0.75rem 2rem rgb(0 0 0 / 0.5);
+  transform: scale(1.015);
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="version-play"]:focus-visible {
+  box-shadow: none !important;
+  outline: none !important;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="version"]:focus-within [data-ui="version-play-icon"] {
+  background-color: rgb(255 255 255);
+  color: rgb(10 10 10);
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="version-badge"] {
+  font-size: 0.875rem;
+}
+
+/* ---------- Player ---------- */
+
+/* Controls clear of the TV’s edge, and a size up for the sofa. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="player-controls"] {
+  --control: 3.75rem;
+  --icon: 2rem;
+  --title: 1.5rem;
+  --time: 1.25rem;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="player-top-bar"] {
+  padding: var(--tv-safe-y) var(--tv-safe-x) 0 !important;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="player-bottom-bar"] {
+  padding: 0 var(--tv-safe-x) var(--tv-safe-y) !important;
+}
+/* A thicker seek bar you can read from across the room. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="seek-bar-track"] {
+  height: 0.375rem;
+  border-radius: 999px;
+}
+/* The control in focus: a solid white circle with a dark icon. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="player-button"] {
+  border-radius: 999px;
+  transition: background-color 160ms, color 160ms, transform 160ms var(--tv-ease);
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="player-button"]:focus-visible {
+  background-color: rgb(255 255 255) !important;
+  color: rgb(10 10 10) !important;
+  outline: none !important;
+  box-shadow: none !important;
+  transform: scale(1.1);
+}
+:is(html[data-tv], html[data-nav^="tv"]) :is([data-ui="next-episode-card"], [data-ui="still-watching"], [data-ui="skip-segment"]) {
+  margin: 0 var(--tv-safe-x) var(--tv-safe-y);
+}
+/* Player menus (audio, subtitles, versions): bigger rows, a filled row in focus. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="player-menu-item"] {
+  font-size: 1.0625rem;
+  min-height: 3rem;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="player-menu-item"]:focus-visible {
+  background-color: rgb(255 255 255) !important;
+  color: rgb(10 10 10) !important;
+  outline: none !important;
+}
+
+/* ---------- Settings ---------- */
+
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="settings-tab"] {
+  font-size: 1.0625rem;
+  min-height: 2.75rem;
+  border-radius: 999px;
+}
+/* The tab you are on: a quiet marker; the tab in focus: solid white. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="settings-tab"][aria-selected="true"] {
+  background-color: rgb(255 255 255 / 0.14) !important;
+  color: rgb(255 255 255) !important;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="settings-tab"]:focus-visible {
+  background-color: rgb(255 255 255) !important;
+  color: rgb(10 10 10) !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="settings-card-title"] { font-size: 1.125rem; }
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="settings-card-description"] { font-size: 1rem; }
+/* The setting in focus: its whole row lights up with the ring. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="settings-card-item"] {
+  border-radius: 0.75rem;
+  transition: background-color 160ms, box-shadow 160ms;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="settings-card-item"]:focus-within {
+  background-color: rgb(255 255 255 / 0.1);
+  box-shadow: inset 0 0 0 0.1875rem rgb(255 255 255);
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="settings-card-item"] :focus-visible {
+  outline: none !important;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="settings-panel"] {
+  padding-inline-end: var(--tv-safe-x);
+}
+
+/* ---------- Signing in ---------- */
+
+/* The sign-in card a size up, and the Quick Connect code big enough to read from the sofa while you type it on a phone. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="auth-card"] {
+  min-width: 30rem;
+  font-size: 1.125rem;
+  border-radius: 1.25rem;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="quick-connect-code"] {
+  font-size: 4.5rem !important;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  line-height: 1.2;
+}
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="auth-card"] :is(input, textarea):focus-visible {
+  box-shadow: 0 0 0 0.1875rem rgb(255 255 255) !important;
+  outline: none !important;
+}
+
+/* Fields and buttons on the sign-in card: TV-sized targets. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-ui="auth-card"] :is(input, .UI-Button__root) {
+  min-height: 3rem;
+  font-size: 1.125rem;
+}
+
+/* ---------- Menus and dialogs ---------- */
+
+/* Rows in any menu: bigger, and solid white in focus. */
+:is(html[data-tv], html[data-nav^="tv"]) :is([data-ui="menu-option"], [role="menuitem"], [role="option"], [role="menuitemradio"]) {
+  font-size: 1.0625rem;
+  min-height: 2.75rem;
+}
+:is(html[data-tv], html[data-nav^="tv"]) :is([data-ui="menu-option"], [role="menuitem"], [role="option"], [role="menuitemradio"]):focus-visible {
+  background-color: rgb(255 255 255) !important;
+  color: rgb(10 10 10) !important;
+  outline: none !important;
+}
+/* Messages stay inside the TV’s safe edge. */
+:is(html[data-tv], html[data-nav^="tv"]) [data-sonner-toaster] {
+  --offset: var(--tv-safe-y) !important;
+}

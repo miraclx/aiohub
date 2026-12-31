@@ -48,6 +48,7 @@ import {pushTo} from './push';
 import {lastPlay, lastPlayNote, openedNote, pinTriesNote, signedInNote} from './members';
 import {ZONE, clockIn, knownZone} from './year';
 import {APP_ACTIVITY, APP_CLEAR, APP_EXPORT, APP_HISTORY, activity, exported, forgetCounts, nobodys, ownAsked, pages} from './appactivity';
+import {INFO, TAG, dressed} from './tvlook';
 // (The most titles one Remove from history takes: each is Not me's work for every play of it.)
 const CLEAR_AT_ONCE = 100;
 
@@ -73,6 +74,15 @@ const AUTH_HEADERS = ['authorization', 'x-emby-authorization', 'x-emby-token', '
 function tokenOf(request: Request, url: URL) {
   for (const name of AUTH_HEADERS.slice(0, 2)) {const found = /Token="?([^",\s]+)"?/i.exec(request.headers.get(name) ?? ''); if (found) return found[1];}
   return request.headers.get('x-emby-token') ?? request.headers.get('x-mediabrowser-token') ?? url.searchParams.get('api_key') ?? url.searchParams.get('ApiKey') ?? '';
+}
+/* The request as an app with no sign-in would send it, at `path` (the part after the hub's code): every sign-in header and address
+   parameter taken out. */
+function unsigned(request: Request, url: URL, path: string) {
+  const headers = new Headers(request.headers), at = new URL(url);
+  for (const name of AUTH_HEADERS) headers.delete(name);
+  for (const name of [...at.searchParams.keys()]) if (/^api_?key$/i.test(name)) at.searchParams.delete(name);
+  const mount = /^\/h\/[^/]+/.exec(at.pathname)?.[0]; if (mount) at.pathname = mount + path;
+  return new Request(at, {method: request.method, headers});
 }
 function clientOf(request: Request) {
   const header = request.headers.get('authorization') ?? request.headers.get('x-emby-authorization') ?? '';
@@ -3052,6 +3062,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       if (lower === '/sessions/logout' && request.method === 'POST') {await env.DB.prepare('DELETE FROM circle_gates WHERE id = ? AND hub = ?').bind(gate.id, hub).run(); return new Response(null, {status: 204, headers: CORS});}
       if (aioUsers && request.method === 'GET') return json(200, await circleRoster(env, hub, gate.circle, found.name, base));
       if (aioToken && request.method === 'POST') return await circleToken(request, env, hub, found, base, {kind: 'gate', gate}, token, work => ctx.waitUntil(logged('opened', work)));
+      // Server info, as the app reads it while it asks who's watching (its name, its features, the TV look: tvlook.ts): answered as to
+      // an app with no sign-in, which is all a gate is, by the hub's one server id. The gate's token goes nowhere.
+      if (reading && INFO.test(lower)) {const plain = unsigned(request, url, '/System/Info/Public'); return await front(plain, site, ctx, new URL(plain.url), code, '/System/Info/Public');}
       if (lower === '/users/me' && request.method === 'GET') {
         const circle = await env.DB.prepare('SELECT id, name FROM circles WHERE hub = ? AND id = ?').bind(hub, gate.circle).first<{id: string; name: string}>();
         if (!circle) return json(401, {Message: 'Unauthorized'});
@@ -3499,7 +3512,12 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     reached = await Promise.race([reachNow().catch(() => null), pause(PUBLIC_WAIT).then(() => null)]);
     if (!reached || reached.upstream.status !== 200) {
       const kept = await publicKept(env, hub, lower);
-      if (kept) {if (reached) ctx.waitUntil(logged('public', Promise.resolve(reached.upstream.body?.cancel()))); return new Response(kept.text, {status: 200, headers: {...CORS, 'content-type': kept.type, 'cache-control': 'no-store', 'x-hub-kept': 'down'}});}
+      // (Kept without the TV look, which is added as it leaves: tvlook.ts.)
+      if (kept) {
+        if (reached) ctx.waitUntil(logged('public', Promise.resolve(reached.upstream.body?.cancel())));
+        const dress = INFO.test(lower) ? dressed(env, kept.text) : null;
+        return new Response(dress ?? kept.text, {status: 200, headers: {...CORS, 'content-type': kept.type, 'cache-control': 'no-store', 'x-hub-kept': 'down', ...(dress ? {'x-hub-tv-look': TAG} : {})}});
+      }
     }
   }
   // A playback report their server could not take: answered 204, sent once more behind (see REPORT_WAIT). One log line each,
@@ -3809,6 +3827,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (paged && live && upstream.status === 200 && type.includes('json')) text = ended(paged, text);
   if (live?.kind === VIA && request.method === 'GET' && upstream.status === 200 && type.includes('json') && unwatchedAcross(url, lower)) text = unwatchedOnly(text);
   if (open && upstream.status === 200) ctx.waitUntil(logged('public', keepPublic(env, hub, lower, text, type)));
+  // Server info leaves with the TV look (tvlook.ts), last of all: after the strings naming their server are dropped (above), so that
+  // step never sees it, and after the copy is kept, so a kept copy never holds an old one. Its own etag no longer fits it.
+  const dress = upstream.status === 200 && INFO.test(lower) && type.includes('json') ? dressed(env, text) : null;
+  if (dress !== null) {text = dress; out.delete('etag'); out.delete('last-modified'); out.set('x-hub-tv-look', TAG);}
   out.set('x-hub-total-ms', String(Date.now() - started));
   return new Response(text, {status: upstream.status, headers: out});
 }

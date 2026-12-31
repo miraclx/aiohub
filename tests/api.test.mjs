@@ -221,8 +221,11 @@ http.createServer(async (request, answer) => {
     if (request.method === 'PUT') {mine().config = body.config; return send(200, {success: true});}
     if (request.method === 'DELETE') {fake.configs.delete(id); return send(200, {success: true});}
   }
-  // (What AIOStreams says it offers its web app, in part, as its server says it: AIOStreams' Jellyfin extensions.)
-  if (request.url === '/jellyfin/System/Info/Public') return send(200, {Id: 'aiosserverid', ServerName: 'AIOStreams', aiostreams: {features: {users: 1, history: 1, configSignIn: 1, playedUpTo: 1}}});
+  // As AIOStreams answers it: with its `aiostreams` object, whose logo names its own address, and what it says it offers its web app, in
+  // part (AIOStreams' Jellyfin extensions); its own app CSS when a test sets one (`theirCss`), as a stock Jellyfin server (no
+  // `aiostreams`) when one says so (`stockInfo`), or failing (`infoDown`).
+  if (request.url === '/jellyfin/System/Info/Public') fake.infoAuth = request.headers.authorization;
+  if (request.url === '/jellyfin/System/Info/Public') return fake.infoDown ? send(500, {}) : send(200, {Id: 'aiosserverid', ServerName: 'AIOStreams', ...(fake.stockInfo ? {} : {aiostreams: {logo: `${UP}/logo.png`, css: fake.theirCss ?? null, features: {users: 1, history: 1, configSignIn: 1, playedUpTo: 1}}})});
   // A person's own setup as a Jellyfin server: the setup's id is the user's id and the server's.
   const jf = /^\/jellyfin\/([0-9a-f-]{36})(\/.*)$/.exec(request.url);
   if (jf) {
@@ -243,7 +246,7 @@ http.createServer(async (request, answer) => {
       if (asked.pathname === '/Shows/Upcoming') return list(fake.look.upcoming ?? []);
     }
     if (fake.refuseAll || /Token="([^"]+)"/.exec(request.headers.authorization ?? '')?.[1] !== home.token) return send(401, {});
-    if (rest === '/System/Info') return send(200, {Id: uuid, ServerName: 'AIOMetadata', LocalAddress: `${UP}/jellyfin/${uuid}`});
+    if (rest === '/System/Info') return send(200, {Id: uuid, ServerName: 'AIOMetadata', LocalAddress: `${UP}/jellyfin/${uuid}`, aiostreams: {logo: `${UP}/logo.png`, features: {users: 1}}});
     if (rest.startsWith('/Sessions/Playing')) return send(204, {});
     // A title's skip markers, as AIOMetadata answers them: its own where it has them (none for a film), else none.
     if (rest.startsWith('/MediaSegments/')) {const items = TITLES[rest.split('/')[2].split('?')[0]]?.Segments ?? []; return send(200, {Items: items, TotalRecordCount: items.length, StartIndex: 0});}
@@ -4055,6 +4058,47 @@ test('an AIOStreams app’s Activity is the hub’s own history of whoever is si
       DELETE FROM fetches WHERE hub = '${hubId}' AND item IN (${keys}); DELETE FROM sessions WHERE id = '${me.id}'`);
   }
 });
+test('the TV look (learned:D-TV-1): every server info answer carries the stylesheet minified and tagged, after their own CSS, past the step that drops their address, in a stand-in answer too; none for a stock server, none with TV_LOOK off', async () => {
+  const at = `/h/${hub.code}`, app = token => ({authorization: `MediaBrowser Client="AIOStreams", Device="TV", DeviceId="tv-look"${token ? `, Token="${token}"` : ''}`});
+  const raw = async (path, token) => {const answer = await fetch(BASE + at + path, {headers: app(token)}); const text = await answer.text(); return {status: answer.status, text, body: JSON.parse(text), tag: answer.headers.get('x-hub-tv-look'), etag: answer.headers.get('etag'), kept: answer.headers.get('x-hub-kept')};};
+  const pass = (await owner('GET', '/api/people/ben/signin')).body.password, {name} = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
+  const signed = await fetch(BASE + at + '/Users/AuthenticateByName', {method: 'POST', headers: {'content-type': 'application/json', ...app()}, body: JSON.stringify({Username: name, Pw: pass})});
+  assert.equal(signed.status, 200); const token = (await signed.json()).AccessToken;
+  const TAGGED = /^\/\*aiohub-tv ([0-9a-f]{8})\*\//;
+  fake.theirCss = `.theirs{color:red}`;
+  try {
+    // Before sign-in and signed in: the sheet, tagged by the header's tag, minified (no comments, no line ends), after theirs.
+    const open = await raw('/System/Info/Public'), mine = await raw('/System/Info', token);
+    for (const [label, got] of [['public', open], ['signed in', mine]]) {
+      assert.equal(got.status, 200, label); const css = got.body.aiostreams.css;
+      if (label === 'public') {assert.ok(css.startsWith('.theirs{color:red}\n'), css.slice(0, 40)); assert.equal(TAGGED.exec(css.slice(css.indexOf('\n') + 1))?.[1], got.tag);}
+      else assert.equal(TAGGED.exec(css)?.[1], got.tag, label);
+      assert.ok(css.includes(':is(html[data-tv],html[data-nav^="tv"])'), label); assert.ok(!css.includes('Frosted glass') && !css.slice(css.indexOf('*/') + 2).includes('/*') && !/\n/.test(css.slice(css.indexOf('aiohub-tv'))), label);
+      // The step that drops strings naming their server ran on the same answer (their logo is gone), and left the sheet whole.
+      assert.equal(got.body.aiostreams.logo, undefined, label); assert.ok(!got.text.includes(`127.0.0.1:${STANDIN}`), label);
+      assert.equal(got.body.aiostreams.features.configSignIn, undefined, label); assert.equal(got.etag, null, label);
+    }
+    // Their own CSS naming their address is dropped with the rest of what names it; the sheet stays.
+    fake.theirCss = `.theirs{background:url(${UP}/bg.png)}`;
+    const named = await raw('/System/Info/Public'); assert.match(named.body.aiostreams.css, TAGGED); assert.ok(!named.body.aiostreams.css.includes('.theirs'));
+    // The copy kept to stand in for a silent server holds no sheet; it gets one as it goes out.
+    await idle();
+    const kept = sql("SELECT items FROM rows_cache WHERE person = '#hub' AND kind = 'public:/system/info/public'");
+    assert.equal(kept.length, 1); assert.ok(!kept[0].items.includes('aiohub-tv'));
+    fake.infoDown = true;
+    const standIn = await raw('/System/Info/Public'); assert.equal(standIn.kept, 'down'); assert.match(standIn.body.aiostreams.css, TAGGED); assert.equal(TAGGED.exec(standIn.body.aiostreams.css)[1], standIn.tag);
+    fake.infoDown = false;
+    // A stock Jellyfin answer (no `aiostreams`) stays one: the app plays such a server's files another way.
+    fake.stockInfo = true;
+    const stock = await raw('/System/Info/Public'); assert.equal(stock.body.aiostreams, undefined); assert.equal(stock.tag, null);
+    fake.stockInfo = false; fake.theirCss = '.theirs{color:red}';
+    // Off: no sheet on either answer, their own CSS as it came.
+    await vars({TV_LOOK: 'off'});
+    const offOpen = await raw('/System/Info/Public'), offMine = await raw('/System/Info', token);
+    assert.equal(offOpen.body.aiostreams.css, '.theirs{color:red}'); assert.equal(offOpen.tag, null);
+    assert.ok(!offMine.text.includes('aiohub-tv')); assert.equal(offMine.tag, null);
+  } finally {fake.theirCss = undefined; fake.infoDown = false; fake.stockInfo = false; await vars({});}
+});
 test('a device id two people sign in from (Nuvio sends one from every install): each sign-in is a line of its own, the earlier ones stay signed in with their names and each is removed alone; an app with an id of its own replaces its line (learned:D-PE-4)', async () => {
   const at = `/h/${hub.code}`, as = (app, name, id) => token => ({authorization: `MediaBrowser Client="${app}", Device="${name}", DeviceId="${id}"${token ? `, Token="${token}"` : ''}`});
   const nuvio = as('Nuvio', 'Web', 'one-for-all'), odin = as('Odin', 'Phone', 'odin-own');
@@ -5112,6 +5156,14 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     assert.ok(gate.body.User.Id.startsWith('circle-') && gate.body.User.Id !== adaJf && gate.body.User.Id !== benJf);
     assert.notEqual(gate.body.User.Name.toLowerCase(), c1User.toLowerCase()); assert.equal(gate.body.User.EnableAutoLogin, false);
     const gateMe = await call('GET', '/Users/Me', undefined, gateToken); assert.equal(gateMe.status, 200); assert.match(gateMe.body.Id, /^circle-/);
+    // Server info, as the app reads it while it asks who's watching: as an app with no sign-in gets it, the TV look with it
+    // (learned:D-TV-1), and the gate's token is sent nowhere.
+    const openInfo = (await call('GET', '/System/Info/Public')).body;
+    for (const path of ['/System/Info/Public', '/System/Info']) {
+      fake.infoAuth = 'unasked'; const info = await call('GET', path, undefined, gateToken);
+      assert.equal(info.status, 200, path); assert.equal(info.body.Id, openInfo.Id, path); assert.equal(info.body.ServerName, openInfo.ServerName, path);
+      assert.match(info.body.aiostreams.css, /^\/\*aiohub-tv [0-9a-f]{8}\*\//, path); assert.ok(fake.infoAuth === undefined || fake.infoAuth === 'unasked', path);
+    }
     assert.equal((await call('GET', '/Users/Public')).status, 200); assert.deepEqual((await call('GET', '/Users/Public')).body, []);
     const roster = await call('GET', '/AIOStreams/Users', undefined, gateToken); assert.equal(roster.status, 200);
     assert.deepEqual(roster.body.map(entry => entry.user.Name), [adav.name, 'Benny']); assert.deepEqual(roster.body.map(entry => entry.user.Id), [adaJf, benJf]);
@@ -7445,8 +7497,9 @@ test('kinds of pick: each kind switched at a level on its own, over the level ab
 /* The Worker's own reading of a Home (worker/native.ts, homeOf) and the site's (src/data.ts), bundled together. */
 // (esbuild's service can stop answering while the rest of the suite runs beside it, seen 7 Dec: a build that has not answered in a minute
 // is given up on, the service stopped, and the build asked once more of a new one.)
+// (A stylesheet the Worker carries is read as text, as wrangler.jsonc's rules have it: worker/tv.css.)
 const bundled = async entry => {
-  const esbuild = await import('esbuild'), once = () => Promise.race([esbuild.build({stdin: {contents: entry, resolveDir: process.cwd(), loader: 'ts'}, bundle: true, format: 'esm', write: false, logLevel: 'silent', external: ['cloudflare:*']}),
+  const esbuild = await import('esbuild'), once = () => Promise.race([esbuild.build({stdin: {contents: entry, resolveDir: process.cwd(), loader: 'ts'}, bundle: true, format: 'esm', write: false, logLevel: 'silent', external: ['cloudflare:*'], loader: {'.css': 'text'}}),
     new Promise((_, fail) => setTimeout(() => fail(new Error('esbuild did not answer')), 60_000).unref())]);
   const out = await once().catch(async () => {await esbuild.stop(); return once();});
   return import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);

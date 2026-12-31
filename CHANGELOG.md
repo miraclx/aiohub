@@ -47,6 +47,12 @@ Newest first. Dates are the commit dates on `main`.
   So a download from a new app shows up as one without anyone adding the app to a list, and a player that opens a title and is closed
   before it plays (Nuvio on an Android TV, Nuvio Web in a browser) never does. Downloading a version a few minutes after trying it in
   the player now counts too; before, the try hid it. Everything already on Activity stays as it was. learned:D-DL-4, L-DL-11.
+- **A TV look for the AIOStreams apps.** On a TV, the AIOStreams apps now wear a look made for the sofa: whatever the remote is on
+  lifts a little and wears a white ring, words are bigger, and nothing sits in the edge of the screen. The hub hands it to every app
+  by itself, so nobody installs anything, and phones, tablets and computers keep the look they had. A TV that opens the app in its
+  browser, a VIDAA TV for one, needs TV layout turned on once in the app. Anyone can keep the app’s own look with Use this server’s
+  CSS, under the app’s Theme settings. Whoever runs the site can pull it at once with `TV_LOOK` set to `off`.
+  [On a TV](docs/apps.md#on-a-tv). learned:L-TV-01, D-TV-1.
 
 ## 2026-12-30
 

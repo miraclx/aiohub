@@ -84,6 +84,9 @@ export interface Env {
   LIST_MOVES?: string;
   // 'off': nothing a Home is made of is answered from a kept copy, or kept (kept.ts). Unset: on. Set by whoever runs the site.
   KEPT?: string;
+  // 'off': the TV look (tvlook.ts, the stylesheet tv.css) goes to no app; each drops it at its next look at the server, within about
+  // five minutes. Unset: on. Set by whoever runs the site, as a secret to pull it at once without a deploy.
+  TV_LOOK?: string;
   // The most all kept copies may take, in MB (kept.ts). Unset: 300, of the 500 MB a database holds on the Free plan.
   KEPT_MB?: string;
   // The most a copy of one person's history may take, in KB (history.ts). Unset: 1,800, under a database row's 2 MB.
