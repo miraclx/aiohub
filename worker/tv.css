@@ -27,7 +27,10 @@
    5. The icon buttons a remote reaches say their name under themselves when in focus, the same way everywhere; the app's
       small pop-up names (tooltips) are off on TVs, as the app already does in its own player.
    6. Room for the TV's own keyboard: on Search the field and its suggestions sit in a column on the left and results on
-      the right, so results stay in sight above a keyboard that covers the bottom half. */
+      the right, so results stay in sight above a keyboard that covers the bottom half.
+   7. White means the arrows move from there. After a mouse or touch press the app marks focus as the pointer's
+      (html[data-pointer-focus]) and gives the arrows to the page instead (in the player they seek), so every focus
+      look here skips that state, and a control that has focus then looks like one that does not. */
 
 html[data-tv] {
   /* The app's own focus colour (a whole colour, not R G B). */
@@ -78,11 +81,11 @@ html[data-tv] [data-ui="person-card"] [data-focus-frame] {
 }
 /* The focused card: the ring sits just inside the picture's edge, so no row or dialog can cut it, and nothing moves.
    It is drawn on a layer above the picture, so the wide preview a card opens into (which covers the picture) wears it too. */
-html[data-tv] [data-focus="own"]:focus-visible [data-focus-frame] {
+html[data-tv]:not([data-pointer-focus]) [data-focus="own"]:focus-visible [data-focus-frame] {
   outline: none !important;
   box-shadow: none !important;
 }
-html[data-tv] [data-focus="own"]:focus-visible [data-focus-frame]::after {
+html[data-tv]:not([data-pointer-focus]) [data-focus="own"]:focus-visible [data-focus-frame]::after {
   content: "";
   position: absolute;
   top: 0;
@@ -128,7 +131,7 @@ html[data-tv] [data-ui="card-preview-overview"] {
   line-height: 1.25rem;
 }
 /* The focused card's title turns white (colour only: a weight change would reflow the line on every move). */
-html[data-tv] [data-focus="own"]:focus-visible :is([data-ui="poster-card-title"], [data-ui="wide-card-title"]) {
+html[data-tv]:not([data-pointer-focus]) [data-focus="own"]:focus-visible :is([data-ui="poster-card-title"], [data-ui="wide-card-title"]) {
   color: rgb(255 255 255);
 }
 /* The wide preview a card opens into: words a size up. */
@@ -208,7 +211,7 @@ html[data-tv] :is(.UI-Button__root, .UI-IconButton__root, [data-ui="hero-action"
   [data-ui="bar-button"], [data-ui="overview-more"]) {
   transition: background-color 140ms, color 140ms;
 }
-html[data-tv] :is(.UI-Button__root, .UI-IconButton__root, [data-ui="hero-action"], [data-ui="item-action"],
+html[data-tv]:not([data-pointer-focus]) :is(.UI-Button__root, .UI-IconButton__root, [data-ui="hero-action"], [data-ui="item-action"],
   [data-ui="episode-action"], [data-ui="pill-tab"], [data-ui="filter-chip"], [data-ui="season-pill"], [data-ui="versions-action"],
   [data-ui="bar-button"], [data-ui="overview-more"]):focus-visible {
   background-color: var(--tv-fill) !important;
@@ -219,23 +222,27 @@ html[data-tv] :is(.UI-Button__root, .UI-IconButton__root, [data-ui="hero-action"
 }
 /* Play on the banner and title page is white even when not in focus, which would hide where focus is. Unfocused, every
    banner and title-page button is the same quiet grey; in focus it turns white like every control. */
-html[data-tv] :is([data-ui="hero-action"], [data-ui="item-action"]):not(:focus-visible) {
+html[data-tv] :is([data-ui="hero-action"], [data-ui="item-action"]):not(:focus-visible),
+html[data-tv][data-pointer-focus] :is([data-ui="hero-action"], [data-ui="item-action"]):focus-visible {
   background-color: var(--tv-chosen) !important;
   border-color: transparent !important;
 }
 /* Words and icons white, except where the app's colour is the news: a watched tick (brand colour), a favourite heart
    (red), a dropped show. */
-html[data-tv] :is([data-ui="hero-action"], [data-ui="item-action"]):not([data-name="watched"]):not([data-name="favourite"]):not([data-name="drop"]):not(:focus-visible) {
+html[data-tv] :is([data-ui="hero-action"], [data-ui="item-action"]):not([data-name="watched"]):not([data-name="favourite"]):not([data-name="drop"]):not(:focus-visible),
+html[data-tv][data-pointer-focus] :is([data-ui="hero-action"], [data-ui="item-action"]):not([data-name="watched"]):not([data-name="favourite"]):not([data-name="drop"]):focus-visible {
   color: rgb(255 255 255) !important;
 }
 /* Play (or Resume) is the main action: unfocused, a stronger grey than the buttons beside it; in focus, white like every
    control. */
-html[data-tv] :is([data-ui="hero-action"], [data-ui="item-action"])[data-name="play"]:not(:focus-visible) {
+html[data-tv] :is([data-ui="hero-action"], [data-ui="item-action"])[data-name="play"]:not(:focus-visible),
+html[data-tv][data-pointer-focus] :is([data-ui="hero-action"], [data-ui="item-action"])[data-name="play"]:focus-visible {
   background-color: var(--tv-main) !important;
 }
 /* The app paints a few other buttons solid white while not in focus: the chosen half of "Resume from / From the start"
    in the versions list, and Sign in. Same quiet grey. (The one rule on a utility class: that switch has no hook yet.) */
-html[data-tv] .UI-Button__root.bg-white:not(:focus-visible) {
+html[data-tv] .UI-Button__root.bg-white:not(:focus-visible),
+html[data-tv][data-pointer-focus] .UI-Button__root.bg-white:focus-visible {
   background-color: var(--tv-chosen) !important;
   color: rgb(255 255 255) !important;
 }
@@ -259,7 +266,8 @@ html[data-tv] [data-ui="season-pill"] {
   min-height: 2.75rem;
   padding-inline: 1.25rem;
 }
-html[data-tv] :is([data-ui="season-pill"], [data-ui="pill-tab"], [data-ui="filter-chip"]):is([data-selected], [aria-selected="true"], [data-state="active"]):not(:focus-visible) {
+html[data-tv] :is([data-ui="season-pill"], [data-ui="pill-tab"], [data-ui="filter-chip"]):is([data-selected], [aria-selected="true"], [data-state="active"]):not(:focus-visible),
+html[data-tv][data-pointer-focus] :is([data-ui="season-pill"], [data-ui="pill-tab"], [data-ui="filter-chip"]):is([data-selected], [aria-selected="true"], [data-state="active"]):focus-visible {
   background-color: var(--tv-chosen) !important;
   color: rgb(255 255 255) !important;
   border-color: transparent !important;
@@ -269,7 +277,8 @@ html[data-tv] :is([data-ui="season-pill"], [data-ui="pill-tab"], [data-ui="filte
 html[data-tv] [data-ui="season-pills"] {
   margin-inline-end: 1.75rem;
 }
-html[data-tv] [data-ui="season-pill"][aria-selected="false"]:not(:focus-visible) {
+html[data-tv] [data-ui="season-pill"][aria-selected="false"]:not(:focus-visible),
+html[data-tv][data-pointer-focus] [data-ui="season-pill"][aria-selected="false"]:focus-visible {
   background-color: transparent !important;
   color: var(--muted) !important;
   border-color: transparent !important;
@@ -277,7 +286,9 @@ html[data-tv] [data-ui="season-pill"][aria-selected="false"]:not(:focus-visible)
 /* Fields (search, sign-in) and pick-lists in settings (buttons drawn as fields): the ring, inside the edge, and nothing
    else. The app also turns the field's edge its brand colour on focus (and rings pick-lists outside it), two marks in
    two colours. */
-html[data-tv] :is(input, textarea, button.UI-Input__root):focus-visible {
+/* Fields that take typing keep their look after a pointer press, as the app's own rings do: keys still type there. */
+html[data-tv] :is(input, textarea):focus-visible,
+html[data-tv]:not([data-pointer-focus]) button.UI-Input__root:focus-visible {
   box-shadow: inset 0 0 0 var(--tv-ring-width) var(--tv-fill) !important;
   border-color: transparent !important;
   outline: none !important;
@@ -321,7 +332,7 @@ html[data-tv] [data-ui="nav-item"][aria-current="page"] {
   background-color: var(--tv-chosen);
   color: rgb(255 255 255);
 }
-html[data-tv] [data-ui="nav-item"]:focus-visible {
+html[data-tv]:not([data-pointer-focus]) [data-ui="nav-item"]:focus-visible {
   background-color: var(--tv-fill) !important;
   color: var(--tv-on-fill) !important;
   box-shadow: none !important;
@@ -377,7 +388,7 @@ html[data-tv] :is([data-ui="item-actions"] [data-ui="item-action"], [data-ui="ve
   [data-ui="playlist-action"], [data-ui="download-action"])[aria-label] {
   position: relative;
 }
-html[data-tv] :is([data-ui="item-actions"] [data-ui="item-action"], [data-ui="versions-action"], [data-ui="external-link"],
+html[data-tv]:not([data-pointer-focus]) :is([data-ui="item-actions"] [data-ui="item-action"], [data-ui="versions-action"], [data-ui="external-link"],
   [data-ui="playlist-action"], [data-ui="download-action"])[aria-label]:focus-visible::after {
   content: attr(aria-label);
   position: absolute;
@@ -420,12 +431,12 @@ html[data-tv] [data-ui="item-actions"] [data-ui="item-action"][data-name="traile
   pointer-events: none;
   opacity: 0;
 }
-html[data-tv] [data-ui="item-actions"] [data-ui="item-action"][data-name="trailer"]:focus-visible > span:not(.UI-Button__icon) {
+html[data-tv]:not([data-pointer-focus]) [data-ui="item-actions"] [data-ui="item-action"][data-name="trailer"]:focus-visible > span:not(.UI-Button__icon) {
   opacity: 1;
 }
 /* "Search again" sits at the versions list's far edge, which cuts off anything past it: there its name ends under the
    button's edge instead of being centred. */
-html[data-tv] [data-ui="versions-header"] [data-ui="versions-action"][aria-label]:focus-visible::after {
+html[data-tv]:not([data-pointer-focus]) [data-ui="versions-header"] [data-ui="versions-action"][aria-label]:focus-visible::after {
   left: auto;
   right: auto;
   inset-inline-end: 0;
@@ -480,7 +491,7 @@ html[data-tv] [data-ui="version"]:focus-within {
   border-color: transparent;
   box-shadow: inset 0 0 0 var(--tv-ring-width) var(--tv-fill);
 }
-html[data-tv] [data-ui="version-play"]:focus-visible {
+html[data-tv]:not([data-pointer-focus]) [data-ui="version-play"]:focus-visible {
   box-shadow: none !important;
   outline: none !important;
 }
@@ -513,7 +524,8 @@ html[data-tv] [data-ui="versions-start"] button {
   padding-inline: 1.25rem;
   font-size: 1.0625rem;
 }
-html[data-tv] [data-ui="versions-start"] button:not(.bg-white):not(:focus-visible) {
+html[data-tv] [data-ui="versions-start"] button:not(.bg-white):not(:focus-visible),
+html[data-tv][data-pointer-focus] [data-ui="versions-start"] button:not(.bg-white):focus-visible {
   background-color: transparent !important;
   box-shadow: none !important;
   color: var(--muted) !important;
@@ -540,11 +552,11 @@ html[data-tv] [data-ui="calendar-grid"] {
   margin-inline-end: 1.5rem;
 }
 /* The day in focus: the ring inside its edge, on a layer above its picture (like cards). */
-html[data-tv] [data-ui="calendar-day"]:focus-visible {
+html[data-tv]:not([data-pointer-focus]) [data-ui="calendar-day"]:focus-visible {
   outline: none !important;
   box-shadow: none !important;
 }
-html[data-tv] [data-ui="calendar-day"]:focus-visible::after {
+html[data-tv]:not([data-pointer-focus]) [data-ui="calendar-day"]:focus-visible::after {
   content: "";
   position: absolute;
   top: 0;
@@ -557,7 +569,7 @@ html[data-tv] [data-ui="calendar-day"]:focus-visible::after {
   pointer-events: none;
 }
 /* A day's titles (OK on a day): the entry in focus wears the ring like every list row. */
-html[data-tv] [data-ui="calendar-entry"]:focus-visible {
+html[data-tv]:not([data-pointer-focus]) [data-ui="calendar-entry"]:focus-visible {
   outline: none !important;
   background-color: rgb(255 255 255 / 0.08) !important;
   box-shadow: inset 0 0 0 var(--tv-ring-width) var(--tv-fill) !important;
@@ -589,13 +601,16 @@ html[data-tv] [data-ui="player-clock"] {
 html[data-tv] [data-ui="player-ends"] {
   display: none !important;
 }
-/* The seek bar: thicker, and thicker still and brighter while it has focus. */
-html[data-tv] [data-ui="seek-bar-track"] {
+/* The seek bar: thicker, and thicker still and brighter while it has focus. The app's hover size (thinner than ours)
+   and its height animation are overruled, so the bar has one size at rest and one in focus, never one in between,
+   and both land on whole pixels on a 1.5x TV (1rem, not 0.875rem, so its edges don't fall between two pixels). */
+html[data-tv] [data-ui="seek-bar"] [data-ui="seek-bar-track"] {
   height: 0.5rem;
   border-radius: 999px;
+  transition: none;
 }
-html[data-tv] [data-ui="seek-bar"]:focus-visible [data-ui="seek-bar-track"] {
-  height: 0.875rem;
+html[data-tv]:not([data-pointer-focus]) [data-ui="seek-bar"]:focus-visible [data-ui="seek-bar-track"] {
+  height: 1rem;
   background-color: rgb(255 255 255 / 0.45);
 }
 /* The control in focus: a solid white circle with a dark icon. It never grows: a grown Pause overlapped the seek bar and
@@ -605,7 +620,7 @@ html[data-tv] [data-ui="player-button"] {
   transform: none !important;
   transition: background-color 140ms, color 140ms;
 }
-html[data-tv] :is([data-ui="player-button"], [data-ui="player-time"]):focus-visible {
+html[data-tv]:not([data-pointer-focus]) :is([data-ui="player-button"], [data-ui="player-time"]):focus-visible {
   background-color: var(--tv-fill) !important;
   color: var(--tv-on-fill) !important;
   outline: none !important;
@@ -615,7 +630,7 @@ html[data-tv] :is([data-ui="player-button"], [data-ui="player-time"]):focus-visi
 html[data-tv] [data-ui="player-time"] span {
   color: var(--muted);
 }
-html[data-tv] [data-ui="player-time"]:focus-visible * {
+html[data-tv]:not([data-pointer-focus]) [data-ui="player-time"]:focus-visible * {
   color: inherit !important;
 }
 /* The buttons are icons only, so the one in focus says its name under itself ("Subtitles", "Audio"). It is drawn on a
@@ -623,7 +638,7 @@ html[data-tv] [data-ui="player-time"]:focus-visible * {
 html[data-tv] [data-ui="player-bottom-bar"] [data-ui="player-button"] {
   position: relative;
 }
-html[data-tv] [data-ui="player-bottom-bar"] [data-ui="player-button"]:focus-visible::after {
+html[data-tv]:not([data-pointer-focus]) [data-ui="player-bottom-bar"] [data-ui="player-button"]:focus-visible::after {
   content: attr(aria-label);
   position: absolute;
   top: 100%;
@@ -639,10 +654,10 @@ html[data-tv] [data-ui="player-bottom-bar"] [data-ui="player-button"]:focus-visi
 }
 /* Words over moving video: a soft dark edge so they read over a bright frame. */
 html[data-tv] :is([data-ui="player-time"], [data-ui="player-clock"]),
-html[data-tv] [data-ui="player-bottom-bar"] [data-ui="player-button"]:focus-visible::after {
+html[data-tv]:not([data-pointer-focus]) [data-ui="player-bottom-bar"] [data-ui="player-button"]:focus-visible::after {
   text-shadow: 0 0.0625rem 0.25rem rgb(0 0 0 / 0.8);
 }
-html[data-tv] [data-ui="player-time"]:focus-visible {
+html[data-tv]:not([data-pointer-focus]) [data-ui="player-time"]:focus-visible {
   text-shadow: none;
 }
 html[data-tv] :is([data-ui="next-episode-card"], [data-ui="still-watching"], [data-ui="skip-segment"]) {
@@ -659,7 +674,8 @@ html[data-tv] :is([data-ui="player-menu-item"], [data-ui="player-menu-action"]) 
   font-size: 1.125rem;
   min-height: 3rem;
 }
-html[data-tv] [data-ui="player-menu-item"][data-selected]:not(:focus-visible) {
+html[data-tv] [data-ui="player-menu-item"][data-selected]:not(:focus-visible),
+html[data-tv][data-pointer-focus] [data-ui="player-menu-item"][data-selected]:focus-visible {
   background-color: var(--tv-chosen);
   font-weight: 600;
 }
@@ -670,13 +686,13 @@ html[data-tv] :is([data-ui="menu-option"], [role="menuitem"], [role="option"], [
   font-size: 1.125rem;
   min-height: 2.75rem;
 }
-html[data-tv] :is([data-ui="menu-option"], [role="menuitem"], [role="option"], [role="menuitemradio"]):focus-visible {
+html[data-tv]:not([data-pointer-focus]) :is([data-ui="menu-option"], [role="menuitem"], [role="option"], [role="menuitemradio"]):focus-visible {
   background-color: var(--tv-fill) !important;
   color: var(--tv-on-fill) !important;
   outline: none !important;
 }
 /* Inside a focused row every word turns dark: a value ("In sync", "Normal") kept its light colour, white on white. */
-html[data-tv] :is([data-ui="player-menu-item"], [data-ui="player-menu-action"], [data-ui="menu-option"], [role="menuitem"], [role="option"], [role="menuitemradio"]):focus-visible * {
+html[data-tv]:not([data-pointer-focus]) :is([data-ui="player-menu-item"], [data-ui="player-menu-action"], [data-ui="menu-option"], [role="menuitem"], [role="option"], [role="menuitemradio"]):focus-visible * {
   color: inherit !important;
 }
 
@@ -692,7 +708,7 @@ html[data-tv] [data-ui="settings-tab"][aria-selected="true"] {
   background-color: var(--tv-chosen) !important;
   color: rgb(255 255 255) !important;
 }
-html[data-tv] [data-ui="settings-tab"]:focus-visible {
+html[data-tv]:not([data-pointer-focus]) [data-ui="settings-tab"]:focus-visible {
   background-color: var(--tv-fill) !important;
   color: var(--tv-on-fill) !important;
   outline: none !important;
@@ -771,7 +787,7 @@ html[data-tv] [data-ui="user-picker-user"] .truncate:not([data-ui="user-picker-s
   line-height: 1.5rem;
   color: var(--muted);
 }
-html[data-tv] [data-ui="user-picker-user"]:focus-visible .truncate:not([data-ui="user-picker-server"]) {
+html[data-tv]:not([data-pointer-focus]) [data-ui="user-picker-user"]:focus-visible .truncate:not([data-ui="user-picker-server"]) {
   color: rgb(255 255 255);
 }
 /* A PIN field: big, spaced dots in the middle, readable from the sofa while typing. */
@@ -837,15 +853,16 @@ html[data-tv] [data-page="search"] [data-ui="page-body"] > p {
   font-size: 1.125rem;
 }
 /* The field: a quiet grey box when not in focus, so it reads as a field from across the room; the white ring in focus. */
-html[data-tv] [data-page="search"] [data-ui="search-input"]:not(:focus-visible) {
+html[data-tv] [data-page="search"] [data-ui="search-input"]:not(:focus-visible),
+html[data-tv][data-pointer-focus] [data-page="search"] [data-ui="search-input"]:focus-visible {
   background-color: rgb(255 255 255 / 0.08) !important;
   border-color: transparent !important;
 }
 html[data-tv] [data-page="search"] [data-ui="search-input"]::placeholder {
   color: var(--muted);
 }
-/* Suggestions and recent searches: a column of TV-sized rows under the field, four of them above the keyboard. In
-   focus, white like every control. */
+/* Suggestions and recent searches: a column of TV-sized rows under the field, four of them above the keyboard. Plain
+   at rest, since a grey pill would read as chosen (TV audit, 31 Dec); in focus, white like every control. */
 html[data-tv] [data-page="search"] :is([data-ui="search-suggestions"], [data-ui="search-history"] > ul) {
   display: flex;
   flex-direction: column;
@@ -862,19 +879,19 @@ html[data-tv] [data-page="search"] :is([data-ui="search-suggestion"], [data-ui="
   padding: 0 1rem !important;
   gap: 0.625rem;
   border-radius: 0.75rem;
-  background-color: var(--tv-chosen);
+  background-color: transparent;
   color: rgb(255 255 255);
   font-size: 1.125rem;
   transition: background-color 140ms, color 140ms;
 }
-html[data-tv] [data-page="search"] :is([data-ui="search-suggestion"], [data-ui="search-history-item"]) > button:focus-visible {
+html[data-tv]:not([data-pointer-focus]) [data-page="search"] :is([data-ui="search-suggestion"], [data-ui="search-history-item"]) > button:focus-visible {
   background-color: var(--tv-fill) !important;
   color: var(--tv-on-fill) !important;
 }
 html[data-tv] [data-page="search"] :is([data-ui="search-suggestion"], [data-ui="search-history-item"]) > button > span + span {
   font-size: 1rem;
 }
-html[data-tv] [data-page="search"] :is([data-ui="search-suggestion"], [data-ui="search-history-item"]) > button:focus-visible :is(svg, span + span) {
+html[data-tv]:not([data-pointer-focus]) [data-page="search"] :is([data-ui="search-suggestion"], [data-ui="search-history-item"]) > button:focus-visible :is(svg, span + span) {
   color: rgb(12 12 12 / 0.7) !important;
 }
 /* "Recent searches" and its Clear all, at the 1rem floor, side by side. */
@@ -929,8 +946,9 @@ html[data-tv] [data-ui="tv-rail"] [data-ui="nav-item"]:is([data-name="activity"]
 /* The subtitles menu opens on "Off", one press above the languages, not on "Timing". Timing and Style can't be moved
    below the languages from here: the arrow keys follow the menu's own order, so moved rows would only move on screen
    (tested: it opened on Timing at the bottom, and Down from Style jumped to the top). So on TVs they go: timing can't
-   be changed from a TV's player, and Style is in Settings > Subtitles. The real fix is the app's. */
-html[data-tv] [data-ui="player-menu"][data-name="subtitles"] [data-ui="player-menu-pages"] { display: none !important; }
+   be changed from a TV's player, and Style is in Settings > Subtitles. The real fix is the app's. The audio menu the
+   same: it opens on its tracks, and its Sound page (dialogue boost, night mode, delay) is in Settings > Audio > Sound. */
+html[data-tv] [data-ui="player-menu"]:is([data-name="subtitles"], [data-name="audio"]) [data-ui="player-menu-pages"] { display: none !important; }
 
 /* Fewer player buttons: Watch together and Statistics go (by the app's data-name, so it holds in every language). */
 html[data-tv] [data-ui="player-bottom-bar"] [data-ui="player-button"]:is([data-name="party"],
@@ -962,16 +980,17 @@ html[data-tv] [data-ui="season-poster"] [data-ui="season-name"] {
   font-size: 1.125rem;
   color: var(--muted);
 }
-html[data-tv] [data-ui="season-poster"][data-selected]:not(:focus-visible) {
+html[data-tv] [data-ui="season-poster"][data-selected]:not(:focus-visible),
+html[data-tv][data-pointer-focus] [data-ui="season-poster"][data-selected]:focus-visible {
   background-color: var(--tv-chosen);
 }
 html[data-tv] [data-ui="season-poster"][data-selected] [data-ui="season-name"] {
   color: rgb(255 255 255);
 }
-html[data-tv] [data-ui="season-poster"]:focus-visible {
+html[data-tv]:not([data-pointer-focus]) [data-ui="season-poster"]:focus-visible {
   background-color: var(--tv-fill);
 }
-html[data-tv] [data-ui="season-poster"]:focus-visible [data-ui="season-name"] {
+html[data-tv]:not([data-pointer-focus]) [data-ui="season-poster"]:focus-visible [data-ui="season-name"] {
   color: var(--tv-on-fill);
 }
 
@@ -991,4 +1010,136 @@ html[data-tv] [data-ui="versions-action"][data-name="details"] {
    own; it is the one span in the row title's link, beside the chevron's svg. */
 html[data-tv] [data-ui="media-row-title"] a > span {
   display: none !important;
+}
+
+/* ---------- Side menu ---------- */
+
+/* The places (Home to Calendar) sit centred on the screen's height, with You at the top and Settings at the bottom, as
+   Nuvio's TV app does. Left goes to the menu entry nearest in height, so from a film's Play (about 70% down) it now
+   lands on Calendar instead of Settings; a show's Resume sits lower, under its longer summary, and still lands on
+   Settings (owner, 31 Dec, after seeing both). The space under the line below You takes the slack, as the app's own space above Settings does. */
+html[data-tv] [data-ui="tv-rail"] [data-ui="nav-item"][data-name="account"] + div {
+  margin-bottom: auto;
+}
+
+/* ---------- PIN ---------- */
+
+/* A PIN reads as a PIN (owner, 31 Dec): four rings to start, each digit filling the next, and a longer PIN adding dots up
+   to the app's 12, centred under its name. The app's only password fields that take digits are the PIN on "Who's
+   watching" and on the sign-in page. The font is monospaced so each dot lands on a 2ch pitch (1ch dot, 1ch space,
+   half a space before the first); the rings sit where Chromium draws the dots' centres (measured: 0.015em up) and are a
+   little smaller than a dot, so a dot covers its ring whole even where a TV's own monospace font places it a pixel off. The
+   field grows with its digits where the engine can (field-sizing) and stays centred even when wider than the card (a
+   12-digit PIN is about 650 px); elsewhere it stays four wide and scrolls. Its box always ends half a space past the
+   last dot, so half a space of padding at the start keeps the dots centred. The PIN carries its own focus, with no
+   line or frame: dots and rings are grey when focus is elsewhere (Continue, Back) and white on the field (owner,
+   31 Dec). The grey is solid, not see-through, so a grey dot hides its grey ring too. */
+html[data-tv] input[type="password"][inputmode="numeric"] {
+  --tv-pin-pitch: 2ch;
+  box-sizing: content-box;
+  width: calc(var(--tv-pin-pitch) * 4 + 0.5ch);
+  min-width: calc(var(--tv-pin-pitch) * 4 + 0.5ch);
+  max-width: calc(var(--tv-pin-pitch) * 12 + 0.5ch);
+  height: 1.6em;
+  min-height: 0;
+  flex: none;
+  position: relative;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 0 0 0 0.5ch;
+  text-align: start;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  --tv-pin: rgb(136 136 136);
+  font: 700 2.75rem/1 ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  letter-spacing: 1ch;
+  text-indent: 0.5ch;
+  color: var(--tv-pin);
+  caret-color: transparent;
+  background-color: transparent;
+  background-image:
+    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
+    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
+    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
+    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch);
+  background-size: var(--tv-pin-pitch) 1.6em;
+  background-position: 0 -0.015em, calc(var(--tv-pin-pitch) * 1) -0.015em, calc(var(--tv-pin-pitch) * 2) -0.015em,
+    calc(var(--tv-pin-pitch) * 3) -0.015em;
+  background-repeat: no-repeat;
+  background-origin: content-box;
+}
+@supports (field-sizing: content) {
+  html[data-tv] input[type="password"][inputmode="numeric"] {
+    field-sizing: content;
+    width: auto;
+  }
+}
+html[data-tv] input[type="password"][inputmode="numeric"]:focus-visible {
+  --tv-pin: rgb(255 255 255);
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+/* On the PIN step of "Who's watching" the face and name already say whose profile it is, so the app's logo above them
+   goes and the step moves up by its height (owner, 31 Dec). It stays on the picker itself and on plain sign-in. The step
+   has no name of its own, so this asks for :has (Chromium 105); older TVs simply keep the logo. */
+html[data-tv] [data-page="sign-in"][data-name="user-picker"]:has(input[type="password"][inputmode="numeric"]) > div > :first-child {
+  display: none !important;
+}
+html[data-tv] [data-page="sign-in"][data-name="user-picker"]:has(input[type="password"][inputmode="numeric"]) > div > :nth-child(2) {
+  margin-top: 0 !important;
+}
+/* Its name and help centred over it: on "Who's watching" the fields follow the profile's name; on the sign-in page the
+   PIN slides in below the password. */
+html[data-tv] form > div > [data-ui="page-title"] + .space-y-3 .UI-BasicField__fieldLabel,
+html[data-tv] [data-ui="auth-card"] > .overflow-hidden .UI-BasicField__fieldLabel {
+  align-self: center;
+  margin-inline: auto;
+}
+html[data-tv] form > div > [data-ui="page-title"] + .space-y-3 .UI-BasicField__field,
+html[data-tv] [data-ui="auth-card"] > .overflow-hidden .UI-BasicField__field {
+  text-align: center;
+}
+
+/* ---------- Seek bar shape ---------- */
+
+/* The played part and the loaded part end in a round edge, so played and unplayed read as one capsule, like the bar
+   itself (owner, 31 Dec). */
+html[data-tv] [data-ui="seek-bar-track"] :is([data-ui="seek-bar-progress"], [data-ui="seek-bar-buffered"]) {
+  border-radius: 999px;
+}
+
+/* ---------- From the TV audit ---------- */
+
+/* Words the audit found under the 1rem floor (10 to 14 px), a size up (owner, 31 Dec): the filter pills over a grid, a
+   season's "2025 · 8 episodes", episode dates, "All episodes", the calendar's weekdays, the settings group names, the
+   settings rows that can only be changed on a phone, the trailer list and the age rating. Labels in capitals take
+   0.875rem, as elsewhere. Buttons carry their own size, so "All episodes" is sized on the button, not its row. */
+html[data-tv] :is([data-ui="pill-tab"], [data-ui="filter-chip"]),
+html[data-tv] :is([data-ui="season-summary"], [data-ui="episode-meta"]),
+html[data-tv] [data-ui="media-row-action"] .UI-Button__root,
+html[data-tv] [data-ui="calendar-grid"] > :first-child > div {
+  font-size: 1rem !important;
+}
+html[data-tv] [data-ui="settings-tabs"] p.uppercase,
+html[data-tv] [data-ui="dialog"][data-name="trailers"] p.uppercase,
+html[data-tv] [data-ui="item-meta"] [data-name="age-rating"] > span {
+  font-size: 0.875rem !important;
+}
+html[data-tv] [data-ui="settings-card-item"] :is(p, span) {
+  font-size: 1rem !important;
+  line-height: 1.4 !important;
+}
+html[data-tv] [data-ui="trailer"] p {
+  font-size: 1.125rem !important;
+}
+/* The watched marks stay the app's colour, but hold up on any picture: the title page's tick a shade lighter with a
+   thin dark edge, so it holds at least 3 to 1 even on pale art, and the tick disc on a poster with a dark ring that parts it from bright art. */
+html[data-tv] [data-ui="item-action"][data-name="watched"][data-active] svg {
+  color: rgb(var(--color-brand-200)) !important;
+  filter: drop-shadow(0 0 0.0625rem rgb(0 0 0)) drop-shadow(0 0 0.0625rem rgb(0 0 0)) drop-shadow(0 0 0.1875rem rgb(0 0 0 / 0.5));
+}
+html[data-tv] [data-ui="watched-badge"] {
+  box-shadow: 0 0 0 0.125rem rgb(0 0 0 / 0.45);
 }
