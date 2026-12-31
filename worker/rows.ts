@@ -427,12 +427,17 @@ function stream(lists: [Source, Item[]][]): Seen[] {
    reader of interest go by these. No play heard: no sitting of theirs with that title, however short, from ten minutes before
    the fetch to ten after. One just made waits until `fresh` (two minutes ago: a play's first report can come after its file was
    asked for, learned:L-DL-08).
-   - A download: asked for at the download address itself, played or not; or, no play heard, read from its start, more than a
-     peek (`whole`, migration 0045), by an app that downloads that way (WHOLE_DOWNLOADS), and not the same device's player opened
-     (it asked for the title's intro and credits times, front.ts, opened) within a minute of it, which was a play closed before it began. How many reads it took says nothing (learned:D-DL-1): a Strand play reads mid-file every few
-     minutes (learned:L-DL-04), and one it did not report looks like nothing else (learned:L-DL-05). Which version was asked for
-     (PlaybackInfo) decides nothing: a downloader asks that too (learned:D-DL-A). A fetch from before reads were counted
-     (`reads` 0) keeps the rule it was made under.
+   - A download (DOWNLOADED, learned:D-DL-4): asked for at the download address itself, played or not; or, no play heard, asked for
+     plainly (`bare`, migration 0130: no Range and no Icy-MetaData, with no read that had a Range within a minute of it), and not the
+     same device's player opened (it asked for the title's intro and credits times, front.ts, opened) within a minute of that plain
+     read, which was a play closed before it began. By how the file was asked for, from any app, never by the app's name: a download
+     wants the file from its start to its end and asks plainly (Strand's, learned:L-DL-01); a player needs to seek, so it asks with a
+     Range (`bytes=0-` from a browser, Nuvio Web's, learned:L-DL-10; peeks and mid-file reads, Strand's player, Odin and Nuvio,
+     learned:L-DL-02, L-DL-07), or opens plainly and reads with a Range within seconds (Nuvio on Android TV, learned:L-DL-11).
+     How many reads it took says nothing (learned:D-DL-1): a Strand play reads mid-file every few minutes (learned:L-DL-04), and one
+     it did not report looks like nothing else (learned:L-DL-05). Which version was asked for (PlaybackInfo) decides nothing: a
+     downloader asks that too (learned:D-DL-A). A fetch from before reads were counted (`reads` 0) keeps the rule it was made under,
+     and so does one from before `bare` (keepBare, below).
    - A play the app did not report (`played`, learned:D-DL-2): no play heard, not a download, read SILENT_READS times or more
      over SILENT_SPAN seconds or more. A player opened around it is no matter here: one that opened a title and read it for that
      long played it. Interest as a download is, never watched.
@@ -443,23 +448,35 @@ function stream(lists: [Source, Item[]][]): Seen[] {
    Anything else with no play heard was a player getting a title ready (learned:L-DL-03) or opening one, and is not listed. */
 export const SILENT_READS = 3, SILENT_SPAN = 300;
 export const PLAYED_ON = `(f.after_reads >= ${SILENT_READS} AND f.last - f.after_at >= ${SILENT_SPAN})`;
-/* The apps whose whole read (`whole`) with no play heard is a download: those measured to download so, Strand alone today
-   (learned:L-DL-01). Any other app's whole read is its player opening the file (Nuvio Web asks `bytes=0-` and may say nothing
-   after, learned:L-DL-10; D-DL-3), and its downloads, if it makes any, come by the download address (`asked`, as Streamyfin's do,
-   learned:L-DL-06). Read as a fetch is read, so a fetch made before this rule goes by it too. An app by its name as the fetch's
-   device begins with it (front.ts, Seat `on`: "Strand · Mac"), read as requests.ts reads a user agent (agentApp): "Strand Mac Lab"
-   is Strand, "Strands" is not. Another app goes on this list only once its downloads are measured to read so. */
-export const WHOLE_DOWNLOADS = ['Strand'];
-const WHOLE_APP = `(${WHOLE_DOWNLOADS.map(app => `(lower(substr(f.device, 1, ${app.length})) = '${app.toLowerCase()}' AND substr(f.device, ${app.length + 1}, 1) NOT GLOB '[a-z]')`).join(' OR ')})`;
-export const DOWNLOADED = `(f.reads = 0 OR (f.whole = 1 AND ${WHOLE_APP}))`;
-const SILENT = `(f.reads >= ${SILENT_READS} AND f.last - f.at >= ${SILENT_SPAN})`;
+// (`bare` NULL, from before it, reads as none: NOT of a NULL is NULL, which would make PLAYED none of a play's fetch.)
+export const DOWNLOADED = '(f.reads = 0 OR ifnull(f.bare, 0) > 0)';
+export const SILENT = `(f.reads >= ${SILENT_READS} AND f.last - f.at >= ${SILENT_SPAN})`;
 // (The title as the index sittings_title has it, CAST and all, so the check reads that title's sittings alone: migration 0081,
 // learned:L-CO-02.)
 export const UNHEARD = "NOT EXISTS (SELECT 1 FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND CAST(replace(lower(s.item), '-', '') AS TEXT) = f.item AND s.undone = 0 AND s.started <= f.last + 600 AND s.updated >= f.at - 600)";
-const OPENED = 'EXISTS (SELECT 1 FROM fetches o WHERE o.hub = f.hub AND o.person = f.person AND o.device = f.device AND o.opened BETWEEN f.at - 60 AND f.last + 60)';
+/* The same device's player opened (front.ts, opened) within a minute of the fetch: of its plain read, when it has one (a player opened
+   minutes before is no matter to a download made since: say, a version tried in the player and then downloaded), else of its reads. */
+const OPENED = 'EXISTS (SELECT 1 FROM fetches o WHERE o.hub = f.hub AND o.person = f.person AND o.device = f.device AND o.opened BETWEEN CASE WHEN f.bare > 0 THEN f.bare ELSE f.at END - 60 AND CASE WHEN f.bare > 0 THEN f.bare ELSE f.last END + 60)';
 /* A fetch that is interest: a download, or a play the app did not report. PLAYED, as a column: which of those was the play. */
-export const interestRule = (fresh: string) => `(f.asked = 1 OR (f.at < ${fresh} AND ((${UNHEARD} AND ((${DOWNLOADED} AND NOT ${OPENED}) OR ${SILENT})) OR ${PLAYED_ON})))`;
-export const PLAYED = `(f.asked = 0 AND (NOT ${DOWNLOADED} OR ${OPENED} OR ${PLAYED_ON}))`;
+// (The columns first, then each look-up, the dearer last: a fetch that is neither long enough for a play nor a download, as most of a
+// player's are, asks nothing more of the database; nor is a play's player looked for. learned:L-CO-02.)
+export const interestRule = (fresh: string) => `(f.asked = 1 OR (f.at < ${fresh} AND (((${SILENT} OR (${DOWNLOADED} AND NOT ${OPENED})) AND ${UNHEARD}) OR ${PLAYED_ON})))`;
+export const PLAYED = `(f.asked = 0 AND (NOT ${DOWNLOADED} OR ${PLAYED_ON} OR ${OPENED}))`;
+/* Each fetch from before `bare` (migration 0130, 31 Dec 2026) given it, once (BARE_KEPT in `runs`, from the hourly look in forget.ts),
+   from what the rule it was made under said, so each stays what it was: until then a read from the start that was no peek (`whole`)
+   with no play heard was a download only from Strand (learned:D-DL-3), measured to download so (learned:L-DL-01), so such a read of
+   Strand's is taken for its plain read, at the fetch's start, and every other fetch had none. The app's name is read here and nowhere
+   else, of rows that are all made; every fetch since is told by how it was asked for (DOWNLOADED). Until this has run (an hour at
+   most) such a fetch is no download. By the hub, as its fetches are kept; in one batch with its marker, so it never runs again: run
+   again, it would find none. Migrations only add, so this is done here and not in one. */
+export const BARE_KEPT = 'once:fetches-bare';
+export async function keepBare(env: Env, at = now()) {
+  const strand = "lower(substr(device, 1, 6)) = 'strand' AND substr(device, 7, 1) NOT GLOB '[a-z]'";
+  const [kept] = await env.DB.batch([env.DB.prepare(`UPDATE fetches SET bare = CASE WHEN whole = 1 AND reads > 0 AND at > 0 AND ${strand} THEN at ELSE 0 END WHERE hub IN (SELECT id FROM hubs) AND bare IS NULL`),
+    env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(BARE_KEPT, at)]);
+  console.log(JSON.stringify({bare: {kept: kept.meta.changes}}));
+  return kept.meta.changes;
+}
 /* How far back a download counts as interest (fetches go after half a year too: front.ts). */
 export const INTEREST = 180 * 86400;
 /* A fetch that is interest; `played` 1 for a play the app did not report, else a download. */

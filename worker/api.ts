@@ -36,7 +36,7 @@ import {pass, turnEvery} from './sync';
 import {STEPS} from './steps';
 import {SUGGEST, offered, offeredKeys, start as startLevel} from './level';
 import {clearFound, forgetHearts, foundOf, heartsOn, mayHeart, noteHearts, turnHearts} from './hearts';
-import {EMPTY, PLAYED, PLAYED_ON, SEE_NOW, emptyRows, forgetEmpty, forgetWatchlist, interestRule, rows, seeNowIn} from './rows';
+import {EMPTY, PLAYED, PLAYED_ON, SEE_NOW, SILENT, emptyRows, forgetEmpty, forgetWatchlist, interestRule, rows, seeNowIn} from './rows';
 import {SEE_NOW_NAME, keepSeeNow, makeList} from './seenow';
 import {PAIRS, copy, forgetShown, moving, saves, shown} from './places';
 import {forgetMarks, sendsMoves} from './listmoves';
@@ -463,11 +463,12 @@ const owedQuery = (env: Env, hub: string, person: string | null) => env.DB.prepa
 const SILENT_DAYS = 3, SILENT_WEEK = 7 * 86400, PARTWAY_PLAYS = 2;
 /* When it last sent one is read from that app's own sittings (migration 0123, sittings_device), never the hub's newest first: for an
    app that never sent one, that walk read every sitting of the hub, twice a look (learned:L-CO-05). A member's own page reads their
-   own fetches by their own key (fetches_person_at), not the hub's week. */
+   own fetches by their own key (fetches_person_at), not the hub's week. Such a play is read long enough to be one (rows.ts, SILENT), so
+   only those fetches are looked up further: a download is looked up for whether a player opened it, as each plain read is. */
 const silentQuery = (env: Env, hub: string, person: string | null, time = now()) => {
   const whose = person ? 'f.person = ?2' : '?2 IS NULL';
   return env.DB.prepare(`SELECT f.person, f.device, (SELECT max(+s.updated) FROM sittings s WHERE s.hub = f.hub AND s.person = f.person AND s.device = f.device AND s.undone = 0 AND coalesce(s.parts, '') <> 'marked') AS heard, 0 AS partway
-  FROM fetches f WHERE f.hub = ?1 AND ${whose} AND f.at > ?3 AND f.device <> '' AND f.title IS NOT NULL AND ${interestRule('?4')} AND ${PLAYED} AND NOT ${PLAYED_ON}
+  FROM fetches f WHERE f.hub = ?1 AND ${whose} AND f.at > ?3 AND f.device <> '' AND f.title IS NOT NULL AND ${SILENT} AND ${interestRule('?4')} AND ${PLAYED} AND NOT ${PLAYED_ON}
   GROUP BY f.person, f.device HAVING count(DISTINCT f.at / 86400) >= ${SILENT_DAYS} AND coalesce(heard, 0) <= ?3
   UNION ALL SELECT f.person, f.device, NULL AS heard, 1 AS partway FROM fetches f WHERE f.hub = ?1 AND ${whose} AND f.at > ?3 AND f.device <> '' AND f.title IS NOT NULL AND f.asked = 0 AND ${PLAYED_ON}
   GROUP BY f.person, f.device HAVING count(*) >= ${PARTWAY_PLAYS}`).bind(hub, person, time - SILENT_WEEK, time - 120);

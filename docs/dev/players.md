@@ -52,10 +52,11 @@ What this means for the hub:
 - **Requests** (learned:L-CO-01): about 350 an hour of watching on Strand or Nuvio, about 620 on Odin. A player left open and paused keeps
   sending reports: an Odin left overnight sent about 2,600. The hub answers them, so they count towards the day's requests.
   One on a sleeping Mac reports only as the Mac wakes, every 16 to 17 minutes (seen 2026-12-04): nothing to speak of.
-- **Downloads:** a fetch with no play around it counts as one only when the app asks for it (`/Download`, `/File`), or when
-  Strand, the one app measured to download so, reads from the start of the file (no Range, `bytes=0-`, or a first read of 8 MB
-  or more; learned:D-DL-3); how many reads it took says nothing (learned:D-DL-1). Short peeks from the start are not downloads,
-  nor is another app's player reading the whole file (Nuvio Web, learned:L-DL-10), nor a read by hand (curl, xh, HTTPie, Wget).
+- **Downloads:** a fetch with no play around it counts as one when the app asks for it (`/Download`, `/File`), or when any app
+  asks for the file plainly: no Range and no Icy-MetaData, and no read with a Range within a minute of it (learned:D-DL-4), as a
+  Strand download does (learned:L-DL-01); how many reads it took says nothing (learned:D-DL-1). Players name their bytes: `bytes=0-`
+  (browsers, Nuvio Web, mpv), peeks and mid-file reads (Strand's player, Odin, Nuvio), or a plain open read with a Range seconds
+  later (Nuvio on Android TV); none of those is a download (learned:L-DL-11), nor is a read by hand (curl, xh, HTTPie, Wget).
 - **Continue Watching under a row** (learned:D-CW-1): Plezy (read from its source, 19 Dec 2026) asks Continue Watching and Next Up
   for each library it shows (`ParentId`, "Continue Watching in <library>"); their server answers the whole list under every row. The
   hub answers those empty, and Plezy leaves the section out; asked without a row, as on its Home, it goes on as before.

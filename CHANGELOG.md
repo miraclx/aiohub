@@ -37,6 +37,11 @@ Newest first. Dates are the commit dates on `main`.
   Nuvio on a TV gives up after 3 seconds and shows the list of versions; now it can go straight on. It works from season to season,
   skips episodes that aren’t out yet, and doesn’t happen while someone is paused or past their limit. At most one extra lookup per
   episode, about 11 a day on this hub. learned:D-AD-7, L-AD-01.
+- **A download is told by how it's asked for.** Activity now knows a download from any app, Strand or one the hub has never seen,
+  by the way the app asks for the file: a download asks for all of it at once, and a player asks for the parts it needs as it goes.
+  So a download from a new app shows up as one without anyone adding the app to a list, and a player that opens a title and is closed
+  before it plays (Nuvio on an Android TV, Nuvio Web in a browser) never does. Downloading a version a few minutes after trying it in
+  the player now counts too; before, the try hid it. Everything already on Activity stays as it was. learned:D-DL-4, L-DL-11.
 
 ## 2026-12-30
 

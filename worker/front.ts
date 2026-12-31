@@ -18,14 +18,14 @@ import type {Call, Clear, Quiet, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, briefRun, deliver, history, nextReads, playedOf, progressOf, queue, soon, stopQuiet, syncOn, taking, tooLittle} from './trakt';
 import {history as historyOf, remember, unmark} from './carry';
 import {heartKey, noteHeart} from './hearts';
-import {DOWNLOADED, SILENT_READS, STARTED, UNHEARD, WHOLE_DOWNLOADS, forgetWatchlist, recheck} from './rows';
+import {DOWNLOADED, SILENT_READS, STARTED, UNHEARD, forgetWatchlist, recheck} from './rows';
 import {begun} from './seenow';
 import {HUB_OWNER, SOURCE_SAID} from './native';
 // (A resend made while an app waits only marks a Home change; the cron then makes the call: notice.ts.)
 import {TMDB_OWNER, limitOf as contentLimitOf, unfinished} from './foryou';
 import {marks, spread} from './graph';
 import {where as whereKey} from './places';
-import {agentApp, budgetOf, charge, clipLink, countAs, hubPast, later as whoseLater, limitOf, past, shareOf, today, used} from './requests';
+import {budgetOf, charge, clipLink, countAs, hubPast, later as whoseLater, limitOf, past, shareOf, today, used} from './requests';
 import type {Facts, Kin, Listed, Pair, Source} from './versions';
 import {airedYears, arranged, canonical, episodeFacts, exchanged, itemFacts, reportedId, sameId} from './versions';
 import {filmMarks, segmentsOf} from './skips';
@@ -1488,12 +1488,13 @@ async function namedBefore(env: Env, hub: string, person: string, item: string) 
 /* A title's file asked for by an app (migration 0028): noted per person, title and device, in the background. Every play asks for
    the file as well, and so does a player getting a title ready to play (Strand, as the episode before it ends) or carrying on
    from the middle; which fetches were downloads, or plays the app did not report, is worked out when Activity is read (rows.ts,
-   interestRule), from whether a sitting goes with it and from how the file was read (migration 0045). Each read is a request here (answered with a 302 to the
-   file), so the reads are counted (`reads`), and a read from the start of the file that is no small peek is noted (`whole`: see
-   fromStart). How apps read a file: Strand opening a title, learned:L-DL-02; getting the next episode ready, learned:L-DL-03;
-   playing, mid-file in reconnects, learned:L-DL-04; Odin and Nuvio, learned:L-DL-07; a Streamyfin download, one `/Download`,
-      learned:L-DL-06; what a read shows the hub, learned:L-DL-09. `asked`: the app used the download address itself.
-   Writes are held down (NOTED_READS): once a fetch is a download (asked, or whole from an app on rows.ts's WHOLE_DOWNLOADS) or has
+   interestRule), from whether a sitting goes with it and from how the file was read (migrations 0045, 0130). Each read is a request here
+   (answered with a 302 to the file), so the reads are counted (`reads`), and a read that asks for the file plainly, as a download does,
+   is noted (`bare`: see plainly and SEEK_WITHIN). How apps read a file: Strand opening a title, learned:L-DL-02; getting the next
+   episode ready, learned:L-DL-03; playing, mid-file in reconnects, learned:L-DL-04; Odin and Nuvio, learned:L-DL-07, L-DL-11; a Strand
+   download, one plain read, learned:L-DL-01; a Streamyfin download, one `/Download`, learned:L-DL-06; what a read shows the hub,
+   learned:L-DL-09. `asked`: the app used the download address itself.
+   Writes are held down (NOTED_READS): once a fetch was asked for at the download address or has
    NOTED_READS reads, a read within ten minutes of the last one this copy noted is not noted again (so `last` may lag the last read
    by up to ten minutes); until then each read is one write. A limit on writes, not a rule: how many reads a fetch took says nothing
    of what it was (learned:D-DL-1). The title's name is asked for once.
@@ -1515,14 +1516,27 @@ const NOTED_READS = 10;
 const BY_HAND = /^(?:curl|xh|httpie|wget2?)\//i;
 const FETCH = /^\/(?:videos\/([\w-]{1,80})\/stream(?:\.\w{1,8})?|items\/([\w-]{1,80})\/(?:download|file))$/, naming = new Map<string, number>(), NAMING = 60_000, SAME_FETCH = 1800, FOLLOW = 120;
 const fetchedAt = new Map<string, {at: number; furthest: number | null; size: number | null; wrote: number}>();
-/* A read from the start of the file that is no small peek: no Range at all, `bytes=0-` (to the end), or `bytes=0-N` of 8 MB or
-   more. A peek (`bytes=0-65535`), a read from anywhere else, a suffix (`bytes=-N`) or several ranges at once is not. */
-const PEEK = 8 * 1024 * 1024;
-function fromStart(range: string | null) {
-  if (range == null) return true;
-  const part = /^bytes=0+-(\d*)$/i.exec(range.replace(/\s+/g, ''));
-  return !!part && (part[1] === '' || Number(part[1]) + 1 >= PEEK);
+/* A read that asks for the file plainly, as a download does: no Range at all, and no Icy-MetaData (a media player's ask for a stream's
+   titles as it plays, which ExoPlayer and ffmpeg send as they open a file, learned:L-DL-11). Any Range is a player's or a part's: a
+   browser's video asks `bytes=0-`, ffmpeg and mpv too, and every player's peek and seek names its bytes. A download wants the whole
+   file, from its start to its end, and asks for it so (learned:L-DL-01). */
+const plainly = (headers: Headers) => headers.get('range') == null && headers.get('icy-metadata') == null;
+/* A plain read that a read with a Range comes within this long of (after it, or just before) was a player's: ExoPlayer opens a file
+   with no Range, then reads its index with a Range 0.7 to 13.2 s later (learned:L-DL-11; it sends Icy-MetaData too, but a player that
+   did not would still seek). A download asks once and goes on from where it was sent; one picked up later (a pause, a dropped line)
+   asks again from where it stopped, with a Range, minutes after, and stays a download. */
+const SEEK_WITHIN = 60;
+/* A read's shape, for the log line each fetch's first SHAPES_LOGGED reads make (fetched): `plain`, `icy` (no Range, a player's
+   Icy-MetaData), `from0` (`bytes=0-`), `peek` (`bytes=0-N`), `mid` (`bytes=N-`), `part` (`bytes=N-M`), `suffix` (`bytes=-N`), or
+   `other`; and the user agent's first word ("OdinApp", "okhttp", "Mozilla"). */
+const SHAPES_LOGGED = 3;
+function askOf(headers: Headers) {
+  const range = headers.get('range');
+  if (range == null) return headers.get('icy-metadata') == null ? 'plain' : 'icy';
+  const part = /^bytes=(\d*)-(\d*)$/i.exec(range.replace(/\s+/g, ''));
+  return !part ? 'other' : part[1] === '' ? 'suffix' : Number(part[1]) === 0 ? (part[2] === '' ? 'from0' : 'peek') : part[2] === '' ? 'mid' : 'part';
 }
+const agentWord = (headers: Headers) => (/^[^\s/;()]{1,40}/.exec(headers.get('user-agent') ?? '')?.[0] ?? '');
 /* How far one read reaches into the file: its range's end, or for an open-ended one (`bytes=N-`, or no Range at all) its start,
    `open` as how far it really went is not known. Several ranges at once: the furthest of them. A suffix (`bytes=-N`, the last N
    bytes) or anything unreadable says nothing (reach 0). */
@@ -1544,8 +1558,8 @@ const sourceOf = (id: string) => /^\w{1,80}$/.test(idOf(id)) ? idOf(id) : '';
    as SQL over the three parameters named: by the index sittings_title (migration 0081), so it reads that title's sittings alone
    (`+s.updated`: a bare max() would walk the hub's sittings newest first, by sittings_recent, until one is this title: tests/plans.mjs). */
 const lastReport = (hub: string, person: string, item: string) => `(SELECT max(+s.updated) FROM sittings s WHERE s.hub = ${hub} AND s.person = ${person} AND CAST(replace(lower(s.item), '-', '') AS TEXT) = CAST(${item} AS TEXT) AND s.undone = 0 AND coalesce(s.parts, '') <> 'marked')`;
-async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boolean, when: number, where: {place: string; net: string}, range: string | null, played: Promise<Played>) {
-  const item = idOf(id), key = `${hub}/${seat.person}/${item}/${seat.on}/${asked ? 1 : 0}`, stamp = Math.floor(when / 1000), whole = fromStart(range), {reach, open} = reachOf(range);
+async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boolean, when: number, where: {place: string; net: string}, headers: Headers, played: Promise<Played>) {
+  const item = idOf(id), key = `${hub}/${seat.person}/${item}/${seat.on}/${asked ? 1 : 0}`, stamp = Math.floor(when / 1000), range = headers.get('range'), plain = plainly(headers), {reach, open} = reachOf(range);
   const known = fetchedAt.get(key);
   if (known && Math.abs(stamp - known.at) < 600) {
     // Held down (NOTED_READS): only a read that gets further is noted, and only while its size says how far that is.
@@ -1567,25 +1581,34 @@ async function fetched(env: Env, hub: string, seat: Seat, id: string, asked: boo
   // only version, as the app was last told them (offered); one not known as the fetch began is taken from the next read that finds it.
   // Reads after the title's last report (migration 0094; rows.ts, PLAYED_ON): counted from the first read since that report, while it
   // came within this fetch; a report since starts them again, and a read before one, or with none in the fetch, sets them to none.
+  // Its plain read (`bare`, migration 0130): the first, when no read with a Range came within SEEK_WITHIN before it (this fetch's last
+  // read or open, then, was long enough ago) and none comes within SEEK_WITHIN after; a read with a Range after that is a download picked up
+  // again and leaves it. One from before `bare` (NULL) keeps NULL until rows.ts's keepBare gives it its value.
   const fresh = `(excluded.at - fetches.last > ${SAME_FETCH} OR fetches.at = 0)`, reported = lastReport('?1', '?2', '?3');
   const after = `${reported} >= CASE WHEN ${fresh} THEN excluded.at ELSE fetches.at END - 600 AND excluded.last > ${reported}`, still = `NOT ${fresh} AND fetches.after_at > ${reported}`;
   const said = (await played).known;
-  const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked, place, net, reads, whole, furthest, open, size, version, source, after_at, after_reads) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?11,
+  const row = await env.DB.prepare(`INSERT INTO fetches (hub, person, item, device, at, last, asked, place, net, reads, bare, furthest, open, size, version, source, after_at, after_reads) VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, 1, ?9, ?10, ?11,
     ?12, ?13, ?14, CASE WHEN ${reported} >= ?5 - 600 AND ?5 > ${reported} THEN ?5 ELSE 0 END, CASE WHEN ${reported} >= ?5 - 600 AND ?5 > ${reported} THEN 1 ELSE 0 END) ON CONFLICT (hub, person, item, device) DO UPDATE SET
     after_at = CASE WHEN ${after} THEN CASE WHEN ${still} THEN fetches.after_at ELSE excluded.last END ELSE 0 END,
     after_reads = CASE WHEN ${after} THEN CASE WHEN ${still} THEN fetches.after_reads + 1 ELSE 1 END ELSE 0 END,
     version = CASE WHEN ${fresh} THEN excluded.version ELSE coalesce(fetches.version, excluded.version) END, source = CASE WHEN ${fresh} THEN excluded.source ELSE coalesce(fetches.source, excluded.source) END,
     place = CASE WHEN ${fresh} THEN excluded.place ELSE fetches.place END, net = CASE WHEN ${fresh} THEN excluded.net ELSE fetches.net END,
     at = CASE WHEN ${fresh} THEN excluded.at ELSE fetches.at END, asked = CASE WHEN ${fresh} THEN excluded.asked ELSE max(fetches.asked, excluded.asked) END,
-    reads = CASE WHEN ${fresh} THEN 1 WHEN fetches.reads = 0 THEN 0 ELSE fetches.reads + 1 END, whole = CASE WHEN ${fresh} THEN excluded.whole ELSE max(fetches.whole, excluded.whole) END,
+    reads = CASE WHEN ${fresh} THEN 1 WHEN fetches.reads = 0 THEN 0 ELSE fetches.reads + 1 END,
+    bare = CASE WHEN ${fresh} THEN excluded.bare WHEN fetches.bare IS NULL THEN NULL
+      WHEN excluded.bare > 0 THEN CASE WHEN fetches.bare > 0 THEN fetches.bare WHEN excluded.last - fetches.last > ${SEEK_WITHIN} THEN excluded.bare ELSE 0 END
+      WHEN fetches.bare > 0 AND excluded.last - fetches.bare <= ${SEEK_WITHIN} THEN 0 ELSE fetches.bare END,
     open = CASE WHEN ${fresh} THEN excluded.open WHEN fetches.furthest IS NULL THEN fetches.open WHEN excluded.furthest > fetches.furthest THEN excluded.open WHEN excluded.furthest = fetches.furthest THEN max(fetches.open, excluded.open) ELSE fetches.open END,
     furthest = CASE WHEN ${fresh} THEN excluded.furthest WHEN fetches.furthest IS NULL THEN NULL ELSE max(fetches.furthest, excluded.furthest) END,
     size = CASE WHEN ${fresh} THEN excluded.size WHEN fetches.furthest IS NULL THEN fetches.size ELSE coalesce(fetches.size, excluded.size) END,
-    last = max(fetches.last, excluded.last) RETURNING title, asked, reads, whole, furthest, size`)
-    .bind(hub, seat.person, item, seat.on, stamp, asked ? 1 : 0, where.place, where.net, whole ? 1 : 0, reach, open ? 1 : 0, said?.s ?? null, said?.d ?? null, said?.w ?? null).first<{title: string | null; asked: number; reads: number; whole: number; furthest: number | null; size: number | null}>();
-  // A download now, one read NOTED_READS times, or one from before reads were counted: the next ten minutes of reads go unnoted,
-  // but for how far they get (above).
-  if (row && (row.asked || (row.whole && agentApp(seat.app, WHOLE_DOWNLOADS)) || row.reads === 0 || row.reads >= NOTED_READS)) {if (fetchedAt.size > 5000) fetchedAt.clear(); fetchedAt.set(key, {at: stamp, furthest: row.furthest, size: row.size, wrote: stamp});}
+    last = max(fetches.last, excluded.last) RETURNING title, asked, reads, furthest, size`)
+    .bind(hub, seat.person, item, seat.on, stamp, asked ? 1 : 0, where.place, where.net, plain ? stamp : 0, reach, open ? 1 : 0, said?.s ?? null, said?.d ?? null, said?.w ?? null).first<{title: string | null; asked: number; reads: number; furthest: number | null; size: number | null}>();
+  // How each app asks for a file, as it asks (learned:L-DL-11): the app, and the read's shape, nothing of whose or which. Read back from
+  // the logs when an entry is checked again, or an app is new.
+  if (row && row.reads > 0 && row.reads <= SHAPES_LOGGED) console.log(JSON.stringify({fileRead: {app: seat.app, n: row.reads, asked: !!asked, ask: askOf(headers), agent: agentWord(headers)}}));
+  // Asked for at the download address, read NOTED_READS times, or from before reads were counted: the next ten minutes of reads go
+  // unnoted, but for how far they get (above). A plain read is not held so: a read with a Range soon after it must be noted (bare).
+  if (row && (row.asked || row.reads === 0 || row.reads >= NOTED_READS)) {if (fetchedAt.size > 5000) fetchedAt.clear(); fetchedAt.set(key, {at: stamp, furthest: row.furthest, size: row.size, wrote: stamp});}
   const named = `${hub}/${seat.person}/${item}/${seat.on}`;
   if (!row || row.title || (naming.get(named) ?? 0) > Date.now()) return;
   if (naming.size > 5000) naming.clear(); naming.set(named, Date.now() + NAMING);
@@ -3512,7 +3535,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const byHand = BY_HAND.test(request.headers.get('user-agent') ?? '');
   const noteFetch = (live: Seat, played: Promise<Played>) => {
     const file = byHand ? null : FETCH.exec(lower);
-    if (file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(logged('fetched', fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env), range, played)));
+    if (file && (file[2] || [...url.searchParams].some(([name, value]) => name.toLowerCase() === 'static' && value.toLowerCase() === 'true'))) ctx.waitUntil(logged('fetched', fetched(env, hub, live, path.split('/')[2], !!file[2], whenOf(request, env), whereOf(request, env), request.headers, played)));
   };
   // A title's file read (see PLAY_KIND, and keepStreams). One log line for an answer made here, without the address or whose it was.
   if (filed && seat && version && !reached) {

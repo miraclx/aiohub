@@ -57,8 +57,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   00:37 to 00:38, and a paused one resumed after 01:27 (logs, database).
 - Confidence: measured, 5 cases, Strand for Mac.
 - Led to: a download is `asked` or `whole` (D-DL-1), which Strand's are; a cancelled one is said as downloaded (nothing tells it
-  apart); a resumed one is not counted twice. Strand is the one app whose `whole` read is a download (D-DL-3).
-- Code: `worker/rows.ts` (interestRule, WHOLE_DOWNLOADS), `worker/front.ts` (fromStart)
+  apart); a resumed one is not counted twice. Strand was the one app whose `whole` read was a download (D-DL-3); since 31 Dec any
+  app's plain read is (D-DL-4), and this is what a plain read looks like.
+- Code: `worker/rows.ts` (DOWNLOADED, keepBare), `worker/front.ts` (plainly)
 - Re-check: after a Strand update, and on another platform's Strand.
 
 ### L-DL-02 Strand opening a title
@@ -69,7 +70,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Confidence: measured, several opens, Strand for Mac.
 - Led to: a fetch on a device that asked for intro times within a minute was a player opening, never a download (`opened`,
   migration 0038, 587c810); a small read from the start is a peek, not a download.
-- Code: `worker/front.ts` (opened, fromStart), `worker/rows.ts` (interestRule)
+- Code: `worker/front.ts` (opened, plainly), `worker/rows.ts` (interestRule)
 
 ### L-DL-03 Strand getting the next episode ready
 - Tags: downloads, players
@@ -78,7 +79,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Evidence: 30 Nov 14:55 to 14:59 (logs).
 - Confidence: measured, 1 case seen whole, Strand for Mac.
 - Led to: peeks are not downloads (eb06bf5); two reads minutes apart are no play either (D-DL-2 needs 3 reads over 5 minutes).
-- Code: `worker/front.ts` (fromStart), `worker/rows.ts` (interestRule, SILENT_READS)
+- Code: `worker/front.ts` (plainly), `worker/rows.ts` (interestRule, SILENT_READS)
 
 ### L-DL-04 Strand plays read mid-file, in reconnects
 - Tags: downloads, players
@@ -127,9 +128,9 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   512 KB of the start, then one mid-file read each time it seeks. Nuvio Web carrying on from the middle makes one mid-file read.
 - Evidence: 30 Nov 18:47 and 21:23 (logs).
 - Confidence: measured, a few plays each.
-- Led to: none of these is a download (fromStart: under 8 MB from the start is a peek). Nuvio Web opening a title reads more
-  than a peek (L-DL-10).
-- Code: `worker/front.ts` (fromStart)
+- Led to: none of these is a download (each names a Range: D-DL-4). Nuvio Web opening a title reads more than a peek (L-DL-10);
+  how each reads, measured over a week, L-DL-11.
+- Code: `worker/front.ts` (plainly)
 
 ### L-DL-08 The first play report follows the file within seconds
 - Tags: downloads, reports
@@ -147,8 +148,12 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   not how much it read.
 - Evidence: the code (front.ts, the file branch) and the 2 Dec play (L-DL-04).
 - Confidence: read from source, borne out by the logs.
-- Led to: what fetches keep (`reads`, `whole`, `furthest`, `size`); the user-agent is seen but not kept or used.
-- Code: `worker/front.ts` (fetched, fromStart, reachOf)
+- Led to: what fetches keep (`reads`, `whole` until 31 Dec, `bare` since, `furthest`, `size`); the user-agent is seen but not kept or
+  used (since 31 Dec its first word goes in the log line of a fetch's first reads, with the app and the read's shape: L-DL-11).
+- And (31 Dec): Workers Logs keep each request's headers, Range, Icy-MetaData and user agent among them, for 7 days, but not the
+  sign-in (its header is held back): which app made a read is told by the hub's own log line since then, before it by the fetch
+  noted at that second.
+- Code: `worker/front.ts` (fetched, plainly, reachOf)
 
 ### L-DL-10 Nuvio Web opens a file from its start, to the end
 - Tags: downloads, players
@@ -160,9 +165,46 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   downloads, 7 were Nuvio Web's (by its sign-in), opens of this shape (5 sure from their logs, 2 very likely): 1 to 3 reads, or 9
   within 37 seconds.
 - Confidence: measured, 7 opens, Nuvio Web (it signs in as the app "Nuvio" on the device "Web": the fetch's device is "Nuvio · Web").
-- Led to: D-DL-3.
-- Code: `worker/front.ts` (fromStart, fetched), `worker/rows.ts` (WHOLE_DOWNLOADS)
+- Led to: D-DL-3, then D-DL-4 (it names a Range, `bytes=0-`, so it is a player's read whichever app).
+- Code: `worker/front.ts` (plainly, fetched), `worker/rows.ts` (DOWNLOADED)
 - Re-check: if Nuvio Web gains downloads, or starts asking for intro times.
+
+### L-DL-11 How each app asks for a file: a Range, or plainly and a Range within seconds
+- Tags: downloads, players
+- Seen: every file read through prod's hub in the 7 days to 31 Dec (about 8,200, all Workers Logs keep), its Range, Icy-MetaData and
+  user agent, matched to its app by the fetch the hub noted at that second:
+  - Strand's player (`Strand/1.0`): a Range on every read (64 KB peeks from the start, mid-file open-ended and bounded reads), about
+    7,570. Its downloads, the one plain read under the app's own user agent (L-DL-01): none made that week.
+  - Nuvio on an Android TV (it signs in as Nuvio on "Web", as Nuvio Web does): the app (`okhttp`) peeks `bytes=0-524287` and
+    `bytes=0-262143`; its player (ExoPlayer, under a Chrome user agent) opens every play with a HEAD and a GET with no Range, then
+    reads with a Range: the file's end (its index), a 64 KB peek, a small offset. 30 opens on 24 and 25 Dec: every plain GET sent
+    `Icy-MetaData: 1`; 29 were read with a Range 0.7 to 13.2 s later, and the 30th came in the same second as the app's own peek (a
+    play closed at once). Every play reported.
+  - Nuvio Web on a Hisense VIDAA TV's browser: peeks of `bytes=0-65535` and `bytes=0-131071` from the page's script, then the video's
+    own `bytes=0-`, then `bytes=N-` on a seek. On a Mac and on Windows (Chrome): `bytes=0-` (on the Mac by script, after an OPTIONS),
+    then mid-file. 3 opens on a Mac on 25 Dec read once or twice and said nothing more: before D-DL-3 each was "started a download".
+  - Odin on an Apple TV (`OdinApp/1.0`): `bytes=0-1023`, `bytes=0-1310719` and `bytes=0-67108863` (64 MB from the start; on 29 Dec
+    the last two over and over, 16 in a minute); on an iPhone (`Odin/…` CFNetwork): `bytes=0-1023`, `bytes=0-262143`.
+  - Plezy on a Mac (`libmpv`): `bytes=0-`, once.
+  - The command-line check of 29 Dec (`xh`): no Range (front.ts, BY_HAND).
+  - Nothing at the download address, and no file read from Streamyfin, Infuse, Kodi, VLC or the AIOStreams apps, that week.
+  So every plain read that week (but the check by hand) was a player's, sent Icy-MetaData, and had a read with a Range within 14 s; a
+  `bytes=0-` read, or a first read of 8 MB or more from the start (the old `whole`), came only from players.
+- And (read from source, not measured here): ExoPlayer, and Media3 after it, asks with no Range for a read from the first byte to the
+  end, and with `Icy-MetaData: 1` as it opens a file; ffmpeg (so mpv and players built on it) asks `bytes=0-` with `Icy-MetaData: 1`; a
+  browser's video asks `bytes=0-`. Icy-MetaData asks a stream for its titles as it plays: only a media player has use for it. A download
+  (a browser's, Android's download manager, an Apple app's download task) asks with no Range at first, and with `bytes=N-` when it is
+  picked up again after a pause or a dropped line (inferred, from how they are documented to resume).
+- Evidence: Workers Logs, 24 to 31 Dec, read 31 Dec (by path, Range, user agent, device id; no sign-in, no title); prod's fetches over
+  the same week (database).
+- Confidence: measured, a week of every app the hub saw (Strand for Mac, Nuvio on Android TV, Nuvio Web on a TV, a Mac and Windows,
+  Odin on Apple TV and iPhone, Plezy for Mac); read from source for ExoPlayer and ffmpeg. No download was made that week, so a plain
+  read's own shape rests on L-DL-01's five, on one Mac.
+- Led to: D-DL-4. The hub notes, for each fetch's first three reads, a log line of the app, the read's shape and the user agent's first
+  word (front.ts, fetched: `fileRead`), so an app can be checked again from the logs alone.
+- Code: `worker/front.ts` (plainly, SEEK_WITHIN, askOf, fetched), `worker/rows.ts` (DOWNLOADED)
+- Re-check: when an app the hub has not seen reads a file (`fileRead` lines), after a Strand update, or when a download looks wrong on
+  Activity.
 
 ### D-DL-A Which version was asked for decides nothing
 - Decided: 30 Nov, by the owner.
@@ -193,6 +235,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Overrules: `reads >= 10` (L-DL-00).
 - Settled (8 Dec): a Strand download asks for the whole file with no Range, so it is `whole` and counts (L-DL-01).
 - Narrowed (30 Dec): `whole` counts only from an app that downloads so, Strand today (D-DL-3).
+- Made general (31 Dec): a plain read counts, from any app, and `whole` no more (D-DL-4).
 - Code: `worker/rows.ts` (interestRule)
 
 ### D-DL-2 A play the app never reported is shown, as interest only
@@ -222,7 +265,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code (widened): `worker/rows.ts` (PLAYED_ON), `worker/front.ts` (fetched, lastReport), `worker/api.ts` (silentQuery, sittingsOf),
   `src/activity.tsx` (playedOn, unreported), `src/data.ts` (needsOf), `migrations/0094_fetches_after.sql`
 
-### D-DL-3 A whole read is a download only from an app that downloads so
+### D-DL-3 A whole read is a download only from an app that downloads so (superseded)
 - Decided: 30 Dec, the fix the owner asked for when Activity showed a download on an app that cannot make one (Odin, which has no
   downloads: told by the owner).
 - Reason: of 11 fetches prod showed as downloads in the 14 days to 30 Dec, 8 were none: 7 Nuvio Web opens (L-DL-10) and 1 a check made by
@@ -244,7 +287,43 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   on rather than start its own. The open kept is the latest, so the old fetch loses its own; that hid only a whole read, which now
   counts only from Strand, whose downloads ask for no intro times.
 - Overrules: `whole` from any app (D-DL-1, settled 8 Dec).
-- Code: `worker/rows.ts` (WHOLE_DOWNLOADS, DOWNLOADED), `worker/front.ts` (BY_HAND, fetched, opened), `worker/requests.ts` (agentApp)
+- Superseded by: D-DL-4 (31 Dec): the list of apps goes; how the file was asked for decides, whichever app. Its two "And"s stand.
+- Code: `worker/rows.ts` (DOWNLOADED, keepBare), `worker/front.ts` (BY_HAND, fetched, opened)
+
+### D-DL-4 A download asks for the file plainly, whichever app
+- Decided: 31 Dec, by the owner. Asked "should I make it general, so a download is the download address or a read with no range at
+  all, with no app names?": "Yes, but consider everything. make it generally robust so it's great".
+- Reason: D-DL-3 named the app (Strand) whose whole reads were downloads, so an app new to the hub, or Strand on a TV, had to be
+  measured and listed first. How a file is asked for says it for any app: a download wants all of it from the start and asks plainly;
+  a player has to seek, so it names its bytes, at once or within seconds (L-DL-11). `whole` lumped a plain read in with `bytes=0-` and
+  large reads from the start, which only players made that week.
+- Rule: a fetch with no play heard (no sitting of that title ten minutes either side) is a download when the app used the download
+  address (`asked`, played or not), or when it asked for the file plainly (`bare`): a read with no Range and no Icy-MetaData, with no
+  read with a Range within a minute before or after it (SEEK_WITHIN), and no player of that device opened (intro times asked) within a
+  minute of it. From any app, by no name. How each case is taken:
+  - A player's first plain read (ExoPlayer: Nuvio on Android TV): it sends Icy-MetaData, so it is none, even with no seek after (a
+    file whose index is at its start); a player that sent none would still read with a Range within seconds, and be none.
+  - Two reads of one open noted out of order (the Range first): none, as the minute counts either way.
+  - `bytes=0-`, a first read of 8 MB or more, peeks, mid-file reads: none, each a Range (browsers, mpv, Odin, Strand's player).
+  - A download picked up again after a pause or a dropped line, `bytes=N-` minutes later: still the download; it is one fetch while
+    its reads are under half an hour apart (SAME_FETCH), and a new plain read after that is a new one.
+  - A download that sends a Range from the start (one that reads in parts, or `bytes=0-`): none, unless at the download address. With
+    3 reads or more over 5 minutes and no play heard it shows as a play the app did not report (D-DL-2): interest all the same, said
+    as watching. None was seen (L-DL-11).
+  - A cancelled download: one plain read, "started a download", as before (D-DL-C).
+  - A version tried in the player, then downloaded minutes later on the same device: a download (D-DL-3 hid it: the open was within
+    the fetch). The open counts only within a minute of the plain read.
+  - Played later, offline: the download stays a download; a play the app reports later is a sitting of its own.
+  - A command-line tool's reads: noted nowhere (D-DL-3's "And", BY_HAND).
+  - A read partway into a file that the hub sends on to the address it keeps (D-PL-1, front.ts noteFetch): noted with the app's own
+    Range and headers, as any read is, so a player's seek still clears a plain read within the minute.
+- Kept: fetches from before 31 Dec (`bare` NULL) are given it once (rows.ts, keepBare, the `once:fetches-bare` marker, from the
+  hourly look): Strand's `whole` read is its plain read and every other none, so each stays what D-DL-3 said. Until that runs (an hour
+  at most) they are no downloads. `whole` is written no more. A fetch from before reads were counted (`reads` 0) is a download, as it
+  was.
+- Overrules: D-DL-3's list of apps (WHOLE_DOWNLOADS), and `whole` as a sign of a download (D-DL-1).
+- Code: `worker/rows.ts` (DOWNLOADED, OPENED, keepBare, BARE_KEPT), `worker/front.ts` (plainly, SEEK_WITHIN, fetched),
+  `worker/forget.ts` (forget), `migrations/0130_fetches_bare.sql`
 
 ## Play reports
 

@@ -1111,7 +1111,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
     assert.deepEqual(filed(), {position: 0, duration: 2744, over: 0});
   } finally {TITLES['ep-unlisted'].RunTimeTicks = undefined; sql("DELETE FROM sittings WHERE item = 'ep-unlisted' OR item LIKE 'ep-noart-%' OR item = 'ep-filed'; DELETE FROM plays WHERE item = 'ep-unlisted' OR item LIKE 'ep-noart-%' OR item = 'ep-filed'; DELETE FROM versions WHERE item = 'epfiled'");}
   // A title's file fetched with no play to go with it shows on Activity as a download; one that goes with a sitting, however short, does not.
-  // (From Strand, the one app whose read of a whole file is a download, learned:L-DL-01: rows.ts, WHOLE_DOWNLOADS.)
+  // (Each read asked for plainly, no Range, as a Strand download asks, learned:L-DL-01: rows.ts, DOWNLOADED.)
   const strandHead = 'MediaBrowser Client="Strand", Device="Mac", DeviceId="dl-strand"', strandIn = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ADA-L', Pw: player}, {authorization: strandHead});
   assert.equal(strandIn.status, 200); const strand = {authorization: `${strandHead}, Token="${strandIn.body.AccessToken}"`};
   const pull = (path, ago = 0) => stranger('GET', `${at}${path}`, undefined, {...strand, 'x-test-ago': String(ago)});
@@ -1128,7 +1128,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   rows(5);
   for (let i = 0; i < 30 && !sql("SELECT count(*) AS n FROM sittings WHERE item = 'saved-3'")[0].n; i++) await new Promise(done => setTimeout(done, 100));
   assert.deepEqual((await downs()).map(row => [row.item, row.title, row.detail, row.device, row.person]), [['saved1', 'x', 'Movie', 'Strand · Mac', 'ada']]);
-  assert.equal(sql("SELECT last - at AS gap FROM fetches WHERE item = 'saved1'")[0].gap, 0, 'a later fetch is a new one'); assert.equal(sql('SELECT count(*) AS n FROM fetches')[0].n, 5);
+  const gap = sql("SELECT last - at AS gap FROM fetches WHERE item = 'saved1'")[0].gap; assert.ok(gap === 10 || gap === 11, `a later fetch is a new one, and the read ten seconds on is of it (each read's second is its own): ${gap}`); assert.equal(sql('SELECT count(*) AS n FROM fetches')[0].n, 5);
   assert.ok(sql("SELECT opened FROM fetches WHERE item = 'saved5'")[0].opened > 0, 'its player opening is noted');
   // The same title opened again hours after its fetch (front.ts, opened): the open is noted, and the fetch keeps its own end, so it
   // is not stretched to the open (on prod, 22 Dec, from 01:35 to 16:05).
@@ -1162,18 +1162,36 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   }
   await read('/Videos/r-odin/stream?static=true', 'bytes=0-1023', 1600, 'OdinApp/1.0'); // Odin starting a play, never got to report it
   await read('/Videos/r-resume/stream.mkv?static=true', 'bytes=876574791-', 1600); // Nuvio Web carrying on from the middle
-  // A download: Strand's one read of the whole file, with no Range (learned:L-DL-01), or any app's download address (learned:D-DL-1,
-  // L-DL-06). Many bounded reads, each under 8 MB and none of the whole start, are not, however many (they were, learned:L-DL-00);
-  // nor, within five minutes, a play either.
+  // A download: one read asking for the file plainly, with no Range, as Strand's are (learned:L-DL-01, D-DL-4), or any app's download
+  // address (learned:D-DL-1, L-DL-06). Many bounded reads are not, however many (they were, learned:L-DL-00); nor, within five
+  // minutes, a play either.
   for (let n = 0; n < 12; n++) await read('/Videos/r-chunks/stream.mkv?static=true', `bytes=${n * 4194304}-${(n + 1) * 4194304 - 1}`, 1600 - n);
   await read('/Videos/r-open/stream.mkv?static=true', null, 1600, 'Strand Mac Lab/122', strand); await read('/Items/r-asked/Download', 'bytes=0-1023', 1600);
   // Nuvio Web (signed in as "Nuvio" on "Web") opening a film (learned:L-DL-10): `bytes=0-` of the file, as a browser's player asks, then its stop with no play heard
-  // before it (it opens none: front.ts, a stop with no sitting). Read from the start and no small peek, and still no download: only
-  // Strand's whole reads are. Nor a play the app did not report: one read.
+  // before it (it opens none: front.ts, a stop with no sitting). The whole file from its start, and still no download: it named a
+  // Range, as players do. Nor a play the app did not report: one read.
   const webIn = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ADA-L', Pw: player}, {authorization: 'MediaBrowser Client="Nuvio", Device="Web", DeviceId="dl-web"'});
   const web = {authorization: `MediaBrowser Client="Nuvio", Device="Web", DeviceId="dl-web", Token="${webIn.body.AccessToken}"`};
   await read('/Videos/r-web/stream.mkv?static=true', 'bytes=0-', 1600, 'Mozilla/5.0 (Macintosh) Chrome/131.0', web);
   await stranger('POST', `${at}/Sessions/Playing/Stopped`, {ItemId: 'r-web', PositionTicks: 0}, {...web, 'x-test-ago': '1590'});
+  // Asked for plainly, and still a player's (learned:L-DL-11, D-DL-4). Nuvio on an Android TV (ExoPlayer) opens a file with no Range and
+  // with Icy-MetaData, as media players ask: none, though nothing follows (a file that needs no seek). Opened with no Range and no
+  // Icy-MetaData, then read with a Range 12 s later (its index, at the end): none. A read with a Range just before the plain one (two
+  // reads of one open, the later noted first): none.
+  const asks = (path, headers, ago, as = app(first.body.AccessToken)) => stranger('GET', `${at}${path}`, undefined, {...as, 'x-test-ago': String(ago), ...headers});
+  const readOf = async (item, n = 1) => {for (let i = 0; i < 50 && (sql(`SELECT reads FROM fetches WHERE item = '${item}'`)[0]?.reads ?? 0) < n; i++) await new Promise(done => setTimeout(done, 100));};
+  const exo = 'Mozilla/5.0 (Linux; Android 13; Android TV) Chrome/120.0.0.0';
+  await asks('/Videos/r-icy/stream?static=true', {'user-agent': exo, 'icy-metadata': '1'}, 1600);
+  await asks('/Videos/r-exo/stream?static=true', {'user-agent': exo}, 1600); await readOf('rexo');
+  await asks('/Videos/r-exo/stream?static=true', {'user-agent': exo, 'icy-metadata': '1', range: 'bytes=208280907-'}, 1588);
+  await asks('/Videos/r-race/stream?static=true', {range: 'bytes=0-65535'}, 1600); await readOf('rrace');
+  await asks('/Videos/r-race/stream?static=true', {}, 1599);
+  // And a download still: one picked up again twenty minutes on, from where it stopped (a read with a Range, long after); and one
+  // made five minutes after its version was tried in Strand's player (its intro times and a peek: an open, but not of this read).
+  await asks('/Videos/r-resumed/stream.mkv?static=true', {}, 2900); await readOf('rresumed');
+  await asks('/Videos/r-resumed/stream.mkv?static=true', {range: 'bytes=500000000-'}, 1700);
+  await pull('/MediaSegments/r-tried', 1900); await asks('/Videos/r-tried/stream.mkv?static=true', {range: 'bytes=0-65535'}, 1900, strand); await readOf('rtried');
+  await asks('/Videos/r-tried/stream.mkv?static=true', {}, 1600, strand);
   // Someone trying the hub by hand (front.ts, BY_HAND: the 29 Dec probe, xh with an Odin sign-in, no Range): each request counts
   // toward the person's limit as any does, and its read is noted nowhere, so it is no download, play or interest.
   await idle(); const counted = () => sql(`SELECT coalesce(sum(count), 0) AS n FROM requests_people WHERE person = 'ada' AND day = '${new Date().toISOString().slice(0, 10)}'`)[0].n, before = counted();
@@ -1190,17 +1208,17 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   // Two reads six minutes apart (getting the next episode ready), and three within four minutes: nothing at all.
   await read('/Videos/r-two/stream.mkv?static=true', 'bytes=0-65535', 1600); await read('/Videos/r-two/stream.mkv?static=true', 'bytes=599018432-', 1240);
   for (const t of [0, 100, 230]) await read('/Videos/r-three/stream.mkv?static=true', `bytes=${(400 + t) * MB}-`, 1600 - t);
-  await settled(10);
-  const reads = Object.fromEntries(sql("SELECT item, reads, whole FROM fetches WHERE item LIKE 'r%'").map(row => [row.item, [row.reads, row.whole]]));
-  assert.deepEqual({...reads, rchunks: undefined}, {rpeek: [4, 0], rodin: [1, 0], rresume: [1, 0], ropen: [1, 1], rasked: [1, 0], rweb: [1, 1], rchunks: undefined, rsilent: [10, 0], rtwo: [2, 0], rthree: [3, 0]});
+  await settled(15);
+  const reads = Object.fromEntries(sql("SELECT item, reads, bare > 0 AS bare FROM fetches WHERE item LIKE 'r%'").map(row => [row.item, [row.reads, row.bare]]));
+  assert.deepEqual({...reads, rchunks: undefined}, {rpeek: [4, 0], rodin: [1, 0], rresume: [1, 0], ropen: [1, 1], rasked: [1, 0], rweb: [1, 0], ricy: [1, 0], rexo: [2, 0], rrace: [2, 0], rresumed: [2, 1], rtried: [2, 1], rchunks: undefined, rsilent: [10, 0], rtwo: [2, 0], rthree: [3, 0]});
   assert.ok(reads.rchunks[0] >= 10 && reads.rchunks[1] === 0, String(reads.rchunks));
   const downItems = async () => (await downs()).map(row => row.item).filter(item => item.startsWith('r')).sort();
-  assert.deepEqual(await downItems(), ['rasked', 'ropen']);
+  assert.deepEqual(await downItems(), ['rasked', 'ropen', 'rresumed', 'rtried']);
   assert.deepEqual(sql("SELECT count(*) AS n FROM sittings WHERE item = 'r-web'"), [{n: 0}], 'its stop opened no play');
-  // A fetch made before this rule goes by it too, as it is read: Nuvio Web's whole read of a day ago, noted then as a download, is not one.
+  // A fetch from before `bare` (NULL, migration 0130) is none until it is given its value (rows.ts, keepBare): its own test, below.
   const hubOfWeb = sql('SELECT id FROM hubs')[0].id, dayAgo = Math.floor(Date.now() / 1000) - 86400;
-  sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, reads, whole, furthest, open) VALUES ('${hubOfWeb}', 'ada', 'rwebold', 'Nuvio · Web', ${dayAgo}, ${dayAgo + 4}, 'x', 'Movie', 2, 1, 0, 1)`);
-  assert.deepEqual(await downItems(), ['rasked', 'ropen']); sql("DELETE FROM fetches WHERE item = 'rwebold'");
+  sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, reads, whole, furthest, open) VALUES ('${hubOfWeb}', 'ada', 'rwebold', 'Strand · Mac', ${dayAgo}, ${dayAgo + 4}, 'x', 'Movie', 1, 1, 0, 1)`);
+  assert.deepEqual(await downItems(), ['rasked', 'ropen', 'rresumed', 'rtried']); sql("DELETE FROM fetches WHERE item = 'rwebold'");
   // The play the app never reported is a play of its own on Activity, not a download: from its first read to the last noted,
   // 37 minutes, on its device. Nothing of it is a play here: no sitting, no play, nothing ticked or sent.
   const quiet = async (who = owner) => (await who('GET', '/api/activity')).body.unreported ?? [];
@@ -1280,11 +1298,12 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
     }
   }
   // A fetch from before reads were counted keeps the rule it was made under.
-  sql("UPDATE fetches SET reads = 0 WHERE item = 'rpeek'"); assert.deepEqual(await downItems(), ['rasked', 'ropen', 'rpeek']);
+  sql("UPDATE fetches SET reads = 0 WHERE item = 'rpeek'"); assert.deepEqual(await downItems(), ['rasked', 'ropen', 'rpeek', 'rresumed', 'rtried']);
   // How far a download got (migration 0047), from the reads' ranges and the size of the version the app was told of (its
   // PlaybackInfo): read to the end, it was downloaded; stopped at 40% and quiet for ten minutes since, it says so; still being
   // read, or with no end to be seen (no size known, or one read to the end of the file), a download was started. Each is read in
-  // 8 MB pieces from the start, by Strand: the first is no peek, so it is a download (learned:D-DL-1, D-DL-3).
+  // 8 MB pieces from the start at the download address, as a downloader that reads in parts would: a download (learned:D-DL-1).
+  // Strand's player reading the whole file with `bytes=0-` (rwhole) is none (learned:D-DL-4): it named a Range.
   const MB8 = 8 * 1048576, offer = async (id, ago) => {
     await stranger('POST', `${at}/Items/${id}/PlaybackInfo`, {}, {...app(first.body.AccessToken), 'x-test-ago': String(ago)});
     for (let i = 0; i < 50 && !sql(`SELECT count(*) AS n FROM versions WHERE item = '${id.replace(/-/g, '')}'`)[0].n; i++) await new Promise(done => setTimeout(done, 100));
@@ -1295,22 +1314,23 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   await offer('r-full', 1700); await offer('r-part', 1700); await offer('r-live', 500); await offer('r-whole', 1700);
   const full = JSON.parse(sql("SELECT items FROM versions WHERE item = 'rfull'")[0].items);
   assert.deepEqual({...full, v: Object.fromEntries(Object.entries(full.v).map(([id, {f, ...known}]) => [id, [known, f > 0]]))}, {v: {srcfull1: [{d: '105 MB', s: 100 * 1048576}, true], srcfull2: [{d: '1 MB', s: 99}, true]}, t: 'r-full'});
-  await chunks('/Videos/r-full/stream.mkv?static=true&MediaSourceId=src-full-1', 12, 1600); // 96 of its 100 MiB, 12 reads
-  await chunks('/Videos/r-part/stream.mkv?static=true', 5, 1600); // 40 of its 100 MiB, half an hour ago
-  await chunks('/Videos/r-live/stream.mkv?static=true', 5, 400); // 40%, still going a few minutes ago
+  await chunks('/Items/r-full/Download?MediaSourceId=src-full-1', 12, 1600); // 96 of its 100 MiB, 12 reads
+  await chunks('/Items/r-part/Download', 5, 1600); // 40 of its 100 MiB, half an hour ago
+  await chunks('/Items/r-live/Download', 5, 400); // 40%, still going a few minutes ago
   await read('/Videos/r-whole/stream.mkv?static=true', 'bytes=0-', 1600, undefined, strand); // one read to the end of the file
   const reached = () => Object.fromEntries(sql("SELECT item, furthest, open, size FROM fetches WHERE item IN ('rfull', 'rpart', 'rlive', 'rwhole')").map(row => [row.item, [row.furthest, row.open, row.size]]));
   for (let i = 0; i < 50 && !(reached().rfull?.[0] >= 95 * 1048576 && reached().rwhole); i++) await new Promise(done => setTimeout(done, 100));
-  await settled(14);
+  await settled(19);
   const ends = async () => Object.fromEntries((await downs()).filter(row => row.item.startsWith('r')).map(row => [row.item, row.stopped !== undefined ? `stopped ${row.stopped}` : row.started ? 'started' : 'downloaded']));
   const size = 100 * 1048576, got = reached();
   assert.ok(got.rfull[0] >= size * 0.95 && got.rfull[0] < size && !got.rfull[1] && got.rfull[2] === size, `the reads after the first are followed too: ${got.rfull}`);
   assert.deepEqual([got.rpart, got.rlive, got.rwhole], [[5 * MB8 - 1, 0, size], [5 * MB8 - 1, 0, size], [0, 1, size]]);
-  assert.deepEqual(await ends(), {rfull: 'downloaded', rpart: 'stopped 40', rlive: 'started', rwhole: 'started', ropen: 'started', rasked: 'started', rpeek: 'downloaded'});
+  assert.deepEqual(await ends(), {rfull: 'downloaded', rpart: 'stopped 40', rlive: 'started', ropen: 'started', rasked: 'started', rpeek: 'downloaded', rresumed: 'started', rtried: 'started'});
   // A fetch from before how far was noted (`furthest` NULL) still says downloaded, its size known or not, as one from before reads
   // were counted does (rpeek, above).
   sql("UPDATE fetches SET furthest = NULL WHERE item IN ('rpart', 'rasked')");
-  assert.deepEqual(await ends(), {rfull: 'downloaded', rpart: 'downloaded', rlive: 'started', rwhole: 'started', ropen: 'started', rasked: 'downloaded', rpeek: 'downloaded'});
+  assert.deepEqual(await ends(), {rfull: 'downloaded', rpart: 'downloaded', rlive: 'started', ropen: 'started', rasked: 'downloaded', rpeek: 'downloaded', rresumed: 'started', rtried: 'started'});
+  sql("DELETE FROM fetches WHERE item IN ('ricy', 'rexo', 'rrace', 'rresumed', 'rtried')");
   // A download says which version it fetched, in brief, as a sitting does (migration 0078); one never offered, nothing.
   const fetchedAs = Object.fromEntries((await downs()).filter(row => row.item.startsWith('r')).map(row => [row.item, row.version ?? null]));
   assert.equal(fetchedAs.rfull, '105 MB'); assert.equal(fetchedAs.rasked, null);
@@ -4214,13 +4234,13 @@ test('whether a fetch is interest is read by index: a few dozen rows for someone
   const hubId = sql('SELECT id FROM hubs')[0].id, now_ = Math.floor(Date.now() / 1000), guid = n => `${String(n).padStart(8, '0')}-aaaa-bbbb-cccc-ddddeeeeffff`, bare = n => guid(n).replace(/-/g, '');
   const sittings = Array.from({length: 300}, (_, n) => `('${hubId}', 'ada', '${guid(1000 + n % 40)}', ${now_ - 86400 * (n % 150) - 5000}, 'Test · Den', 1200, 0, 0, 0, ${now_ - 86400 * (n % 150) - 3000}, '0-1200')`);
   const fetches = Array.from({length: 120}, (_, n) => `('${hubId}', 'ada', '${bare(2000 + n)}', 'Test · Den', ${now_ - 86400 * (n % 170) - 9000}, ${now_ - 86400 * (n % 170) - 9000 + 30}, NULL, '', 0, 0, 2, 0)`);
-  // Heard: a sitting of that title (as a sitting names it, dashed and in capitals) ten minutes after the file was read. A download: read
-  // whole by Strand (rows.ts, WHOLE_DOWNLOADS), nothing heard. Not reported: read 12 times over 20 minutes, nothing heard.
-  const at = now_ - 3 * 86400, row = (n, title, reads, whole, span, device = 'Test · Den') => `('${hubId}', 'ada', '${bare(n)}', '${device}', ${at - n}, ${at - n + span}, '${title}', 'Movie', 0, 0, ${reads}, ${whole})`;
+  // Heard: a sitting of that title (as a sitting names it, dashed and in capitals) ten minutes after the file was read. A download: asked
+  // for plainly (rows.ts, DOWNLOADED), nothing heard. Not reported: read 12 times over 20 minutes, nothing heard.
+  const at = now_ - 3 * 86400, row = (n, title, reads, plain, span, device = 'Test · Den') => `('${hubId}', 'ada', '${bare(n)}', '${device}', ${at - n}, ${at - n + span}, '${title}', 'Movie', 0, 0, ${reads}, ${plain ? at - n : 0})`;
   // The app that never sent a report: a play on each of three days of the week, each read 12 times over 20 minutes.
   const unsaid = [1, 2, 4].map(day => `('${hubId}', 'ada', '${bare(3000 + day)}', 'Test · Attic', ${now_ - day * 86400 - 5000}, ${now_ - day * 86400 - 3800}, 'Attic ${day}', 'Movie', 0, 0, 12, 0)`);
   sql(`INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts) VALUES ${sittings.join(', ')}, ('${hubId}', 'ada', '${guid(1).toUpperCase()}', ${at - 1 + 600}, 'Test · Den', 1200, 0, 0, 0, ${at + 1800}, '0-1200');
-    INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, opened, reads, whole) VALUES ${fetches.join(', ')}, ${row(1, 'Heard Here', 1, 1, 5)}, ${row(2, 'Taken Whole', 1, 1, 5, 'Strand · Den')}, ${row(3, 'Played Unsaid', 12, 0, 1200)}, ${unsaid.join(', ')}`);
+    INSERT INTO fetches (hub, person, item, device, at, last, title, detail, asked, opened, reads, bare) VALUES ${fetches.join(', ')}, ${row(1, 'Heard Here', 1, 1, 5)}, ${row(2, 'Taken Whole', 1, 1, 5, 'Strand · Den')}, ${row(3, 'Played Unsaid', 12, 0, 1200)}, ${unsaid.join(', ')}`);
   try {
     await idle(); await readsLog();
     const seen = (await owner('GET', '/api/activity')).body, mine = list => (list ?? []).filter(one => one.person === 'ada' && ['Heard Here', 'Taken Whole', 'Played Unsaid'].includes(one.title)).map(one => one.title);
@@ -6606,6 +6626,35 @@ test('the Track counts are deleted once, with nothing else of rows_cache, and ru
     sql(`DELETE FROM rows_cache WHERE hub = '${hubId}' AND ((person = 'ada' AND kind = 'tracks:2026-12-09') OR (person = 'report-tracks' AND kind = 'other'))`);
   }
 });
+/* Each fetch from before `bare` (migration 0130) given it once, as the rule it was made under said (learned:D-DL-4; worker/rows.ts,
+   keepBare): Strand's read from the start that was no peek (`whole`) its plain read; every other fetch none. */
+test('fetches from before plain reads were noted keep what they were: given their value once, and run again it finds none', {skip: !process.features.typescript}, async () => {
+  // (A hub of its own: the step gives every hub's fetches theirs. Which are downloads, by the rule Activity reads them by.)
+  const hubId = 'bare-hub', t = Math.floor(Date.now() / 1000) - 86400, step = async () => {const got = await fetch(`${BASE}/api/__test/step?name=bare`, {method: 'POST'}); assert.equal(got.status, 200); return (await got.json()).worked;};
+  const {interestRule, PLAYED} = await bundled("export {interestRule, PLAYED} from './worker/rows';");
+  const old = (item, device, whole, reads = 1, at = t) => `('${hubId}', 'ada', '${item}', '${device}', ${at}, ${at + 4}, '${item}', 'Movie', ${reads}, ${whole}, 0, 1)`;
+  const downs = (played = false) => sql(`SELECT f.item FROM fetches f WHERE f.hub = '${hubId}' AND f.at > 0 AND ${interestRule(String(t + 3600))} AND ${played ? '' : 'NOT '}${PLAYED} ORDER BY f.item`).map(row => row.item);
+  try {
+    sql(`INSERT INTO hubs (id, code, owner, data, created) VALUES ('${hubId}', 'bare-code', 'o', '{}', 1)`);
+    sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, reads, whole, furthest, open) VALUES ${[old('bkstrand', 'Strand · Mac', 1), old('bklab', 'Strand Mac Lab · Mac', 1), old('bkweb', 'Nuvio · Web', 1),
+      old('bkstrands', 'Strands · Mac', 1), old('bkpeek', 'Strand · Mac', 0), old('bkopen', 'Strand · Den', 1, 0, 0)].join(', ')}`);
+    // And a play its app did not report, read 6 times over 15 minutes: one before and after (rows.ts, DOWNLOADED reads NULL as none).
+    sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, reads, whole) VALUES ('${hubId}', 'ada', 'bksilent', 'Test · Den', ${t + 100}, ${t + 1000}, 'bksilent', 'Movie', 6, 0)`);
+    sql(`INSERT INTO fetches (hub, person, item, device, at, last, title, detail, reads, whole, bare) VALUES ('${hubId}', 'ada', 'bknew', 'Nuvio · Web', ${t}, ${t}, 'bknew', 'Movie', 1, 0, ${t})`);
+    sql("DELETE FROM runs WHERE job = 'once:fetches-bare'");
+    // Until then, none of them is a download but the one noted since (by how it was asked for, whichever app).
+    assert.deepEqual([downs(), downs(true)], [['bknew'], ['bksilent']]);
+    assert.equal(await step(), true);
+    const bare = () => Object.fromEntries(sql(`SELECT item, bare FROM fetches WHERE hub = '${hubId}'`).map(row => [row.item, row.bare]));
+    assert.deepEqual(bare(), {bkstrand: t, bklab: t, bkweb: 0, bkstrands: 0, bkpeek: 0, bkopen: 0, bknew: t, bksilent: 0});
+    // What D-DL-3 said of each: Strand's whole reads downloads, Nuvio Web's none; the one noted since as it was.
+    assert.deepEqual([downs(), downs(true)], [['bklab', 'bknew', 'bkstrand'], ['bksilent']]);
+    assert.equal(sql("SELECT count(*) AS n FROM runs WHERE job = 'once:fetches-bare'")[0].n, 1);
+    assert.equal(await step(), false);
+  } finally {
+    sql(`DELETE FROM fetches WHERE hub = '${hubId}'`); sql(`DELETE FROM hubs WHERE id = '${hubId}'`);
+  }
+});
 /* The counts of whether each app plays the audio and subtitle the hub picked (learned:D-AU-2), deleted once (owner, 29 Dec: "Remove
    it?" "Yes": worker/forget.ts, forgetTrackCounts), with each sitting's marks; the rest of a sitting stays. */
 test('the counts of each app’s audio and subtitle are deleted once, with every sitting’s marks and nothing else of it, and run again it finds none', async () => {
@@ -6700,7 +6749,7 @@ test('the background work runs every five minutes, or every minute with RUN_EVER
       const {env, run} = await memoryDb(), said = [], db = {...env, DB: watched(env.DB, said)};
       for (let minute = 0; minute < 60; minute += cron === '* * * * *' ? 1 : 5) await go(db, hour + minute * 60_000, cron, setting);
       const runs = run("SELECT count FROM runs WHERE job = 'cron'", []).results[0]?.count ?? 0, times = start => said.filter(sql => sql.startsWith(start)).length;
-      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT job, at FROM runs WHERE job IN (?, ?, ?, ?)').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
+      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT job, at FROM runs WHERE job IN (?, ?, ?, ?, ?)').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
     };
     const hourly = {prune: 1, forget: 1, rateFirst: 2, levelOut: 3};
     assert.deepEqual(await anHour('* * * * *'), {runs: 12, ...hourly}, 'unset: every five minutes; the minutes between read one thing');

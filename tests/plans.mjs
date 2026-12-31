@@ -120,6 +120,7 @@ export const HUB_WIDE = [
   [/^SELECT \(SELECT count\(\*\) FROM groups WHERE hub = \?1\) AS groups, /, 'plays', 'once a restore (worker/api.ts): how many plays it brought in'],
   ...['sittings', 'fetches', 'watchlist_taps'].map(table => [/^SELECT max\(at\) AS older, \(SELECT min\(at\) FROM \( SELECT min\(updated\) AS at FROM sittings WHERE hub = \?1 UNION ALL /, table,
     "Activity's earliest of the whole hub's (worker/api.ts): min() by an index in time order reads its first entry alone (the downloads' by the one of titled ones)"]),
+  [/^UPDATE fetches SET bare = CASE WHEN whole = 1 /, 'fetches', "once ever (worker/rows.ts, keepBare): each hub's fetches from before plain reads were noted given theirs, 775 rows on prod on 31 Dec"],
   [/^DELETE FROM pick_days WHERE hub IN \(SELECT id FROM hubs\) AND day < \?$/, 'pick_days', "once a day (worker/forget.ts): each hub's days of picks past 60, a row a person a day: 234 rows"],
   [/^DELETE FROM together_plays WHERE hub IN \(SELECT id FROM hubs\) AND started < \?$/, 'together_plays', "once a day (worker/forget.ts): each hub's plays together past 180 days: 38 rows"],
   [/^DELETE FROM together_people WHERE hub IN \(SELECT id FROM hubs\) AND invited < \?$/, 'together_people', "with the one above: each hub's sessions' people past 180 days: 26 rows"],
