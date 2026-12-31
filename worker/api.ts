@@ -5,9 +5,9 @@ import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import type {LeadPlay, OwnNeed} from '../src/data';
 import {BUSY_FOR, BUSY_LONG, BUSY_SEEN, busyOf, leadOf} from '../src/data';
-import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, heardNow, movedOn, hubNear, hubNearSaid, hubNeedsOf, hubReached, inAbout, playsAnywhere, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
+import {ACCENTS, HUB_KINDS, HUB_NEED, LEFT_SAID, MEMBER_KINDS, heardNow, hubNear, hubNearSaid, hubNeedsOf, hubReached, inAbout, playsAnywhere, leftOf, needsOf as needsOfPeople, actsOn, untilReset, SIGNIN_LAST} from '../src/data';
 import {FOR_YOU_KINDS, PAUSED_HEARD, PICKABLE, SHELF_TITLES, current as currentRows, defaultAddons, defaultRows, defaultSettings, isPlace, PLACE_SHOWN, STARTING_BUDGET, AUDIO_MODES, SUBTITLE_MODES, WATCHED, labelNamed, pickable, storedWatched, loginOf, traktRows} from '../src/data';
-import {COUNTRIES, FINISHED_AT, NEAR_END, listLink, sentKindOf, yearShown} from '../src/data';
+import {COUNTRIES, listLink, sentKindOf, yearShown} from '../src/data';
 import {boxdPage} from './linkrows';
 import {addonTroubleOf, addonTroubleQuery} from './addons';
 import {sourcesFound} from './found';
@@ -28,7 +28,7 @@ import {reportStops} from './stops';
 import {leftBehind, look} from './look';
 import {appRows} from './approws';
 import {Said, answer as answerTogether, answerAsk, askedBy, burstOf, end as endTogether, groupSaid, invitedBy, leave as leaveTogether, leaveNow, setFindable, shareEntry, shownTo, start as startTogether, waitingOn} from './together';
-import {ACCOUNT_REFUSED, APP_REFUSED, EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, brief, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
+import {ACCOUNT_REFUSED, APP_REFUSED, EARLIER, LINK, NEAR as WAIT_SAID, PAUSE, answered, deliver, disconnect, forgetTrakt, keepLink, links, lookup, read, stopSending, syncOn, traktPause, waitingList} from './trakt';
 import type {Link} from './trakt';
 import {checkKey, hubAccount, keyOf, mdblist, type HubKey} from './mdblist';
 import {dayHour} from './recs';
@@ -61,6 +61,8 @@ import {forgetTallies} from './requests';
 import {DOWN_FOR, downAnswer, isDown} from './down';
 import type {Env} from './util';
 import {keepZone, knownZone, yearOf} from './year';
+import {WEEK, finishedIn, readSittings, shown as shownNow, within, whoseOf} from './sittings';
+import type {Whose} from './sittings';
 import {availableQuery} from './available';
 import {bring, broughtJobs, broughtState} from './brought';
 import {knownUptimes, pickableOf, reachOf, shuffled, uptimeOf, uptimeOff} from './uptime';
@@ -2738,20 +2740,6 @@ async function ownDoors(env: Env, hub: string, order: string[] | undefined) {
   }
   return doors;
 }
-/* Activity's sittings (GET /api/activity), as the page reads them, for the manager (`person` unset: everyone, with `used` on a paused player
-   still using up requests) or a person (theirs). Read for Needs a look's notifications too (needs.ts), so its paused players are the
-   page's. */
-/* Activity's page: a week (api.ts, activity). */
-const WEEK = 7 * 86400;
-/* Whose lines Activity reads (learned:D-AC-2): some people and some groups, everyone in any of them once (a group: the people in it
-   now, with all that is kept of each), or, null, the hub's. `within`: that as SQL on a column of person ids, bound at ?n as `whoseOf`
-   gives it: one person alone, their id; else one JSON value, {"p": people, "g": groups}, read by json_each, so any number picked is
-   one parameter and one query (a group's people by a subquery: D1 binds 100 values at most). */
-type Whose = {people: string[]; groups: string[]} | null;
-const alone = (whose: Whose) => !!whose && !whose.groups.length && whose.people.length === 1;
-const within = (whose: Whose, column: string, n: number) => !whose ? '' : alone(whose) ? `AND ${column} = ?${n}`
-  : `AND ${column} IN (SELECT value FROM json_each(?${n}, '$.p') UNION SELECT id FROM people WHERE hub = ?1 AND grp IN (SELECT value FROM json_each(?${n}, '$.g')))`;
-const whoseOf = (whose: Whose) => !whose ? '' : alone(whose) ? whose.people[0] : JSON.stringify({p: whose.people, g: whose.groups});
 /* The versions a sitting started and left for another, in order, as Activity says them (`tried`, front.ts note; learned:D-VR-3): none
    when it played one, or its record can't be read. */
 export function versionsLeft(tried: string | null) {
@@ -2759,43 +2747,14 @@ export function versionsLeft(tried: string | null) {
   try {const read = JSON.parse(tried ?? '[]'); if (Array.isArray(read)) all = read;} catch {all = [];}
   return all.slice(0, -1).map(one => ({...(one?.d ? {version: one.d} : {}), ...(one?.w ? {source: one.w} : {})}));
 }
-/* Each sitting of the week to `to` as Activity reads it (sittingsOf, below), folded and with `moved` (src/data.ts, movedOn), before any
-   is left out of the page; the tests ask it as of any moment (tests/entry.ts, /api/__test/heard). */
-export async function readSittings(env: Env, hub: string, time: number, to: number, whose: Whose) {
-  // The manager sees everyone (`person` unset), or whose they asked for; an invited person sees only themselves. Each sitting of the
-  // week to `to` (front.ts), with its title; the week to now with no end (a report's time is the app's request's, never checked
-  // against the clock here).
-  const upto = to < time ? to : Number.MAX_SAFE_INTEGER;
-  // `version`: the version it played, in brief ("1080p · 12.4 GB"; front.ts, versionOf), when known; `source`, where that version came
-  // from, in one word ("TorBox"; front.ts, sourceWord), when known; `subtitles`, the subtitle it started with as the hub chose it, said
-  // ("English · Full (Always)"; front.ts, subtitlePick), when known. (Its own id, `version_id`, stays in the database.) `before`: the
-  // versions it started and left for another, in order, each as `version` and `source` say it, when it switched (`tried`; learned:D-VR-3).
-  const rows = await env.DB.prepare(`SELECT s.person, s.item, s.started, p.title, p.detail, s.position, p.duration, s.device, s.playing, s.paused, s.since, s.updated, s.played, p.art, s.place, s.net, s.parts, s.pauses, s.idle, p.over, s.reached, s.undone, s.reports, s.sent, s.pace, s.still, s.version, s.source, s.subtitles, s.tried, s.cut, CASE WHEN s.follows > 0 AND EXISTS (SELECT 1 FROM sittings e WHERE e.hub = s.hub AND e.person = s.person AND e.item = s.item AND e.started = s.follows AND e.cut = 0) THEN 1 ELSE 0 END AS carried, t.together, t.lead, t.lead_started FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item LEFT JOIN together_plays t ON t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started WHERE s.hub = ?1 AND s.updated > ?2 AND s.updated <= ?3 ${within(whose, 's.person', 4)} ORDER BY s.updated DESC LIMIT 1000`).bind(...(whose ? [hub, to - WEEK, upto, whoseOf(whose)] : [hub, to - WEEK, upto])).all();
-  // One with too little played is left out once it is over (see brief); while it may still be playing, it shows; and when an app ticked it.
-  // A title marked unwatched after it was played is a line of its own (front.ts, unmarked: `undone`), always shown.
-  // `carried`: it picks up a finish where that kept its place (front.ts, carriedFrom; learned:D-MK-2): the same watch, said so.
-  // A stretch in which nothing was played, the player only opened again where it was left (the app back from sleep, paused on
-  // the same spot), is no new viewing: it is folded into the one before it on that title and device, which keeps when it was
-  // last heard and says when it was opened again (`reopened`, the latest such).
-  // A sitting cut where who was watching together changed (front.ts, note; learned:D-WT-1) is over: never shown as playing, and never
-  // folded into, as the next one has other people (or none).
-  type Row = {person: string; item: string; device: string; position: number; playing: number; paused: number; updated: number; played: number; parts: string | null; started: number; duration: number; undone: number; reopened?: number; reports: number; sent: number; pace: number; still: number; since: number; cut: number};
-  const idle = (row: Row) => !row.undone && !!row.parts && row.parts.split(' ').every(part => {const [a, b] = part.split('-').map(Number); return !(b - a >= 2);}), folded: Row[] = [], prior = new Map<string, Row>();
-  for (const row of [...rows.results as Row[]].sort((a, b) => a.started - b.started)) {
-    if (row.cut) Object.assign(row, {playing: 0, paused: 0});
-    const key = `${row.person}/${row.item}/${row.device}`, before = prior.get(key);
-    if (before && !before.undone && !before.cut && idle(row) && Math.abs(row.position - before.position) <= 5) {Object.assign(before, {updated: Math.max(before.updated, row.updated), played: Math.max(before.played, row.played), playing: row.playing, paused: row.paused, reopened: row.started, reports: before.reports + row.reports, sent: (before.sent ?? 0) + (row.sent ?? 0), pace: row.pace, still: row.still}); continue;}
-    prior.set(key, row); folded.push(row);
-  }
-  // Which paused ones their person has moved on from (src/data.ts, movedOn: learned:D-ON-1), from all of them, before any is left out.
-  movedOn(folded);
-  return folded;
-}
+/* Activity's sittings (GET /api/activity), as the page reads them, for the manager (`person` unset: everyone, with `used` on a paused player
+   still using up requests) or a person (theirs). Read for Needs a look's notifications too (needs.ts), so its paused players are the
+   page's. */
 async function sittingsOf(env: Env, hub: string, person: string | undefined, time: number, to = time, whose: Whose = person ? {people: [person], groups: []} : null, often = false) {
   const folded = await readSittings(env, hub, time, to, whose);
   type Row = (typeof folded)[number];
   // One an app ticked as watched is never left out as brief: the app said it was finished (owner, 11 Dec), and the page says so.
-  const kept = folded.sort((a, b) => b.updated - a.updated).filter(row => row.undone || (row.playing && time - row.updated < (row.paused ? PAUSED_HEARD : 900)) || !brief(row, row.duration) || (row.parts ?? '').split(' ').includes('marked'));
+  const kept = folded.sort((a, b) => b.updated - a.updated).filter(row => shownNow(row, time));
   // `over` and `reached` go only with a title known to run longer than listed (front.ts, note): how far any report of it got,
   // and how far it had been reached before this sitting began. The page draws and words such a sitting by those.
   // The parts played are kept as the reports went (front.ts, watched). For a title not known to run longer than listed they are
@@ -2836,7 +2795,7 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
   const waiting = await waitingOn(env, hub, [...new Set(kept.filter(row => (row as Row & Shared).lead === row.person && asks.has((row as Row & Shared).together ?? '')).map(row => (row as Row & Shared).together!))], time);
   const askedOf = (row: Row & Shared) => row.together && row.lead === row.person && waiting.has(row.together) ? {asked: waiting.get(row.together)!} : {};
   const askable = (row: Row & Shared & {over: number; reached: number}) => !!person && row.person === person && !row.undone && (!row.together || (asks.has(row.together) && row.lead === row.person))
-    && ((row.parts ?? '').split(' ').includes('marked') || (row.over ? row.reached > 0 && row.position >= row.reached * NEAR_END : row.duration > 0 && row.position >= row.duration * FINISHED_AT)) ? {askable: 1 as const, asking: groupSaid(entryLines(row))} : {};
+    && finishedIn(row) ? {askable: 1 as const, asking: groupSaid(entryLines(row))} : {};
   // (Its entry: the sittings of its record, or the burst of ticks it is in among their own not in one yet.)
   const loose = kept.filter(row => !!person && row.person === person && !row.undone && !(row as Row & Shared).together) as (Row & Shared & {title: string; detail: string})[];
   const entryLines = (row: Row & Shared) => row.together ? kept.filter(one => one.person === row.person && (one as Row & Shared).together === row.together && !one.undone) as (Row & {title: string; detail: string})[] : burstOf(loose, row as Row & Shared & {title: string; detail: string});

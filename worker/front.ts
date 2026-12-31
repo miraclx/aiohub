@@ -46,6 +46,9 @@ import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, k
 import {pushTo} from './push';
 import {lastPlay, lastPlayNote, openedNote, pinTriesNote, signedInNote} from './members';
 import {ZONE, clockIn, knownZone} from './year';
+import {APP_ACTIVITY, APP_CLEAR, APP_EXPORT, APP_HISTORY, activity, exported, forgetCounts, nobodys, ownAsked, pages} from './appactivity';
+// (The most titles one Remove from history takes: each is Not me's work for every play of it.)
+const CLEAR_AT_ONCE = 100;
 
 const SEEN_EVERY = 600, REMEMBER = 20_000, MOST_DEVICES = 30;
 // The headers are named one by one: in a browser, `*` does not cover Authorization.
@@ -840,7 +843,7 @@ function keepSpot(seat: Seat, item: string, position: number, at: number) {
    on any device, in the last week, with no tick since, and the app starts it at that place or past it (CARRY_BACK before it at most: apps
    step back a few seconds). Its sitting says which one it carries on (`follows`, as a sitting across a cut does, the one it follows not
    cut), so its record is one play: Trakt hears nothing of it (scrobble: it counted the watch at that stop), Activity says it as picked
-   up again, not finished again (api.ts, readSittings, `carried`), and the year counts its time and no second finish (year.ts).
+   up again, not finished again (sittings.ts, readSittings, `carried`), and the year counts its time and no second finish (year.ts).
    Their server already has it watched, so its start and its stop are answered here and never passed on (AIOMetadata tells MDBList
    of a stop past its line as a viewing: playstate.ts, settle): once it stops, the hub writes where it is to their server, as for any
    finish that keeps its place (keepSpot): there, if enough is left (spotAfter), else nothing left (0). Its progress goes on as ever
@@ -1015,9 +1018,38 @@ export async function notMe(env: Env, hub: string, person: string, item: string,
     (SELECT count(*) FROM sittings o WHERE o.hub = s.hub AND o.person = s.person AND o.item = s.item AND o.started > s.started) AS later,
     s.device != coalesce((SELECT l.device FROM sittings l WHERE l.hub = t.hub AND l.person = t.lead AND l.item = t.item AND l.started = t.lead_started), s.device) AS theirs
     FROM together_plays t JOIN sittings s ON s.hub = t.hub AND s.person = t.person AND s.item = t.item AND s.started = t.started JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item
-    WHERE t.hub = ?1 AND t.person = ?2 AND t.item = ?3 AND t.started = ?4 AND t.lead != t.person`).bind(hub, person, item, started).first<Gone & {title: string; detail: string; art: string; ids: string | null; scrobbled: string | null; scrobbled_at: number | null; others: number; later: number; theirs: number}>();
+    WHERE t.hub = ?1 AND t.person = ?2 AND t.item = ?3 AND t.started = ?4 AND t.lead != t.person`).bind(hub, person, item, started).first<Taken & {theirs: number}>();
   if (!row) return false;
   if (row.theirs) return 'theirs';
+  return takeOff(env, hub, person, item, started, row);
+}
+/* "Remove from history" in an AIOStreams app (POST /AIOStreams/History/Clear with the titles named; owner, 31 Dec: learned:D-AC-7): a
+   title goes from their history here as Not me takes a play, each of their sittings of it by Not me's own steps (takeOff), their own
+   plays too, newest first: Trakt is told to take back the one play it was told of last (an earlier rewatch Trakt was told of stays
+   there: the hub keeps no record of which), and on their server the watched mark goes with the last finished play taken and the resume
+   point with the last play of all, once nothing of it is left here (putBack). Their asking is what allows
+   the removal (learned:D-MD-A). Then the rest the hub keeps of the title: its play (what Recently Watched and their picks read) and its
+   file reads (an unreported play, a download). True when there was anything of it. */
+export async function forgetTitle(env: Env, hub: string, person: string, item: string): Promise<boolean> {
+  const sat = (await env.DB.prepare('SELECT started FROM sittings WHERE hub = ? AND person = ? AND item = ? ORDER BY started DESC').bind(hub, person, item).all<{started: number}>()).results;
+  for (const {started} of sat) {
+    // A play counted for them in a watch session undoes as far as the session changed their server (was_played, was_at: Not me's); their
+    // own, as nothing of it had been there before (an explicit removal, as AIOStreams' Clear takes the watched mark away).
+    const row = await env.DB.prepare(`SELECT s.started, s.updated, s.position, s.parts, s.reached, p.duration, p.over, coalesce(t.together, '') AS together, coalesce(t.was_played, 0) AS was_played, t.was_at, p.title, p.detail, p.art, p.ids, p.scrobbled, p.scrobbled_at,
+      (SELECT count(*) FROM sittings o WHERE o.hub = s.hub AND o.person = s.person AND o.item = s.item AND o.started != s.started) AS others, (SELECT count(*) FROM sittings o WHERE o.hub = s.hub AND o.person = s.person AND o.item = s.item AND o.started > s.started) AS later
+      FROM sittings s JOIN plays p ON p.hub = s.hub AND p.person = s.person AND p.item = s.item LEFT JOIN together_plays t ON t.hub = s.hub AND t.person = s.person AND t.item = s.item AND t.started = s.started
+      WHERE s.hub = ?1 AND s.person = ?2 AND s.item = ?3 AND s.started = ?4`).bind(hub, person, item, started).first<Taken>();
+    if (row) await takeOff(env, hub, person, item, started, row);
+    else await env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ? AND item = ? AND started = ?').bind(hub, person, item, started).run();
+  }
+  const [play, reads] = await env.DB.batch([env.DB.prepare('DELETE FROM plays WHERE hub = ? AND person = ? AND item = ?').bind(hub, person, item), env.DB.prepare('DELETE FROM fetches WHERE hub = ? AND person = ? AND item = ?').bind(hub, person, idOf(item))]);
+  // (A title For you counted as just seen is no longer: Not me's step, for one with no sitting left to take it.)
+  if (!sat.length && (play.meta.changes || reads.meta.changes)) await unfinished(env, hub, person, item);
+  return sat.length > 0 || play.meta.changes > 0 || reads.meta.changes > 0;
+}
+type Taken = Gone & {title: string; detail: string; art: string; ids: string | null; scrobbled: string | null; scrobbled_at: number | null; others: number; later: number};
+/* One play taken from someone's history here (Not me, Remove from history: above), as `row` read it. */
+async function takeOff(env: Env, hub: string, person: string, item: string, started: number, row: Taken) {
   // Trakt was told of this play: the title's last word to Trakt was a watch, told since it began, with no sitting of it after this one.
   const told = row.scrobbled === 'watched' && row.scrobbled_at && row.scrobbled_at >= started - 60 && !row.later ? row.scrobbled_at : 0;
   await env.DB.batch([env.DB.prepare('DELETE FROM sittings WHERE hub = ? AND person = ? AND item = ? AND started = ?').bind(hub, person, item, started),
@@ -2960,7 +2992,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     return await avatarFor(env, hub, asked, token);
   }
   // AIOStreams' own profile picker and switch routes. A circle gate token, or a person token that carries a circle, is answered by
-  // the hub natively (circleToken, circleRoster); nothing is proxied to upstream and ordinary person tokens keep their old answers.
+  // the hub natively (circleToken, circleRoster); nothing is proxied to upstream. An ordinary person token's picker lists them alone
+  // (selfRoster), whichever server serves them (learned:D-AC-6: before 31 Dec a person on their own setup was refused it, so the app's
+  // picker and their picture there did not load); it switches to nobody (/AIOStreams/Token, below).
   // A member who left or was removed keeps their device token as a circle gate, so the app stays in the circle and can pick another
   // profile from its picker rather than being signed out.
   const aioUsers = lower === '/aiostreams/users', aioToken = lower === '/aiostreams/token';
@@ -2976,6 +3010,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
         if (!circle) return json(401, {Message: 'Unauthorized'});
         return json(200, gateUser(circle, `${circle.name} circle`, await serverIdFor(env, hub)));
       }
+      // An AIOStreams app's Activity on the TV before anyone is picked: nobody's history, in the shapes the app reads (appactivity.ts).
+      const nobody = request.method === 'GET' ? nobodys(lower) : null;
+      if (nobody) return json(200, nobody);
       if (request.method === 'GET' || request.method === 'HEAD') return json(200, {Items: [], TotalRecordCount: 0, StartIndex: 0});
       return new Response(null, {status: 204, headers: CORS});
     }
@@ -2987,9 +3024,8 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (token) whoseLater(request, undefined);
   const seat = token ? await seatOf(env, hub, id) : null;
   if (token && !seat) return json(401, {Message: 'Unauthorized'});
-  if (aioUsers && !seat) return json(401, {Message: 'Unauthorized'});
+  if ((aioUsers || AIOM_PRIVATE.test(lower)) && !seat) return json(401, {Message: 'Unauthorized'});
   if (seat && aioUsers) {
-    if (seat.kind === VIA && !seat.circle) return json(403, {Message: 'Not available here'});
     if (request.method !== 'GET') return json(404, {Message: 'Not found'});
     if (seat.circle) {
       const circle = await env.DB.prepare('SELECT 1 AS n FROM circles WHERE hub = ? AND id = ? AND EXISTS (SELECT 1 FROM circle_members WHERE hub = ? AND circle = ? AND person = ?)').bind(hub, seat.circle, hub, seat.circle, seat.person).first<{n: number}>();
@@ -3050,9 +3086,36 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       await clipServed(env, hub, seat.person, id, FETCH.exec(lower)![1]!).catch(() => null);
       return new Response(null, {status: 302, headers: {...CORS, 'cache-control': 'no-store', location: url.origin + await linkFor(GATE_CLIP)}});
     }
-    if (seat.kind === VIA && AIOM_PRIVATE.test(lower)) return json(403, {Message: 'Not available here'});
-    if (request.method === 'GET' && await rowScoped(seat, url, lower)) return json(200, {Items: [], TotalRecordCount: 0, StartIndex: 0});
     if (now() - seat.seen > SEEN_EVERY) {const where = whereOf(request, env); seat.seen = now(); ctx.waitUntil(logged('seen', env.DB.prepare('UPDATE devices SET seen = ?, place = ?, net = ? WHERE id = ? AND hub = ?').bind(seat.seen, where.place, where.net, id, hub).run()));}
+    // An AIOStreams app's Activity: answered here from the hub's own history, theirs alone (appactivity.ts; learned:D-AC-6), whichever server
+    // serves them, and Remove from history the same way (Clear with titles named: learned:D-AC-7). Anything else of AIOStreams' people and
+    // history routes is never passed on: their server's own answers would be its history, not the hub's.
+    if (AIOM_PRIVATE.test(lower)) {
+      const who = {hub, person: seat.person, jf: seat.jf, name: seat.alias ?? '', avatar: `${base}/Users/${encodeURIComponent(seat.jf)}/Images/Primary?tag=${avatarTagFor(seat.alias ?? '', seat.avatar)}`};
+      if (request.method === 'GET' && lower === APP_ACTIVITY) return json(200, await activity(env, who));
+      if (request.method === 'GET' && (lower === APP_HISTORY || lower === APP_EXPORT)) {
+        // Someone else's, asked for by their id: nobody by that id here, as AIOStreams says of a user the asker cannot see.
+        if (!ownAsked(url.searchParams.get('userId') ?? url.searchParams.get('UserId'), seat.jf)) return json(404, {Message: 'User not found'});
+        if (lower === APP_HISTORY) return json(200, await pages(env, who, url.searchParams.get('cursor'), url.searchParams.get('source') === 'local'));
+        return new Response(JSON.stringify(await exported(env, who)), {status: 200, headers: {'content-type': 'application/json', 'content-disposition': 'attachment; filename="watch-history.json"', ...CORS}});
+      }
+      if (request.method === 'POST' && lower === APP_CLEAR) {
+        // Remove from history (titles named): each as Not me takes a play (forgetTitle), theirs alone; a whole history, refused in words
+        // of its own (owner, 31 Dec: learned:D-AC-7). The app shows no error of Clear, and offers Reset only when Activity lists more
+        // than one person, which it never does here: the words are for any other app that asks.
+        const asked = await request.json().catch(() => null) as {userId?: unknown; itemKeys?: unknown} | null;
+        if (!ownAsked(typeof asked?.userId === 'string' ? asked.userId : null, seat.jf)) return json(404, {Message: 'User not found'});
+        if (!Array.isArray(asked?.itemKeys)) return json(403, {Message: 'Clearing a whole history isn’t available here. Remove titles one at a time.'});
+        const titles = [...new Set(asked.itemKeys.filter((key): key is string => typeof key === 'string' && /^[\w-]{1,80}$/.test(key)).map(canonical))];
+        if (titles.length > CLEAR_AT_ONCE) return json(400, {Message: `Remove up to ${CLEAR_AT_ONCE} titles at a time.`});
+        let cleared = 0;
+        for (const title of titles) if (await forgetTitle(env, hub, seat.person, title)) cleared++;
+        if (cleared) forgetCounts(hub, seat.person);
+        return json(200, {cleared});
+      }
+      return json(403, {Message: 'Not available here'});
+    }
+    if (request.method === 'GET' && await rowScoped(seat, url, lower)) return json(200, {Items: [], TotalRecordCount: 0, StartIndex: 0});
   }
   let body = reading ? undefined : await request.text();
   // A configuration save from an AIOStreams app: the hub owns the audio and subtitle fields, so put its values in before they are

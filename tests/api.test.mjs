@@ -221,7 +221,8 @@ http.createServer(async (request, answer) => {
     if (request.method === 'PUT') {mine().config = body.config; return send(200, {success: true});}
     if (request.method === 'DELETE') {fake.configs.delete(id); return send(200, {success: true});}
   }
-  if (request.url === '/jellyfin/System/Info/Public') return send(200, {Id: 'aiosserverid', ServerName: 'AIOStreams'});
+  // (What AIOStreams says it offers its web app, in part, as its server says it: AIOStreams' Jellyfin extensions.)
+  if (request.url === '/jellyfin/System/Info/Public') return send(200, {Id: 'aiosserverid', ServerName: 'AIOStreams', aiostreams: {features: {users: 1, history: 1, configSignIn: 1, playedUpTo: 1}}});
   // A person's own setup as a Jellyfin server: the setup's id is the user's id and the server's.
   const jf = /^\/jellyfin\/([0-9a-f-]{36})(\/.*)$/.exec(request.url);
   if (jf) {
@@ -3847,9 +3848,98 @@ test('a person served by their own AIOMetadata setup never sees its id, its addr
   const token = answer.AccessToken, info = await raw('/System/Info', token), item = await raw(`/Users/${jf}/Items/${AIOM_ITEM}`, token);
   assert.equal(JSON.parse(info.text).Id, 'aiosserverid'); assert.ok(!info.text.includes(cfg) && !info.text.includes('/jellyfin/') && !info.text.includes(`127.0.0.1:${STANDIN}`));
   const shown = JSON.parse(item.text); assert.equal(item.status, 200); assert.equal(shown.ServerId, 'aiosserverid'); assert.equal(shown.UserData.Key, jf); assert.equal(shown.Poster, `${BASE}${at}/Items/${AIOM_ITEM}/Images/Primary`);
-  for (const path of ['/AIOStreams/Users', '/AIOStreams/Activity', '/AIOStreams/History/Export', '/AIOStreams/Token']) assert.equal((await raw(path, token)).status, 403, path);
+  // AIOStreams' people and history routes: the picker lists them alone, Activity is the hub's (learned:D-AC-6), switching and Clear are refused.
+  const users = await raw('/AIOStreams/Users', token); assert.equal(users.status, 200); assert.deepEqual(JSON.parse(users.text).map(entry => [entry.user.Id, entry.user.Name, entry.needs]), [[jf, name, null]]);
+  assert.ok(!users.text.includes(cfg) && !users.text.includes('/jellyfin/'));
+  for (const path of ['/AIOStreams/Activity', '/AIOStreams/History', '/AIOStreams/History/Export']) assert.equal((await raw(path, token)).status, 200, path);
+  assert.equal((await raw('/AIOStreams/Token', token)).status, 403);
   // Before anyone signs in the app asks the hub's AIOStreams server, which is whose id every server answer carries. It signed nobody in.
   assert.equal((await raw('/System/Info/Public')).text.includes('aiosserverid'), true); assert.equal(fake.upSignIns, before);
+});
+test('an AIOStreams app’s Activity is the hub’s own history of whoever is signed in: each title once at its latest watch, by Activity’s rules, and nothing of anyone else’s (learned:D-AC-6)', async () => {
+  const at = `/h/${hub.code}`, app = token => ({authorization: `MediaBrowser Client="AIOStreams", Device="Mac", DeviceId="hist-1"${token ? `, Token="${token}"` : ''}`});
+  const pass = (await owner('GET', '/api/people/ben/signin')).body.password, {name} = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
+  const {jf} = sql("SELECT jf FROM people WHERE id = 'ben'")[0], adaJf = sql("SELECT jf FROM people WHERE id = 'ada'")[0].jf, hubId = sql('SELECT id FROM hubs')[0].id;
+  const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: name, Pw: pass}, app()); assert.equal(signed.status, 200);
+  const ask = path => stranger('GET', `${at}${path}`, undefined, app(signed.body.AccessToken)), me = madeSignIn({hub: hubId, person: 'ben'});
+  // The cast (made up): Ben watched a film twice, ticked an episode, is partway into the next, played a film the app never reported,
+  // downloaded one, and is playing one now. A film he opened for seconds, one he marked unwatched since, one ten days ago, one he
+  // watched part of ten days ago and more of today, and one counted for him while Ada played it with him; and Ada's own, playing now.
+  const t = Math.floor(Date.now() / 1000), key = id => id.replace(/-/g, '');
+  const ids = {film: pack('movie', 'tt0100001'), ep1: pack('episode', 'tt0200002', 1, 1), ep2: pack('episode', 'tt0200002', 1, 2), show: pack('series', 'tt0200002'), live: pack('movie', 'tt0100008'),
+    peek: pack('movie', 'tt0100004'), undone: pack('movie', 'tt0100007'), old: pack('movie', 'tt0100003'), shared: pack('movie', 'tt0100005'), adas: pack('movie', 'tt0100006'), quiet: pack('movie', 'tt0100009'), kept: pack('movie', 'tt0100010'), away: pack('movie', 'tt0100011')};
+  const play = (who, item, title, detail, art, position, duration, updated, unwatched = 0) => `INSERT INTO plays (hub, person, item, title, detail, art, position, duration, updated, unwatched) VALUES ('${hubId}', '${who}', '${item}', '${title}', '${detail}', '${art}', ${position}, ${duration}, ${updated}, ${unwatched});`;
+  const sat = (who, item, started, updated, position, parts, more = {}) => `INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts, undone, played) VALUES ('${hubId}', '${who}', '${item}', ${started}, '${more.device ?? 'AIOStreams · Mac'}', ${position}, ${more.playing ?? 0}, 0, ${started}, ${updated}, '${parts}', ${more.undone ?? 0}, ${more.playing ? updated : 0});`;
+  sql([play('ben', ids.film, 'Lantern Bay', 'Movie', ids.film, 5800, 6000, t - 3000), sat('ben', ids.film, t - 9000, t - 5000, 5900, '0-5900'), sat('ben', ids.film, t - 4000, t - 3000, 5800, '0-5800'),
+    play('ben', ids.ep1, 'Copper Hills', 'Season 1 · Episode 1', ids.show, 0, 2700, t - 2000), sat('ben', ids.ep1, t - 2000, t - 2000, 0, 'marked'),
+    play('ben', ids.ep2, 'Copper Hills', 'Season 1 · Episode 2', ids.show, 600, 2700, t - 1000), sat('ben', ids.ep2, t - 1700, t - 1000, 600, '0-600'),
+    play('ben', ids.live, 'Night Ferry', 'Movie', ids.live, 400, 5000, t - 30), sat('ben', ids.live, t - 500, t - 30, 400, '0-400', {playing: 1}),
+    play('ben', ids.peek, 'Short Look', 'Movie', ids.peek, 30, 5000, t - 500), sat('ben', ids.peek, t - 530, t - 500, 30, '0-30'),
+    play('ben', ids.undone, 'Taken Back', 'Movie', ids.undone, 0, 5000, t - 3500, 1), sat('ben', ids.undone, t - 9000, t - 4000, 4900, '0-4900'), sat('ben', ids.undone, t - 3500, t - 3500, 0, '', {undone: 1}),
+    play('ben', ids.old, 'Far Shore', 'Movie', ids.old, 5000, 5000, t - 864000), sat('ben', ids.old, t - 870000, t - 864000, 5000, '0-5000'),
+    play('ben', ids.kept, 'Kept Place', 'Movie', ids.kept, 1200, 5000, t - 864000 - 60), sat('ben', ids.kept, t - 866000, t - 864000 - 60, 1200, '0-1200'), sat('ben', ids.kept, t - 2600, t - 2400, 1400, '1200-1400'),
+    play('ada', ids.shared, 'Two Seats', 'Movie', ids.shared, 5000, 5000, t - 3200), sat('ada', ids.shared, t - 8000, t - 3200, 5000, '0-5000', {device: 'Odin · TV'}),
+    play('ben', ids.shared, 'Two Seats', 'Movie', ids.shared, 5000, 5000, t - 3200), sat('ben', ids.shared, t - 8000, t - 3200, 5000, '0-5000', {device: 'Odin · TV'}),
+    `INSERT INTO together_plays (hub, person, item, started, together, lead, lead_started) VALUES ('${hubId}', 'ben', '${ids.shared}', ${t - 8000}, 'hist-tog', 'ada', ${t - 8000});`,
+    play('ada', ids.adas, 'Her Own', 'Movie', ids.adas, 4000, 5000, t - 100), sat('ada', ids.adas, t - 4100, t - 100, 4000, '0-4000', {playing: 1, device: 'Odin · TV'}),
+    `INSERT INTO fetches (hub, person, item, device, at, last, title, detail, art, reads) VALUES ('${hubId}', 'ben', '${key(ids.quiet)}', 'AIOStreams · Mac', ${t - 2500}, ${t - 1900}, 'Quiet Night', 'Movie', '${ids.quiet}', 3);`,
+    `INSERT INTO fetches (hub, person, item, device, at, last, title, detail, art, reads, asked) VALUES ('${hubId}', 'ben', '${key(ids.away)}', 'AIOStreams · Mac', ${t - 200}, ${t - 200}, 'Long Road', 'Movie', '${ids.away}', 1, 1);`].join('\n'));
+  const mine = new Set(Object.values(ids)), page = async query => {const got = await ask(`/AIOStreams/History${query}`); assert.equal(got.status, 200); return got.body;};
+  const listed = items => items.filter(entry => mine.has(entry.itemKey)).map(entry => [entry.item.Name, entry.played, entry.playCount, entry.positionMs, entry.origin, entry.tracker]);
+  try {
+    // The flag that shows the app's Activity stays on what the hub says it offers; signing in with a setup's id does not.
+    const info = (await stranger('GET', `${at}/System/Info/Public`)).body; assert.equal(info.aiostreams.features.history, 1); assert.equal(info.aiostreams.features.users, 1); assert.ok(!('configSignIn' in info.aiostreams.features));
+    // The header: Ben alone, with his counts, and what he is playing now (Ada's play is not his).
+    const header = (await ask('/AIOStreams/Activity')).body;
+    assert.deepEqual(header.users.map(entry => [entry.user.Id, entry.user.Name, entry.historyOf, entry.hidden, entry.locked]), [[jf, name, jf, false, false]]);
+    assert.deepEqual(Object.keys(header.users[0].counts).sort(), ['episodes', 'favorites', 'inProgress', 'lastAt', 'movies', 'played']); assert.ok(['played', 'movies', 'episodes', 'inProgress', 'favorites'].every(name => Number.isInteger(header.users[0].counts[name])), 'kept ten minutes, so as of the first ask');
+    assert.match(header.users[0].avatar, new RegExp(`/Users/${jf}/Images/Primary\\?tag=`));
+    assert.deepEqual(header.sessions.map(one => [one.UserId, one.UserName, one.Client, one.DeviceName, one.NowPlayingItem.Id, one.NowPlayingItem.Name, one.PlayState.PositionTicks, one.PlayState.IsPaused]), [[jf, name, 'AIOStreams', 'Mac', ids.live, 'Night Ferry', 400 * 1e7, false]]);
+    assert.ok(!JSON.stringify(header).includes(adaJf) && !JSON.stringify(header).includes('Her Own'));
+    // Everything: each title once, newest first, as Activity has it: the seconds-long look and the film marked unwatched since are left out,
+    // the download says so, the unreported play says how long it was read, and the title watched ten days ago and again today is today's.
+    const first = await page('');
+    assert.deepEqual(listed(first.items), [['Night Ferry', false, 0, 400000, 'local', null], ['Long Road', false, 0, 0, 'import', 'Downloaded'], ['Episode 2', false, 0, 600000, 'local', null], ['Episode 1', true, 1, 0, 'local', null],
+      ['Kept Place', false, 0, 1400000, 'local', null], ['Quiet Night', false, 0, 600000, 'local', null], ['Lantern Bay', true, 2, 5800000, 'local', null], ['Two Seats', true, 1, 5000000, 'local', null]]);
+    assert.ok(first.items.every(entry => entry.userId === jf && entry.favorite === false && entry.sortAt > 0));
+    const episode = first.items.find(entry => entry.itemKey === ids.ep2);
+    assert.deepEqual([episode.kind, episode.item.Type, episode.item.SeriesId, episode.item.SeriesName, episode.item.ParentIndexNumber, episode.item.IndexNumber, episode.item.RunTimeTicks, typeof episode.item.ImageTags.Primary, episode.durationMs, episode.lastPlayedAt], ['episode', 'Episode', ids.show, 'Copper Hills', 1, 2, 2700 * 1e7, 'string', 2700000, (t - 1000) * 1000]);
+    assert.deepEqual([first.items.find(entry => entry.itemKey === ids.film).item.Type, first.items.find(entry => entry.itemKey === ids.away).lastPlayedAt], ['Movie', null]);
+    // Played here: what was played through the hub, without what was only downloaded.
+    assert.deepEqual(listed((await page('?source=local')).items).map(([title]) => title), ['Night Ferry', 'Episode 2', 'Episode 1', 'Kept Place', 'Quiet Night', 'Lantern Bay', 'Two Seats']);
+    // Earlier pages, by the cursor: the film of ten days ago, once (the title watched then and again today is not listed again).
+    let cursor = first.cursor, earlier = [];
+    for (let n = 0; n < 10 && cursor; n++) {const got = await page(`?cursor=${cursor}`); earlier.push(...listed(got.items)); cursor = got.cursor;}
+    assert.deepEqual(earlier, [['Far Shore', true, 1, 5000000, 'local', null]]);
+    // Someone else's, by their id: nothing of it. His own id, in any case, is his.
+    for (const path of [`/AIOStreams/History?userId=${adaJf}`, `/AIOStreams/History/Export?userId=${adaJf}`]) {const got = await ask(path); assert.equal(got.status, 404, path); assert.ok(!JSON.stringify(got.body).includes('Her Own'));}
+    assert.deepEqual(listed((await page(`?userId=${jf.toUpperCase()}`)).items).length, 8);
+    // Not me on the play counted for him: gone from the app's history as from his Activity.
+    assert.equal((await me.ask('POST', '/api/together/notme', {item: ids.shared, started: t - 8000})).status, 200);
+    assert.ok(!(await page('')).items.some(entry => entry.itemKey === ids.shared));
+    // Export: all of it, his alone, with each title's IMDb id.
+    const file = await fetch(`${BASE}${at}/AIOStreams/History/Export`, {headers: app(signed.body.AccessToken)}), all = await file.json();
+    assert.equal(file.status, 200); assert.match(file.headers.get('content-disposition'), /^attachment/);
+    assert.deepEqual(all.users, [{id: jf, profile: 'ben', name}]);
+    const row = all.rows.find(one => one.itemKey === ids.film); assert.deepEqual([row.id, row.type, row.kind, row.title, row.played, row.playCount, row.origin], ['tt0100001', 'movie', 'movie', 'Lantern Bay', true, 2, 'local']);
+    assert.ok(all.rows.some(one => one.itemKey === ids.old)); assert.ok(!all.rows.some(one => one.itemKey === ids.shared || one.itemKey === ids.peek || one.itemKey === ids.undone));
+    // A whole history cleared: refused, in words, nothing changed (learned:D-AC-7).
+    const clear = body => stranger('POST', `${at}/AIOStreams/History/Clear`, body, app(signed.body.AccessToken));
+    const whole = await clear({userId: jf}); assert.deepEqual([whole.status, whole.body], [403, {Message: 'Clearing a whole history isn’t available here. Remove titles one at a time.'}]);
+    assert.equal(sql(`SELECT count(*) AS n FROM sittings WHERE person = 'ben' AND item = '${ids.film}'`)[0].n, 2);
+    // Titles removed: the episode partway, the unreported play and the download go, each with all the hub kept of it; Ada's title, named
+    // too, is not his and stays hers; someone else's id is nobody.
+    assert.equal((await clear({userId: adaJf, itemKeys: [ids.ep2]})).status, 404);
+    const removed = await clear({userId: jf, itemKeys: [ids.ep2, ids.quiet, key(ids.away).toUpperCase(), ids.adas]}); assert.deepEqual([removed.status, removed.body], [200, {cleared: 3}]);
+    assert.deepEqual(listed((await page('')).items).map(([title]) => title), ['Night Ferry', 'Episode 1', 'Kept Place', 'Lantern Bay']);
+    assert.deepEqual(sql(`SELECT person FROM sittings WHERE item IN ('${ids.ep2}', '${ids.adas}') UNION ALL SELECT person FROM fetches WHERE item IN ('${key(ids.quiet)}', '${key(ids.away)}')`), [{person: 'ada'}]);
+    // Without a sign-in: none of it.
+    for (const path of ['/AIOStreams/Activity', '/AIOStreams/History', '/AIOStreams/History/Export']) assert.equal((await stranger('GET', `${at}${path}`, undefined, app())).status, 401, path);
+  } finally {
+    const all = [...mine].map(id => `'${id}'`).join(', '), keys = [...mine].map(id => `'${key(id)}'`).join(', ');
+    sql(`DELETE FROM plays WHERE hub = '${hubId}' AND item IN (${all}); DELETE FROM sittings WHERE hub = '${hubId}' AND item IN (${all}); DELETE FROM together_plays WHERE hub = '${hubId}' AND together = 'hist-tog';
+      DELETE FROM fetches WHERE hub = '${hubId}' AND item IN (${keys}); DELETE FROM sessions WHERE id = '${me.id}'`);
+  }
 });
 test('a device id two people sign in from (Nuvio sends one from every install): each sign-in is a line of its own, the earlier ones stay signed in with their names and each is removed alone; an app with an id of its own replaces its line (learned:D-PE-4)', async () => {
   const at = `/h/${hub.code}`, as = (app, name, id) => token => ({authorization: `MediaBrowser Client="${app}", Device="${name}", DeviceId="${id}"${token ? `, Token="${token}"` : ''}`});
@@ -4922,6 +5012,10 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     for (const path of [`/Users/${adaJf}/Images/Primary`, `/Users/${adaJf}/Images/Primary/0`, `/UserImage?userId=${adaJf}`]) {const picture = await fetch(`${BASE}${at}${path}`); assert.equal(picture.status, 200, path); assert.equal(picture.headers.get('content-type'), 'image/png');}
     assert.equal((await fetch(`${BASE}${at}/Users/not-a-user/Images/Primary`)).status, 404);
     assert.ok(!roster.text.includes('up-token') && !roster.text.includes('aiom-token') && !roster.text.includes('enc+pw') && !roster.text.includes('jellyfin/'));
+    // An AIOStreams app's Activity on the TV before anyone is picked: nobody's history, in shapes the app reads (learned:D-AC-6).
+    assert.deepEqual((await call('GET', '/AIOStreams/Activity', undefined, gateToken)).body, {users: [], sessions: []});
+    assert.deepEqual((await call('GET', '/AIOStreams/History', undefined, gateToken)).body, {items: [], cursor: null});
+    const nobody = (await call('GET', '/AIOStreams/History/Export', undefined, gateToken)).body; assert.deepEqual([nobody.users, nobody.rows], [[], []]);
     // Picking a PIN-protected person needs the PIN; a wrong one changes nothing; the right one mints a normal person token.
     assert.equal((await call('POST', '/AIOStreams/Token', {UserId: adaJf}, gateToken)).status, 401);
     assert.equal((await call('POST', '/AIOStreams/Token', {UserId: adaJf, Pw: '000000'}, gateToken)).status, 401);

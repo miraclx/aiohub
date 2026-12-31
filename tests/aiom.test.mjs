@@ -1133,7 +1133,11 @@ test('an app signs in through the hub and never sees the setup, its address or i
   assert.ok(!info.text.includes(uuid) && !info.text.includes(UP));
   const shown = JSON.parse(item.text); assert.equal(shown.UserData.Key, jf); assert.equal(shown.Poster, `${BASE}${at()}/Items/${ITEM}/Images/Primary`);
   assert.deepEqual(JSON.parse((await raw('/Users', token)).text).map(user => user.Id), [jf]);
-  for (const path of ['/AIOStreams/Users', '/AIOStreams/Activity', '/AIOStreams/History/Export', '/AIOStreams/Token']) assert.equal((await raw(path, token)).status, 403, path);
+  // AIOStreams' people and history routes (learned:D-AC-6): her alone, the hub's own history of hers, and no switching.
+  assert.deepEqual(JSON.parse((await raw('/AIOStreams/Users', token)).text).map(entry => entry.user.Id), [jf]);
+  const header = JSON.parse((await raw('/AIOStreams/Activity', token)).text); assert.deepEqual(header.users.map(entry => [entry.user.Id, entry.historyOf]), [[jf, jf]]);
+  for (const path of ['/AIOStreams/History', '/AIOStreams/History/Export']) {const got = await raw(path, token); assert.equal(got.status, 200, path); assert.ok(!got.text.includes(uuid) && !got.text.includes(UP), path);}
+  assert.equal((await raw('/AIOStreams/Token', token)).status, 403);
   assert.equal((await raw('/Sessions/Playing', token, {method: 'POST', body: JSON.stringify({ItemId: ITEM, PositionTicks: 0})})).status, 204);
 });
 // Some apps search by suggestions alone, and AIOMetadata has none to give.
@@ -11345,7 +11349,7 @@ test('the last screen you used wins (learned:D-PB-1): Ada’s Mac left paused wh
    of Ada's screens, each playing, pausing, seeking, carrying on, stopping, starting another title without stopping the first, or going
    quiet with nothing said (killed playing, or put to sleep paused, as a phone does), and later waking to carry on or to say it stopped
    (the owner's iPhone, 19 Dec: a stop 34 minutes after it went quiet, lost). The Mac may report while paused (Odin does), the phones
-   may not. After each step the hub's own reading of her sittings as of then (worker/api.ts, readSittings; src/data.ts, heardNow) must
+   may not. After each step the hub's own reading of her sittings as of then (worker/sittings.ts, readSittings; src/data.ts, heardNow) must
    hold to these, the rules themselves:
    - every report answered, and nothing logged as an error;
    - a screen has one player on at most, and none once it said it stopped;
@@ -11517,6 +11521,38 @@ test('watching together, Not me puts their own server back as far as the watch s
   } finally {
     delete HELD[TG.again].UserData;
     sql(`UPDATE together SET ended = unixepoch() WHERE hub = '${hubId}' AND ended = 0; DELETE FROM sessions WHERE id IN ('${ada.id}', '${ben.id}'); DELETE FROM trakt_outbox WHERE person = 'ada'`); waited(); tgDone();
+  }
+});
+test('Remove from history in an AIOStreams app (owner, 31 Dec; learned:D-AC-7): each title named goes from her history here as Not me takes a play, every play of it, hers alone: her server no longer has it watched nor a spot in it, Trakt is asked to take back the play it was told of; a whole history is refused, in words', async () => {
+  const hubId = await tgReady(), FILM = packedId(1, 90061), KEEP = packedId(1, 90062), benJf = sql("SELECT jf FROM people WHERE id = 'ben'")[0].jf;
+  HELD[FILM] = {Id: FILM, Type: 'Movie', Name: 'Twice Seen', RunTimeTicks: 6000e7, ProviderIds: {Tmdb: '90061'}}; HELD[KEEP] = {Id: KEEP, Type: 'Movie', Name: 'Left Alone', RunTimeTicks: 6000e7, ProviderIds: {Tmdb: '90062'}};
+  const clear = body => raw('/AIOStreams/History/Clear', token, {method: 'POST', body: JSON.stringify(body), headers: {'content-type': 'application/json'}});
+  const t = Math.floor(Date.now() / 1000);
+  try {
+    // She watched the film twice (Trakt told of the second), and half of another; Ben has a play of the film of his own.
+    await played(say, FILM, 9000, 8000); await untilSo(() => sittingsOf('ada', FILM).length === 1, 'the first');
+    await played(say, FILM, 4000, 3000); await untilSo(() => sittingsOf('ada', FILM).length === 2 && sql(`SELECT scrobbled FROM plays WHERE person = 'ada' AND item = '${FILM}'`)[0]?.scrobbled === 'watched', 'the second, told to Trakt');
+    await played(say, KEEP, 2500, 2000, 0.5); await untilSo(() => sittingsOf('ada', KEEP).length === 1, 'the other'); await idle();
+    sql(`INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts) VALUES ('${hubId}', 'ben', '${FILM}', ${t - 7000}, 'Test · TV', 5900, 0, 0, ${t - 7000}, ${t - 1000}, '0-5900')`);
+    fake.unticks = []; fake.positions = []; trakt.reads = [];
+    // A whole history: refused, in words an app can show, and nothing gone. Someone else's: nobody by that id.
+    const whole = await clear({userId: jf}); assert.equal(whole.status, 403); assert.deepEqual(JSON.parse(whole.text), {Message: 'Clearing a whole history isn’t available here. Remove titles one at a time.'});
+    assert.equal((await clear({userId: benJf, itemKeys: [FILM]})).status, 404); assert.equal(sittingsOf('ada', FILM).length, 2);
+    // The film, named twice over (as the app may send it, and without dashes), and a title she never played: the film alone is cleared.
+    const done = await clear({userId: jf, itemKeys: [FILM, FILM.replace(/-/g, '').toUpperCase(), packedId(1, 90063)]}); assert.equal(done.status, 200); assert.deepEqual(JSON.parse(done.text), {cleared: 1});
+    assert.deepEqual(sittingsOf('ada', FILM), []); assert.deepEqual(sql(`SELECT 1 FROM plays WHERE person = 'ada' AND item = '${FILM}'`), []);
+    assert.equal(sittingsOf('ada', KEEP).length, 1, 'the other stays'); assert.equal(sittingsOf('ben', FILM).length, 1, 'his stays');
+    // Her server: no longer watched, no spot kept.
+    assert.deepEqual(fake.unticks, [FILM]); assert.deepEqual(fake.positions.filter(one => one.id === FILM).at(-1).ticks, 0);
+    // Her Trakt: the play it was told of looked for there by when it was told, to be taken back (as Not me does), once.
+    await untilSo(() => trakt.reads.some(read => read.where === '/sync/history/movies'), 'Trakt asked for the play to take off'); await pause(500);
+    assert.equal(trakt.reads.filter(read => read.where === '/sync/history/movies').length, 1);
+    // The app's Activity no longer lists it; the other is there.
+    const listed = JSON.parse((await raw('/AIOStreams/History', token)).text).items.map(entry => entry.itemKey);
+    assert.ok(!listed.includes(FILM) && listed.includes(KEEP), JSON.stringify(listed));
+  } finally {
+    delete HELD[FILM]; delete HELD[KEEP];
+    sql(`DELETE FROM sittings WHERE item IN ('${FILM}', '${KEEP}'); DELETE FROM plays WHERE item IN ('${FILM}', '${KEEP}'); DELETE FROM fetches WHERE item IN ('${FILM.replace(/-/g, '')}', '${KEEP.replace(/-/g, '')}'); DELETE FROM trakt_outbox WHERE person = 'ada'`); waited(); tgDone();
   }
 });
 test('signing out and removing a person', async () => {

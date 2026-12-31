@@ -28,7 +28,7 @@ import {marked} from '../worker/graph';
 import {forgetPause} from '../worker/trakt';
 import {yearStep, yearTold} from '../worker/year';
 import {heardNow} from '../src/data';
-import {readSittings} from '../worker/api';
+import {readSittings} from '../worker/sittings';
 import type {Heard} from '../src/data';
 import {creditsStep} from '../worker/credits';
 import {forgetShown} from '../worker/shown';
@@ -94,7 +94,7 @@ export default {
     }
     // The errors the Worker logged since the last look; the list goes with the look.
     if (url.pathname === '/api/__test/errors' && request.method === 'GET') return Response.json(errors.splice(0));
-    // A person's sittings as Activity reads them as of `at` (seconds; worker/api.ts, readSittings), each with whether it is on then by
+    // A person's sittings as Activity reads them as of `at` (seconds; worker/sittings.ts, readSittings), each with whether it is on then by
     // the site's own rule (src/data.ts, heardNow).
     if (url.pathname === '/api/__test/heard' && request.method === 'POST') {
       const {hub, person, at} = await request.json() as {hub: string; person: string; at: number};

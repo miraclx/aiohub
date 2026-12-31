@@ -65,6 +65,18 @@ The AIOStreams apps, on Android TV, Android phones and tablets, and the Mac, are
 ask who’s watching. That makes them the apps for a TV that several people share with a circle:
 [A screen you share](shared-screen.md). Get them from **Connect → Where to watch**.
 
+Their **Activity** page is your own history on the hub, the same as **Activity** on the site: each title once, at the last time you
+watched it, and what you’re playing now. Nobody else’s shows there, and a TV in a circle shows nothing until someone picks their
+profile.
+
+- **Played here**: what you played in any app signed in to the hub, even where the app didn’t send its progress.
+- **Everything**: that, and what you downloaded, marked **Downloaded**.
+- **Export** saves all of it as a file.
+- “Remove from history” works like **Not me** on the site, for every time you watched that title: it’s gone from your history,
+  no longer marked watched, and taken off your Trakt if Trakt was told. Clearing a whole history at once isn’t available.
+
+What you watched elsewhere, on Trakt for one, isn’t in it; it’s in **Recently Watched** on your Home.
+
 ## A browser
 
 **Connect → Where to watch** has **Watch in a browser**, if your site offers it. Pressing it opens the player and copies

@@ -20,6 +20,18 @@ Newest first. Dates are the commit dates on `main`.
   is never marked watched. learned:D-PL-1.
 - **Apps keep reporting.** When AIOMetadata no longer knows a play, as after a restart, the hub now answers the app’s progress
   reports itself, so the app goes on sending them and Activity stays right. learned:L-PL-13.
+- **Activity in the AIOStreams apps.** Their **Activity** page now loads. It shows your own history on the hub, the same as
+  **Activity** on the site: each title once, at the last time you watched it, whether you finished it or how far you got, and what
+  you’re playing now. **Played here** is what you played in any app signed in to the hub, **Everything** adds what you downloaded,
+  and **Export** saves it all as a file. Nobody else’s history ever shows there, and a TV in a circle shows nothing until someone
+  picks their profile. Before, the page said “Could not load the history” and kept asking every 15 seconds, each time counted toward
+  your daily limit. learned:D-AC-6.
+- **Remove from history in the AIOStreams apps.** It works like **Not me** on the site, for every time you watched that title: it
+  leaves your history, your Continue Watching and your picks, it’s no longer marked watched in your apps, and if your Trakt was told
+  you watched it, that watch is taken off there too. Anyone else who watched it keeps theirs. Clearing a whole history at once isn’t
+  available. learned:D-AC-7.
+- **Your picture in the AIOStreams apps.** If you have your own setup, the apps’ profile picker and your picture there now load:
+  they list you alone.
 
 ## 2026-12-30
 

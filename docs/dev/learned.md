@@ -362,7 +362,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   while none has, nothing logged as an error). 300 runs pass; each bug above, put back, fails it. And the owner's evening replayed.
 - Not covered: a sleeping Mac's paused Odin, which reports once every 16 or 17 minutes, gives way between its wakes while something
   else of theirs plays, and is on again at each.
-- Code: `src/data.ts` (heardNow, movedOn), `worker/front.ts` (note, stepOf), `worker/api.ts` (readSittings), `migrations/0099_played.sql`, `tests/entry.ts`
+- Code: `src/data.ts` (heardNow, movedOn), `worker/front.ts` (note, stepOf), `worker/sittings.ts` (readSittings), `migrations/0099_played.sql`, `tests/entry.ts`
 - Home: [players.md](players.md).
 
 ## Watched marks, Trakt and MDBList
@@ -530,13 +530,13 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     ever: AIOMetadata keeps it in its own table and tells no tracker. Once it stops, the hub writes where it is to their server, as any
     kept place (keepSpot): there, when enough is left, else 0, nothing left.
   - Activity: a line of its own (another time they sat down), said "picked up again, to the end" (or how far), never "finished" a second
-    time (api.ts, readSittings `carried`; src/activity.tsx). The year counts its time and no second finish (year.ts, herePlayed).
+    time (sittings.ts, readSittings `carried`; src/activity.tsx). The year counts its time and no second finish (year.ts, herePlayed).
   - Started more than 2 minutes before the place, it is a play of its own, as before; from the beginning, a rewatch.
   - Past the daily limit (D-CO-5, finishing): picking up a finish later is the title reopened, and meets the gate as any reopening
     does; one already under way when the limit comes goes on to its end through the gate, and is the same one watch (mine).
   - Not covered: one counted for a watch session (shared), and one that goes quiet (their server keeps the place its progress left).
 - Code: `src/data.ts` (SPOT_LEFT, SPOT_SHARE, spotLeft), `worker/finished.ts` (spotAfter), `worker/front.ts` (note, spotNow, keepSpot,
-  onTheirServer, countPast, putBack, carriedFrom, continues, CARRY_BACK), `worker/kept.ts` (resumed), `worker/api.ts` (readSittings),
+  onTheirServer, countPast, putBack, carriedFrom, continues, CARRY_BACK), `worker/kept.ts` (resumed), `worker/sittings.ts` (readSittings),
   `src/activity.tsx`, `worker/year.ts` (herePlayed), `tests/aiom.test.mjs`, `tests/api.test.mjs`
 
 ### D-MK-3 A tick that ends a play too short to count is the app's
@@ -2803,7 +2803,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   `withDefaultSourceId`, `streamUserAgent` ("AIOStreams/aiometadata-<version>"); AIOStreams 2.38.1, streamData
   (`transformers/stremio.ts`) and its services' names (`utils/constants.ts`).
 - Code: `worker/front.ts` (offered, versionNamed, versionOf, sourceWord, note, fetched, keepStreams, asTitle), `worker/streams.ts`
-  (heardOf, heardAt), `worker/available.ts`, `worker/forget.ts`, `worker/api.ts` (readSittings, the activity route), `worker/backup.ts`,
+  (heardOf, heardAt), `worker/available.ts`, `worker/forget.ts`, `worker/sittings.ts` (readSittings), `worker/api.ts` (the activity route), `worker/backup.ts`,
   `src/activity.tsx` (versionLine), `migrations/0114_versions.sql`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), History and tracking.
 
@@ -2847,7 +2847,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Cost: no new read or write on the report path: `tried` is set in the sitting's own insert or update (a JSON insert in SQLite), and
   the sitting's `version_id` comes with the read of it that every noted report makes. Sources: one more statement in its batch, the
   window's sittings again by sittings_hub_started, opening only those that switched. Activity: one more column of the rows it reads.
-- Code: `worker/front.ts` (note), `worker/found.ts` (sourcesFound), `worker/api.ts` (versionsLeft, readSittings), `src/data.ts`
+- Code: `worker/front.ts` (note), `worker/found.ts` (sourcesFound), `worker/api.ts` (versionsLeft), `worker/sittings.ts` (readSittings), `src/data.ts`
   (SourceCount, failedSaid), `src/activity.tsx` (switchedLine), `src/settings.tsx` (SourcesEditor), `migrations/0128_sittings_tried.sql`,
   `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), History and tracking; [sources.md](../sources.md).
@@ -2985,6 +2985,57 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   per browser. Lines say "watching on 2 screens", and a week's summary "Mostly on <screen> · 3 screens"; devices stays the word where
   a device is meant (sign-ins, notifications, the Connect tab).
 - Code: `src/live.ts` (lastShow), `src/activity.tsx` (opened, atOnce, Week.screens), `tests/browser.mjs`
+
+### D-AC-6 An AIOStreams app's Activity is the hub's own history of whoever is signed in
+- Decided: 31 Dec, by the owner (the hub answers the app's history itself, from its own: "i dont see why not"). What Played here
+  means, the page and cursor, and what a download is said as, are mine (below).
+- Reason: the AIOStreams app shows its Activity page (Everything, Played here, Export, Now playing) only where the server says
+  `aiostreams.features.history`. The hub passed that flag on from the AIOStreams server under it, but refused the routes (403, since
+  18 Nov: a precaution so no one could read a whole household's history through a shared server), so the page said "Could not load
+  the history" and asked again every 15 seconds, each ask counted on the person's limit. Read from the app's own code (0.33.0) and
+  AIOStreams' Jellyfin extensions: `GET /AIOStreams/Activity` (every 15 s while open), `GET /AIOStreams/History?userId=&source=&cursor=`,
+  `GET /AIOStreams/History/Export`, `POST /AIOStreams/History/Clear`.
+- Rule: the hub answers the three reads itself, from the history Activity shows, by the same rules (`worker/sittings.ts`: one read
+  of a week's sittings, which are shown, which finished a title; `worker/rows.ts`, interestRule: unreported plays and downloads), for
+  the person signed in alone, whichever server serves them. Activity lists them alone (with their counts: titles finished here, by
+  rows.ts DONE, kept ten minutes per running copy) and their sittings on now (src/data.ts, heardNow), never anyone else or their
+  plays. History is a week a page, as Activity's (D-AC-1), its cursor the newest moment of theirs before it; each title once, at its
+  latest watch (the app's model: one entry a title, newest first), watched when a sitting finished it since it was last marked
+  unwatched, with how many did; a title marked unwatched since its latest watch is left out, and so is anything Activity leaves out
+  (a play too short to count; one taken off by Not me, which is gone from the hub). Played here (`source=local`) is what was played
+  through the hub, heard or read (an unreported play: its place is how long its file was read, all Activity says of it); Everything
+  adds what is known only as downloaded, said as such (`origin` "import", `tracker` "Downloaded": AIOStreams' word for a play read
+  from elsewhere, with where). Trakt's and MDBList's history are not in either: Activity does not show them. Another person's id is
+  answered 404, "User not found", as AIOStreams answers a user the asker cannot see. Export is every page, one file. A circle's TV
+  with nobody picked is answered nobody's: empty Activity, History and Export, in the app's shapes. Clear: D-AC-7. Every request counts on the person, as every request does (D-CO-6). Their picker
+  (`/AIOStreams/Users`) lists them alone, on their own setup too (it was refused there, so the app's picture and picker did not
+  load); switching (`/AIOStreams/Token`) stays refused outside a circle: there is nobody to switch to.
+- Cost: Activity's ask is one batch: their sittings of the last 45 minutes, whether they have a PIN, and every ten minutes their
+  counts (their plays by key). A History page is Activity's three reads of one person's week and two by the titles it found (their
+  sittings, their later file reads), each by its key; up to four weeks for one page when a week's titles were all watched again
+  later.
+- Code: `worker/appactivity.ts`, `worker/sittings.ts` (readSittings, shown, finishedIn), `worker/front.ts` (AIOM_PRIVATE, nobodys,
+  the picker), `worker/api.ts` (sittingsOf), `tests/api.test.mjs`, `tests/aiom.test.mjs`
+
+### D-AC-7 Remove from history in an AIOStreams app is Not me for every play of the title; a whole history is refused
+- Decided: 31 Dec, by the owner ("sure", to: removing one title works like Not me, resetting a whole history is refused with a plain
+  message). Taking every play of the title, newest first, and the cap of 100 titles a time, are mine.
+- Reason: the app's Activity has "Remove from history" on each entry and on a selection of rows in its table, and "Reset" for a whole
+  person: both `POST /AIOStreams/History/Clear` (`{userId, itemKeys?}`, answered `{cleared}`). AIOStreams' own meaning: for that
+  person, watched marks, play counts, resume points and last-played go; favourites stay; trackers are never told. The hub's history
+  has one way to take a play off already, Not me (D-MD-A: their asking allows it), which also puts their own server back and takes
+  the play off their Trakt; two meanings of "off my history" would disagree.
+- Rule: with titles named, each (its id in any form an app sends: canonical) goes from the person's history as Not me takes a play,
+  for every play of it they have, theirs or counted for them in a watch session (`forgetTitle`, front.ts: takeOff for each, newest
+  first): gone from Activity, the app's Activity, Recently Watched and their picks; their own server's watched mark goes, unless a
+  watch session found it watched there before; its resume point goes (or back to where a session found it); Trakt is told to take back the play it was told of last (an earlier rewatch told to Trakt stays
+  there: the hub keeps no record of which). Then the rest the hub keeps of it (its play; its file reads: unreported plays, downloads).
+  Only theirs: another person's id is "User not found" (404); someone else's play of the same title stays. Answer: how many named
+  titles had anything to take. Without titles (Reset): refused, 403, "Clearing a whole history isn’t available here. Remove titles one
+  at a time." The app shows no error of Clear (no onError there, nor a default) and offers Reset only for a person picked from its
+  chips, shown when Activity lists more than one person, which the hub never does: the words are for any other app. Up to 100 titles a
+  request (each is a few requests to their server and maybe one to Trakt); more is a 400 in words.
+- Code: `worker/front.ts` (forgetTitle, takeOff, notMe, AIOM_PRIVATE), `worker/appactivity.ts` (forgetCounts), `tests/aiom.test.mjs`
 
 ## Watching together
 
