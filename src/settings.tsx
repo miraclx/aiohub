@@ -196,7 +196,7 @@ export function NumberField({value, label, empty, onSave}: {value: number; label
   return <input aria-label={label} inputMode="numeric" placeholder={empty} value={text} onChange={event => setText(event.target.value)} onBlur={commit} onKeyDown={event => {if (event.key === 'Enter') event.currentTarget.blur();}} autoComplete="off"/>;
 }
 
-/* The stream label: three ready-made ones, each with four streams as an app lists them (fixed text: src/data.ts, LABEL_EXAMPLES),
+/* The stream label: three ready-made ones, each with six streams as an app lists them (fixed text: src/data.ts, LABEL_EXAMPLES),
    and, for the manager on the hub or a group, a label of their own wording. A person picks a ready-made one; a custom label
    that reaches them is shown, not edited. */
 const LABEL_CHOICES = [
@@ -221,7 +221,7 @@ function StreamLabel({value, canWrite, mine, editor, onSave}: {value: Label; can
         <span className="label-examples">{LABEL_EXAMPLES.map(example => {const [first, ...rest] = example[choice.id].split('\n'); return <span className="label-example" key={example.what} aria-label={`${choice.title}: ${example.what.charAt(0).toLowerCase() + example.what.slice(1)}`}><b>{first}</b>{rest.map((line, at) => <span key={at}>{line}</span>)}</span>;})}</span>
       </button>)}
     </div>
-    <p className="muted small">The examples are an episode, a 4K film, a stream that is not ready yet, one already in the library, and a file that holds two episodes. {MARKS.ready} plays at once. {MARKS.waiting} has to be fetched first, which can take minutes. {MARKS.library} is already in the debrid account’s library.</p>
+    <p className="muted small">The examples are an episode, a 4K film, a stream that is not ready yet, one already in the library, a file that holds two episodes, and a film from a direct link. {MARKS.ready} plays at once. {MARKS.waiting} has to be fetched first, which can take minutes. {MARKS.library} is already in the debrid account’s library.</p>
     {canWrite ? <button type="button" role="radio" aria-checked={open} className={`label-choice wide${open ? ' on' : ''}`} onClick={() => setWriting(true)}><strong>Custom</strong><span className="muted small">A label in your own wording.</span></button>
       : kind === 'custom' && <p className="muted small">{mine ? 'A custom label is in use, set by the manager. Pick Standard, Full or Compact to use one of those.' : 'A custom label is in use. It is written under Hub or on the group. Pick Standard, Full or Compact to use one of those here.'}</p>}
     {open && <div className="stack label-edit">

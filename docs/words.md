@@ -58,7 +58,8 @@ apps, in notifications and here.
 ## I
 
 - [In use](keep-it-running.md#servers-and-the-backup): the server at the top of its list, the one everyone is on.
-- [Instant stream](playing.md#streams-their-labels-and-skip-buttons): one marked ⚡, which your debrid service can play at once.
+- [Instant stream](playing.md#streams-their-labels-and-skip-buttons): one marked ⚡, which plays at once, from your debrid service
+  or a direct link.
 
 ## J
 

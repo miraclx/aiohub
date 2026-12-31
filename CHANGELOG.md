@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-31
 
+- **⚡ on every stream that plays at once.** A stream from a direct link, one added by its link rather than through a debrid
+  service, plays at once too, but its label had no first mark, so it looked slower than one marked ⚡. It now shows ⚡ like any
+  other, in Standard, Compact and Full. ⏳ and ☁️ mean what they did. And the sound line always starts with 🎧: a file that names
+  only its languages read as a flag alone on the last line (“🇬🇧”), and now reads “🎧 🇬🇧”. Your apps show it a few minutes after
+  the update; a custom label is left as it is.
 - **A hub with no debrid account.** A source added by its link is now enough to run a hub: everyone’s apps are set up from it,
   Home and all. Before, the hub set nobody up until a debrid key was given. Your library and the torrent sources play through a
   debrid account, so they wait until one is connected, each saying so under **Hub → Sources**, and come on for everyone with it.

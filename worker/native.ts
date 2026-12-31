@@ -1230,8 +1230,11 @@ export const SETUPS_OWNER = NOBODY;
    2026-12-29): the catalog for their country, named for it ("Most watched movies in Nigeria"), or the world's. Each setup with
    either row on and no limit is written once; one under a limit, or with both off, writes nothing.
    32: for a person whose Audio is Original language, AIOStreams ranks a dub after every other file at its resolution, never leaving
-   it out (DUBBED, playback; learned:D-AU-4; 2026-12-30): every setup is written once. */
-export const SETUPS_VERSION = 32, SETUPS = 'setups';
+   it out (DUBBED, playback; learned:D-AU-4; 2026-12-30): every setup is written once.
+   33: every stream label marks a stream from a direct link ⚡, as it plays at once, where it had no mark, and starts its sound line
+   with 🎧 when only its languages are known, never a flag alone (src/labels.json; 2026-12-31): every setup on a ready-made label
+   is written once; one on a custom label writes nothing. */
+export const SETUPS_VERSION = 33, SETUPS = 'setups';
 /* A hub's setups are in step with this version: noted, and any failed tries at catching up forgotten. */
 export const inStep = (env: Env, hub: string) => env.DB.prepare("INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?1, ?2, ?3, ?4, '') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = ''").bind(hub, NOBODY, SETUPS, SETUPS_VERSION);
 export async function syncInTurn(env: Env, hub: {id: string; data: string}, origin = '', most = 30, patient = false): Promise<Synced | null> {

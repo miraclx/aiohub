@@ -46,13 +46,15 @@ export interface Template {name: string; description: string}
      holds the bare old starting label, so `fullWas` is read.) */
 export type Label = 'standard' | 'full' | 'compact' | (Template & {custom?: true});
 export type LabelKind = 'standard' | 'full' | 'compact';
-/* The three ready-made labels, as AIOStreams formatter text, and five streams as each shows them (`examples`: the first line,
+/* The three ready-made labels, as AIOStreams formatter text, and six streams as each shows them (`examples`: the first line,
    then the rest, as an app lists a version). The examples are not worked out here: all of them, Full's too, were rendered with
    AIOStreams v2.37.0's own formatter (on 2026-11-28; the fourth, already in the library, and the fifth, two episodes in one
-   file, on 2026-11-29) and copied in, so they are what a server really sends. Every field and modifier used is also in AIOStreams main (v2.38.1). tests/api.test.mjs checks
-   the shape of them.
-   MARKS are the first mark of a first line: ready to play at once, has to be fetched first, already in the debrid library.
-   A stream with no debrid service carries none. In Standard and Compact the mark after it is the picture: 🔥 4K, ✨ 1440p,
+   file, on 2026-11-29) and copied in, so they are what a server really sends. The sixth, a film from a direct link, was rendered
+   with v2.39.4's on 2026-12-31, when the other five came out the same as before. Every field and modifier used is also in
+   AIOStreams main (v2.38.1). tests/api.test.mjs checks the shape of them.
+   MARKS are the first mark of a first line: ☁️ already in the debrid library, ⏳ has to be fetched first (both on a library copy
+   not ready yet), ⚡ plays at once from anywhere else. A direct link, such as Pithos's, has no debrid service to say it is ready,
+   and until 2026-12-31 carried no mark, looking slower than it is (SETUPS_VERSION 33). In Standard and Compact the mark after it is the picture: 🔥 4K, ✨ 1440p,
    🚀 1080p, 💿 720p, 💩 lower or not known. A line with nothing to show has no line break either: each break is inside the
    condition of the line it starts (a stream with no sound, channels or languages ends on its size line, not on an empty one).
    AIOStreams v2.37.0's own formatter also drops an empty line (formatters/base.ts, compileTemplate); one that doesn't shows none. */

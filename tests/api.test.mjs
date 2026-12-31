@@ -1963,13 +1963,16 @@ test('for Original language a dub ranks after every other file at its resolution
 
 // A line break inside a condition of its own, true when the line it starts has something in it (below).
 const BREAK = /\{([^{}\[\]"]+)\["\n"\|\|""\]\}/g;
-/* The stream label (src/labels.json): the three ready-made ones and five streams as each shows them. The examples were rendered
+/* The stream label (src/labels.json): the three ready-made ones and six streams as each shows them. The examples were rendered
    with AIOStreams' own formatter and copied in; the site has no formatter of its own, so this checks only their shape. (Every
    mix of what a stream has and lacks was run through that formatter too, when the labels were written: no stray separator, no
    blank line, never an empty first line.)
    The symbols Standard and Compact may carry: the three state marks, the five picture marks, 🎬 title, 📁 file name, 📦 size,
-   ⏱️ length, 🎧 sound, and, in what an app shows, a flag for each language. Full is the label hubs started with (`fullWas`, to
-   the letter), and all three end their first line with the same note on a file that holds two episodes or more. */
+   ⏱️ length, 🎧 sound, and, in what an app shows, a flag for each language, never one alone: the sound line starts with 🎧 even when
+   only the languages are known, as from a direct link (SETUPS_VERSION 33). Every stream carries one state mark: ☁️ in the library,
+   ⏳ to be fetched first (both on a library copy not ready yet), ⚡ any other, a direct link's too, which has no debrid service to
+   say so. Full is the label hubs started with (`fullWas`, to the letter) but for that first mark, and all three end their first
+   line with the same note on a file that holds two episodes or more. */
 /* A stream source added by its link whose manifest says it can be configured (behaviorHints.configurable: true) offers Configure on Hub,
    Sources (src/settings.tsx); its new link, from its own page, replaces the old one through the same checks as adding one. */
 test('a source’s manifest is read with its link in the body, never the address, and says whether the addon can be configured; its new link replaces the old one through the same checks, keeping its place and who has it on', async () => {
@@ -2399,11 +2402,12 @@ test('the ready-made stream labels are well formed, and their examples are what 
   const emoji = /\p{Extended_Pictographic}️?|\p{Regional_Indicator}{2}/gu, flag = /^\p{Regional_Indicator}{2}$/u;
   const {ready, waiting, library} = labels.marks, tiers = ['🔥', '✨', '🚀', '💿', '💩'];
   assert.deepEqual([ready, waiting, library], ['⚡', '⏳', '☁️']);
-  const state = `{service.cached::istrue::and::stream.library::isfalse["${ready} "||""]}{service.cached::isfalse["${waiting} "||""]}{stream.library::istrue["${library} "||""]}`;
-  const sound = ['🎧', '🎧'], marks = {standard: {first: [ready, waiting, library, ...tiers], rest: ['🎬', '📁', '🎬', '📦', '⏱️', ...sound]}, compact: {first: [ready, waiting, library, ...tiers, '📦'], rest: sound}};
-  const shown = {'An episode': [ready, '🚀'], 'A 4K film': [ready, '🔥'], 'Not ready yet': [waiting, '🚀'], 'Already in the library': [library, '🚀'], 'Two episodes in one file': [library, '🚀']};
+  const state = `{service.cached::isfalse["${waiting} "||""]}{stream.library::istrue["${library} "||"{service.cached::isfalse[""||"${ready} "]}"]}`;
+  const stateWas = `{service.cached::istrue::and::stream.library::isfalse["${ready} "||""]}{service.cached::isfalse["${waiting} "||""]}{stream.library::istrue["${library} "||""]}`;
+  const sound = ['🎧', '🎧', '🎧'], marks = {standard: {first: [waiting, library, ready, ...tiers], rest: ['🎬', '📁', '🎬', '📦', '⏱️', ...sound]}, compact: {first: [waiting, library, ready, ...tiers, '📦'], rest: sound}};
+  const shown = {'An episode': [ready, '🚀'], 'A 4K film': [ready, '🔥'], 'Not ready yet': [waiting, '🚀'], 'Already in the library': [library, '🚀'], 'Two episodes in one file': [library, '🚀'], 'A film from a direct link': [ready, '🚀']};
   const spaced = line => !/\S◆|◆\S/.test(line.replace(emoji, '◆'));
-  assert.deepEqual(Object.keys(labels), ['marks', 'standard', 'full', 'compact', 'fullWas', 'examples']); assert.equal(labels.examples.length, 5);
+  assert.deepEqual(Object.keys(labels), ['marks', 'standard', 'full', 'compact', 'fullWas', 'examples']); assert.equal(labels.examples.length, 6);
   // A file that holds more than one episode says so at the end of its first line, in plain words, in every ready-made label.
   const NOTE = '{stream.episodes::exists["{stream.episodes::length::=2[" · Episodes {stream.episodes::first} and {stream.episodes::last}"||""]}{stream.episodes::length::>2[" · {stream.episodes::length} episodes"||""]}"||""]}';
   for (const id of ['standard', 'full', 'compact']) assert.ok(labels[id].name.endsWith(NOTE), id);
@@ -2432,16 +2436,17 @@ test('the ready-made stream labels are well formed, and their examples are what 
     }
   }
   assert.ok(labels.standard.description.endsWith(`["\n"||""]}${labels.compact.description}`), 'the sound line is the same in both');
-  // The label every hub started with until 2026-11-28 is kept character for character (`fullWas`); Full is that, with the note, and
-  // its line breaks each inside the condition of the line they start (below).
+  // The label every hub started with until 2026-11-28 is kept character for character (`fullWas`); Full is that, with the note, its
+  // line breaks each inside the condition of the line they start (below), and the state mark every stream now carries.
   const {createHash} = await import('node:crypto');
   assert.equal(createHash('sha256').update(labels.fullWas.name + '\n\n' + labels.fullWas.description).digest('hex'), 'c19e0b864ac5c8fb8ea77eeeea7a6e890fccdee8a237aa74101d127eca3f3bfa');
-  assert.equal(labels.full.name, labels.fullWas.name + NOTE); assert.equal(labels.full.description.replace(BREAK, '\n'), labels.fullWas.description);
+  assert.equal(labels.fullWas.name.split(stateWas).length, 2); assert.equal(labels.full.name, labels.fullWas.name.replace(stateWas, state) + NOTE); assert.equal(labels.full.description.replace(BREAK, '\n'), labels.fullWas.description);
   assert.ok(labels.full.name.startsWith('{stream.size::>1073741824["😑 "||""]}')); assert.equal(labels.full.description.split('\n').length, 8);
   for (const example of labels.examples) {
-    const lines = example.full.split('\n'); assert.equal(lines.length, 9, `full, ${example.what}`);
+    // A direct link has no sound line and no seeders or indexer: 8 lines.
+    const lines = example.full.split('\n'); assert.equal(lines.length, example.what === 'A film from a direct link' ? 8 : 9, `full, ${example.what}`);
     for (const line of lines) assert.ok(line.trim() && !/[{}\[\]"|]/.test(line), `full, ${example.what}: “${line}”`);
-    assert.deepEqual((lines[0].match(emoji) ?? []).filter(mark => mark !== '😑'), shown[example.what], `full, ${example.what}`); assert.match(lines.at(-1), /^📁 The\./);
+    assert.deepEqual((lines[0].match(emoji) ?? []).filter(mark => mark !== '😑'), shown[example.what], `full, ${example.what}`); assert.match(lines.at(-1), /^📁 The[. ]/);
   }
 });
 /* No empty line (SETUPS_VERSION 20): in every ready-made label each line break sits inside a condition of its own, true exactly when

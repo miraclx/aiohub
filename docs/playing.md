@@ -19,10 +19,11 @@ streams to pick another. Each stream’s label says what it is. With the hub’s
 🎧 DD+ 5.1 · 🇬🇧
 ```
 
-- The first mark says how soon it plays: ⚡ at once, ⏳ only once it has downloaded, which can take minutes, and ☁️ at once, as it’s
-  already in your debrid account.
+- The first mark says how soon it plays: ⚡ at once, from your debrid service or a direct link, ⏳ only once it has downloaded,
+  which can take minutes, and ☁️ at once, as it’s already in your debrid account.
 - Then the picture: 🔥 4K, ✨ 1440p, 🚀 1080p, 💿 720p, and 💩 for anything lower.
-- 📦 is the file’s size, ⏱️ its length, and 🎧 its sound, with a flag for each language. On a slow connection, pick a smaller 📦.
+- 📦 is the file’s size, ⏱️ its length, and 🎧 its sound, with a flag for each language. When a file names only its languages, the
+  line still starts with 🎧. On a slow connection, pick a smaller 📦.
 
 Your manager chooses the style, so your labels may be shorter or longer than these.
 
