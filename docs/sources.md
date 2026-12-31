@@ -6,11 +6,12 @@ them nothing else had”, so it stays.
 ## Debrid accounts
 
 Your library and the torrent sources play through a debrid account: a paid service that fetches a film’s file and streams it to the
-app. Some sources you add by their link play on their own, with no account at all. Your hub needs one of the two to play anything, and
-can have both. The account you gave while creating the hub plays for everyone.
+app. A source you add by its link is on for everyone just as it is. Your hub needs one of the two to play anything, and can have both.
+The account you gave while creating the hub plays for everyone.
 
-Started with only a source’s link? Everyone’s apps are set up from it, and Your library and the torrent sources wait, each saying
-“They play once one is connected.” Connect an account whenever you like, and they come on for everyone with it.
+Skipped the account while creating the hub? Everyone’s apps are set up all the same, and Your library and the torrent sources wait,
+each saying “They play once one is connected.” Add a source by its link, or connect an account whenever you like, and it comes on for
+everyone.
 
 Under **Hub → Sources**, **Debrid accounts** lists each one you connected, and who uses it. **+ Connect a debrid account** takes
 another: TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid, with its API key. To put a group or a person on a

@@ -926,16 +926,16 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Debrid accounts.** The hub holds several, and each group or person uses the one picked for them. Nobody else sees the keys.
   None is needed (owner, 31 Dec: learned:D-AD-6). The built-in sources (Your library, Torrentio, Comet, Meteor, StremThru Torz) play
   through one and count only where one is connected, a level's own or else the hub's default; a source added by its link counts
-  always. With at least one source that can play for anyone (src/data.ts, playsAnywhere), the hub builds everyone's setups: with no
+  always, as it is, with nothing asked of it about what it needs. With at least one source that can play for anyone (src/data.ts, playsAnywhere), the hub builds everyone's setups: with no
   key the AIOStreams setup holds no debrid service and every built-in is in it, off. With none, no setup is made, a sync answers
   `nothing-plays` ("Nothing can play yet. Connect a debrid account under Hub, Sources, or add a source there by its link."; anyone but
   the manager, with no word of debrid or sources: "Nothing can play yet. Your hub is still being set up."), and Needs a look says the
   first, first, to Hub, Sources; setups already made are still kept in step (a key just disconnected leaves them) before it is said.
-  The first-time setup's **Where do your streams come from?** takes a key, a source's link (read from its manifest before going on),
-  or both. Every account has Disconnect, the last one too (it asks first and says what stops and what plays on); with others left,
+  The first-time setup's **Which account do your streams come from?** takes a key, or **Skip for now** goes on without one (the
+  hub is made, and Needs a look says nothing can play yet). Every account has Disconnect, the last one too (it asks first and says what stops and what stays on); with others left,
   one in use waits as before. A key connected while the hub's default names an account that isn't connected becomes the default;
-  the default disconnected while another stays moves to the first that stays. With none connected, Sources says what plays without
-  one, or that nothing can play yet, hides the Debrid account choice, and each built-in says "They play once one is connected."
+  the default disconnected while another stays moves to the first that stays. With none connected, Sources names the sources added by
+  link that are on, or says nothing can play yet, hides the Debrid account choice, and each built-in says "They play once one is connected."
 - **Advanced**, under Hub, General, lists every person's own setup with its way in, joined or not, as whoever runs the hub keeps
   them working. Each person sees only their own.
 - **A call when Home changes.** Under Hub, Status, the Refresh address (above): an address the hub sends one empty request each

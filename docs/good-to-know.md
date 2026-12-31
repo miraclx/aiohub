@@ -142,7 +142,7 @@ then their setup under **Hub → General → Advanced**. It goes away the next t
 
 <a id="nothing-can-play"></a>
 ### Nothing can play yet. Connect a debrid account under Hub, Sources, or add a source there by its link.
-For the manager: no debrid account is connected, and no source that plays without one is on, so nothing plays for anyone. Connect
+For the manager: no debrid account is connected, and no source added by its link is on, so nothing plays for anyone. Connect
 an account, or add a source by its link, under **Hub → Sources**. Everyone else is told only that the hub is still being set up.
 [Where it plays from](sources.md#debrid-accounts)
 

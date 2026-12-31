@@ -2117,8 +2117,9 @@ export const shippedNote = (id: string, debrid: string, keyed = true) => !keyed
   ? id === 'library' ? 'What is already saved in a debrid account. It plays once one is connected.' : 'Torrent sources, played through a debrid account. They play once one is connected.'
   : id === 'library' ? 'What is already saved in the debrid account.' : `Torrent sources, played through ${debrid || 'your debrid account'}.`;
 /* What can play (owner, 31 Dec: learned:D-AD-6). The built-in sources (Your library and the torrent sources) play through a debrid
-   account, so they count only where one with its key is connected; a source added by its link carries what it needs in its own link,
-   and counts always. A hub needs at least one source that can play, and builds everyone's setups once it has one, debrid key or not.
+   account, so they count only where one with its key is connected; a source added by its link that is on counts always, with no
+   guess at what it needs (owner, the same day: "abs not. just KISS man"). A hub needs at least one source that can play, and builds
+   everyone's setups once it has one, debrid key or not.
    `keyedFor`: a level plays through its own account when that is connected, else through the hub's default when that is (as
    worker/native.ts, patch and differences, send it). `services`: the accounts connected (Hub.services, the vault's keys on the Worker). */
 export const viaDebrid = (addon: Pick<Addon, 'custom'>) => !addon.custom;

@@ -233,9 +233,9 @@ const addonHost = (url: string) => url.replace(/^https?:\/\//, '').split('/')[0]
 const configureOf = (url: string) => url.replace(/\/manifest\.json(\?.*)?$/, '/configure');
 const OLD_ADDON_NOTE = /^Added by link\.(?: Remove it under Hub\.)?$/;
 const addonNote = (description: string, level: Scope['level'], fallback: string) => description ? level === 'hub' ? description : `${description} Remove it under Hub.` : fallback;
-/* A source from the link pasted for it, as Sources adds one, and the first-time setup too (pages.tsx, SetupPage): its id from the link, its
-   name and description from its manifest (addonMeta). A link that is no manifest's is thrown, to be said in the form. */
-export async function sourceFromLink(link: string, level: Scope['level']): Promise<Addon> {
+/* A source from the link pasted for it, as Sources adds one: its id from the link, its name and description from its manifest
+   (addonMeta). A link that is no manifest's is thrown, to be said in the form. */
+async function sourceFromLink(link: string, level: Scope['level']): Promise<Addon> {
   const url = addonLink(link);
   if (!ADDON_LINK.test(url)) throw new Error('Paste the https address of the source’s manifest.json');
   const meta = await addonMeta(url, addonHost(url)), fallback = level === 'hub' ? 'Added by link.' : 'Added by link. Remove it under Hub.';
@@ -268,10 +268,10 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
     return () => {on = false;};
   }, [scope.level]);
   const isOn = (addon: Hub['addons'][number]) => !hub.missing?.includes(addon.id) && (!!addon.locked || values.sources.includes(addon.id));
-  // What plays here with no debrid account (the sources added by link that are on), and whether this page has one connected: the
-  // built-ins play through it (learned:D-AD-6).
+  // The sources added by link that are on here, which count with no debrid account, and whether this page has one connected: the
+  // built-ins play through it (learned:D-AD-6). Nothing is said of what a source added by link needs: the hub doesn't guess.
   const keyless = playingOf({...hub, services: []}, values).map(addon => addon.name), keyed = keyedFor(hub.services, values.debrid, hub.defaults.debrid);
-  const through = hub.services.includes(values.debrid) ? values.debrid : hub.defaults.debrid, plays = (names: string[]) => `${joined(names)} ${names.length === 1 ? 'plays' : 'play'}`;
+  const through = hub.services.includes(values.debrid) ? values.debrid : hub.defaults.debrid, isAre = (names: string[]) => `${joined(names)} ${names.length === 1 ? 'is' : 'are'}`;
   // With the counts, the sources stand most plays first and those off last, in the order they had when the counts came: the ones that
   // carry the hub's watching are what the manager weighs first, in the bar's own order, and an off one has nothing new to show. The
   // order is when they were added nowhere: a source added later stands above an older one it outplays. A card switched on or off stays
@@ -336,14 +336,14 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
         {replacing === item
           ? <form {...keyForm.props} className="field-row narrow" onSubmit={event => {event.preventDefault(); service_('PUT', item, {key: fresh}, `${item} key replaced`); setReplacing(''); setFresh('');}}><input type="password" aria-label={`New ${item} key`} placeholder="New API key" autoComplete="off" autoFocus value={fresh} onChange={event => setFresh(event.target.value)}/><button className="ghost small" disabled={!fresh.trim()}>Save</button></form>
           : <button ref={node => {replaceFrom.current[item] = node;}} type="button" className="ghost small" onClick={() => {replaced.current = item; setReplacing(item); setFresh('');}}>Replace key</button>}
-        {/* The last one says what goes with it: Your library and the torrent sources, and whether anything else plays on (learned:D-AD-6). */}
+        {/* The last one says what goes with it: Your library and the torrent sources, and what stays on (learned:D-AD-6). */}
         <button type="button" className="ghost small" disabled={!!users} onClick={() => setAsk({title: `Disconnect ${item}?`, body: hub.services.length > 1 ? `Its key leaves the hub, and nothing plays from ${item} until it is connected again.`
-          : `Its key leaves the hub. Your library and the torrent sources stop until a debrid account is connected again. ${keyless.length ? `${plays(keyless)} on, as ${keyless.length === 1 ? 'it needs' : 'they need'} no debrid account.` : 'Nothing else here plays without one, so nothing can play until one is connected or a source is added by its link.'}`,
+          : `Its key leaves the hub. Your library and the torrent sources stop until a debrid account is connected again. ${keyless.length ? `${isAre(keyless)} still on.` : 'Nothing else is on, so nothing can play until one is connected or a source is added by its link.'}`,
           action: 'Disconnect', yes: () => service_('DELETE', item, undefined, `${item} disconnected`)})}>Disconnect</button></li>;})}
-        {/* None: the first-time setup can start with a source added by its link alone, and the last account can be disconnected. What
-            plays without one is said, or that nothing can play yet. In the list, with the add closed under it as on every list (learned:D-UI-6). */}
-        {!hub.services.length && <li><p>{keyless.length ? `No debrid account is connected. ${plays(keyless)} without one. Connect one below for Your library and the torrent sources too.`
-          : 'No debrid account is connected, and no source here plays without one, so nothing can play yet. Connect one below, or add a source by its link under Stream sources.'}</p></li>}
+        {/* None: the first-time setup can be skipped, and the last account can be disconnected. The sources added by link that are on are
+            named, or nothing can play yet is said. In the list, with the add closed under it as on every list (learned:D-UI-6). */}
+        {!hub.services.length && <li><p>{keyless.length ? `No debrid account is connected. ${isAre(keyless)} on. Connect one below for Your library and the torrent sources too.`
+          : 'No debrid account is connected, so nothing can play yet. Connect one below, or add a source by its link under Stream sources.'}</p></li>}
       </ul>
       {/* The shared add, in a sheet as a form with choices is (learned:D-UI-6): the services not connected yet, the key, and where to
           get an account. With every one connected there is nothing to add, so no button. A refusal is said in the form. */}

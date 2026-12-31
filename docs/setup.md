@@ -10,7 +10,7 @@ You need:
 - A Cloudflare account. The Free plan carries a household: [What it costs](#what-it-costs).
 - A GitHub or GitLab account, for the deploy button. Or Node 22 or newer, to set it up from a terminal.
 - A debrid account with TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid, which the torrent sources play
-  through. Or the link to a source that plays on its own, with no account. Either is enough to start, and you can have both.
+  through. It can wait: skip it while creating your hub, and add a source by its link instead, or connect one later.
 - A free [TMDB key](https://www.themoviedb.org/settings/api). A free [MDBList key](https://mdblist.com/preferences/) is optional,
   and fills the rows by streaming service and by genre.
 
@@ -63,8 +63,9 @@ Open the one-time link. Six short steps follow:
 1. **Create your hub** asks for a password. The site makes a hub code for you, and you sign in with the two together, so save both.
 2. **Choose your servers** lists the public Home servers and Stream servers. Pick one of each, type your own, or press
    **Pick for me**, which takes two of each kind that are up right now, one to use and one as a backup.
-3. **Where do your streams come from?** takes your debrid key, a source’s link, or both. Your people never see either.
-   [Where it plays from](sources.md#debrid-accounts) says what each plays.
+3. **Which account do your streams come from?** takes your debrid key. Your people never see it. No account yet? **Skip for now**
+   goes on without one: until one is connected, or a source is added by its link under **Hub → Sources**, nothing can play, and
+   **Needs a look** says so. [Where it plays from](sources.md#debrid-accounts) says what each plays.
 4. **What fills Home?** takes your TMDB key, and your MDBList key if you have one.
 5. **How should it pick streams?** sets a start for everyone: **Data saver**, **Balanced** or **Best**.
 6. **Who’s first?** names your first group and the first person in it. It can be you.
