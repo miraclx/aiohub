@@ -1,4 +1,4 @@
-/* aio-tv v1.0.0: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
+/* aio-tv v1.0.1: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
 /* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
    An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
    server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
@@ -7,10 +7,13 @@
    Phones, tablets and computers are untouched: every rule starts with html[data-tv], which the app sets on every page,
    sign-in included, while its TV layout is on (Settings > Interface > TV layout: On; a TV browser on Auto stays off).
    Rules lean on the app's documented hooks (data-ui parts, data-name, data-selected, data-state, aria-* states, variables,
-   the UI-<Component> classes). One rule leans on a utility class (bg-white, marked below): that switch has no hook.
-   Which TVs read it: the app itself needs Chromium 92 or later (its own code calls Array.at), and everything here works
-   from Chromium 88 (:is() 88, :focus-visible 86). So any TV that runs the app reads the whole sheet.
-   No nesting and no :has().
+   the UI-<Component> classes). Where a part has no hook, a few rules lean on the page's structure or a utility class
+   (bg-white, text-sm, .truncate, .uppercase and the like), each marked where it does. The daily check finds every
+   name, not the structure around it.
+   Which TVs read it: the app itself needs Chromium 92 or later (its own code calls Array.at), and nearly everything here
+   works from Chromium 88 (:is() and :where() 88, :focus-visible 86). No nesting. Two rules use newer features and fall
+   back to the app's look on older TVs: :has() (the PIN step drops the logo, Chromium 105) and field-sizing (the PIN's
+   dots past four, Chromium 123).
 
    How it should feel from the sofa: calm.
    1. One focus language. Artwork and list rows: a thin white ring drawn just inside the edge. Controls (buttons, pills,
@@ -45,6 +48,11 @@ html[data-tv] {
   --tv-fill: rgb(255 255 255);
   --tv-on-fill: rgb(12 12 12);
   --tv-chosen: rgb(255 255 255 / 0.14);
+  /* A button at rest (a round title-page button, "Search again"): the same grey as chosen, told apart by its shape. A
+     chosen thing is a grey pill among plain words; a button at rest is a grey shape among other grey shapes. */
+  --tv-rest: var(--tv-chosen);
+  /* The side menu moved in so its icons clear the TV's edge (the app sets them 1.75rem in). */
+  --tv-rail-shift: calc(var(--tv-safe-x) - 1.75rem);
   /* Play and Resume while not in focus: a stronger grey than the round buttons beside them, so the main action reads
      first. White stays for focus only. */
   --tv-main: rgb(255 255 255 / 0.26);
@@ -96,6 +104,15 @@ html[data-tv]:not([data-pointer-focus]) [data-focus="own"]:focus-visible [data-f
   border-radius: inherit;
   box-shadow: var(--tv-ring);
   pointer-events: none;
+}
+/* The app also dims the card in focus and fades a big play sign onto wide cards: a second and third sign on the one
+   card you're on, which made it the darkest in its row. The ring says it alone. */
+html[data-tv] :is([data-ui="poster-card-shade"], [data-ui="wide-card-play"]) {
+  display: none !important;
+}
+/* The episode you arrived for blinks a ring twice: a white mark that isn't focus, and an animation. */
+html[data-tv] [data-ui="opened-pulse"] {
+  display: none !important;
 }
 /* A row still loading (an empty Continue watching keeps its loading tile while focus is on it): the tile's picture is
    not positioned, so the ring above went round the whole row and off the right edge. Keep it on the tile. */
@@ -224,7 +241,7 @@ html[data-tv]:not([data-pointer-focus]) :is(.UI-Button__root, .UI-IconButton__ro
    banner and title-page button is the same quiet grey; in focus it turns white like every control. */
 html[data-tv] :is([data-ui="hero-action"], [data-ui="item-action"]):not(:focus-visible),
 html[data-tv][data-pointer-focus] :is([data-ui="hero-action"], [data-ui="item-action"]):focus-visible {
-  background-color: var(--tv-chosen) !important;
+  background-color: var(--tv-rest) !important;
   border-color: transparent !important;
 }
 /* Words and icons white, except where the app's colour is the news: a watched tick (brand colour), a favourite heart
@@ -239,12 +256,33 @@ html[data-tv] :is([data-ui="hero-action"], [data-ui="item-action"])[data-name="p
 html[data-tv][data-pointer-focus] :is([data-ui="hero-action"], [data-ui="item-action"])[data-name="play"]:focus-visible {
   background-color: var(--tv-main) !important;
 }
-/* The app paints a few other buttons solid white while not in focus: the chosen half of "Resume from / From the start"
-   in the versions list, and Sign in. Same quiet grey. (The one rule on a utility class: that switch has no hook yet.) */
-html[data-tv] .UI-Button__root.bg-white:not(:focus-visible),
-html[data-tv][data-pointer-focus] .UI-Button__root.bg-white:focus-visible {
+/* The app paints a few other buttons solid white while not in focus, mostly to mark what is chosen ("Resume from / From
+   the start", a chosen filter): there, the quiet grey of chosen. Sign in, Continue and the PIN's Continue are the main
+   action of their screen, so they take Play's stronger grey. The banner's and title page's buttons keep their own
+   greys, set above. (Utility class: those buttons have no hook.) */
+html[data-tv] .UI-Button__root.bg-white:not([data-ui="hero-action"]):not([data-ui="item-action"]):not(:focus-visible),
+html[data-tv][data-pointer-focus] .UI-Button__root.bg-white:not([data-ui="hero-action"]):not([data-ui="item-action"]):focus-visible {
   background-color: var(--tv-chosen) !important;
   color: rgb(255 255 255) !important;
+}
+html[data-tv] [data-page="sign-in"] .UI-Button__root.bg-white[type="submit"]:not(:focus-visible),
+html[data-tv][data-pointer-focus] [data-page="sign-in"] .UI-Button__root.bg-white[type="submit"]:focus-visible {
+  background-color: var(--tv-main) !important;
+}
+/* Outlined buttons ("All episodes", "Try again", Edit in settings) were a third kind of button at rest. On TVs they are
+   words alone at rest, like the seasons you aren't on, and white in focus; grey stays for chosen. The banner's and
+   title page's buttons keep their grey. (Utility classes: the
+   app's outline styles have no hook.) */
+html[data-tv] .UI-Button__root:not(:focus-visible) {
+  border-color: transparent !important;
+}
+html[data-tv] .UI-Button__root.bg-transparent.border:not(.border-transparent):not([data-ui="hero-action"]):not([data-ui="item-action"]):not(:focus-visible) {
+  background-color: transparent !important;
+}
+/* Ordinary buttons at the 1rem floor (the app's small and middle sizes are 14 px). Weightless, so any rule here that
+   sizes a button its own way still wins. */
+html[data-tv] :where(.UI-Button__root.text-sm:not(.UI-IconButton__root)) {
+  font-size: 1rem;
 }
 /* The banner's and title page's buttons: TV-sized targets, a bigger label, icons kept at 1.5rem (they are sized from the
    text, so a size set on the button alone would shrink them). */
@@ -385,11 +423,11 @@ html[data-tv] [data-ui="overview-more"] {
    arrow keys measure, does not change. The same for the other icon buttons a remote reaches: "Search again" in the
    versions list, and a playlist's and a download's buttons. */
 html[data-tv] :is([data-ui="item-actions"] [data-ui="item-action"], [data-ui="versions-action"], [data-ui="external-link"],
-  [data-ui="playlist-action"], [data-ui="download-action"])[aria-label] {
+  [data-ui="playlist-action"], [data-ui="download-action"], [data-ui="episode-action"])[aria-label] {
   position: relative;
 }
 html[data-tv]:not([data-pointer-focus]) :is([data-ui="item-actions"] [data-ui="item-action"], [data-ui="versions-action"], [data-ui="external-link"],
-  [data-ui="playlist-action"], [data-ui="download-action"])[aria-label]:focus-visible::after {
+  [data-ui="playlist-action"], [data-ui="download-action"], [data-ui="episode-action"])[aria-label]:focus-visible::after {
   content: attr(aria-label);
   position: absolute;
   top: 100%;
@@ -486,7 +524,7 @@ html[data-tv] [data-ui="version-description"] {
   color: var(--muted);
 }
 /* The version in focus: the whole row wears the ring inside its edge, with a light tint. */
-html[data-tv] [data-ui="version"]:focus-within {
+html[data-tv]:not([data-pointer-focus]) [data-ui="version"]:focus-within {
   background-color: rgb(255 255 255 / 0.08);
   border-color: transparent;
   box-shadow: inset 0 0 0 var(--tv-ring-width) var(--tv-fill);
@@ -495,9 +533,18 @@ html[data-tv]:not([data-pointer-focus]) [data-ui="version-play"]:focus-visible {
   box-shadow: none !important;
   outline: none !important;
 }
-html[data-tv] [data-ui="version"]:focus-within [data-ui="version-play-icon"] {
-  background-color: var(--tv-fill);
-  color: var(--tv-on-fill);
+/* The play disc stays quiet, in focus and under a pointer alike: a white disc inside the ringed row was a second sign. */
+html[data-tv] [data-ui="version-play-icon"] {
+  background-color: rgb(255 255 255 / 0.1) !important;
+  color: rgb(255 255 255) !important;
+}
+/* The version that's playing, in the player's list: the app's solid white "Playing" chip becomes the quiet grey of
+   chosen, at TV size. */
+html[data-tv] [data-ui="version-playing"] {
+  background-color: var(--tv-chosen) !important;
+  color: rgb(255 255 255) !important;
+  font-size: 1rem !important;
+  padding: 0.125rem 0.625rem !important;
 }
 /* A stream link can't be copied on a TV: one less stop on every row. */
 html[data-tv] [data-ui="version-action"] {
@@ -652,6 +699,13 @@ html[data-tv]:not([data-pointer-focus]) [data-ui="player-bottom-bar"] [data-ui="
   color: rgb(255 255 255);
   pointer-events: none;
 }
+/* The last buttons on the right of the bar: the name ends under the button's edge instead of being centred, so it stays
+   inside the TV's edge ("Picture: Fit" ran past it). */
+html[data-tv]:not([data-pointer-focus]) [data-ui="player-bottom-bar"] [data-ui="player-button"]:is([data-name="fit"], [data-name="fullscreen"], [data-name="picture-in-picture"]):focus-visible::after {
+  left: auto;
+  inset-inline-end: 0;
+  transform: none;
+}
 /* Words over moving video: a soft dark edge so they read over a bright frame. */
 html[data-tv] :is([data-ui="player-time"], [data-ui="player-clock"]),
 html[data-tv]:not([data-pointer-focus]) [data-ui="player-bottom-bar"] [data-ui="player-button"]:focus-visible::after {
@@ -677,7 +731,20 @@ html[data-tv] :is([data-ui="player-menu-item"], [data-ui="player-menu-action"]) 
 html[data-tv] [data-ui="player-menu-item"][data-selected]:not(:focus-visible),
 html[data-tv][data-pointer-focus] [data-ui="player-menu-item"][data-selected]:focus-visible {
   background-color: var(--tv-chosen);
-  font-weight: 600;
+}
+/* The grey is the one sign for the track that's on (owner, 31 Dec: two signs for one thing is one too many), so the app's
+   tick goes. It sits in every row (unseen when not chosen), so every row moves the same and nothing shifts. */
+html[data-tv] [data-ui="player-menu-item"] > svg:first-child {
+  display: none;
+}
+/* A menu's heading ("Subtitles", "Speed", a card menu's title) and a track's details ("SDH", "5.1") at the floor,
+   details at 70% white. */
+html[data-tv] :is(.UI-DropdownMenu__label, .UI-ContextMenu__label),
+html[data-tv] [data-ui="player-menu"] [data-name="detail"] {
+  font-size: 1rem;
+}
+html[data-tv] [data-ui="player-menu"] [data-name="detail"] {
+  color: var(--muted);
 }
 
 /* ---------- Menus anywhere: rows ---------- */
@@ -773,6 +840,7 @@ html[data-tv] [data-ui="quick-connect-code"] {
    app zooms it by a tenth. Names a size up; the one in focus white, the others 70%, as Nuvio's picker does (colour only,
    so no name moves). */
 html[data-tv] [data-ui="user-picker"] [data-focus-frame] {
+  position: relative;
   border-radius: 9999px;
   transform: none !important;
 }
@@ -787,16 +855,22 @@ html[data-tv] [data-ui="user-picker-user"] .truncate:not([data-ui="user-picker-s
   line-height: 1.5rem;
   color: var(--muted);
 }
-html[data-tv]:not([data-pointer-focus]) [data-ui="user-picker-user"]:focus-visible .truncate:not([data-ui="user-picker-server"]) {
+/* A saved server's tile (signed out or out of reach): its name and line sized and coloured like a profile's. */
+html[data-tv] [data-ui="user-picker-server-tile"] .truncate:first-child {
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+  color: var(--muted);
+}
+html[data-tv]:not([data-pointer-focus]) [data-ui="user-picker-server-tile"]:focus-visible .truncate:first-child {
   color: rgb(255 255 255);
 }
-/* A PIN field: big, spaced dots in the middle, readable from the sofa while typing. */
-html[data-tv] input[type="password"][inputmode="numeric"] {
-  min-height: 3.5rem;
-  font-size: 1.5rem;
-  letter-spacing: 0.4em;
-  text-indent: 0.4em;
-  text-align: center;
+html[data-tv] [data-ui="user-picker-server-tile"] .truncate + .truncate,
+html[data-tv] [data-ui="user-picker-server"] {
+  font-size: 1rem;
+  color: var(--muted);
+}
+html[data-tv]:not([data-pointer-focus]) [data-ui="user-picker-user"]:focus-visible .truncate:not([data-ui="user-picker-server"]) {
+  color: rgb(255 255 255);
 }
 /* The PIN page after picking a profile is not a card, so the sign-in sizes above miss it: Continue and Back at TV size. */
 html[data-tv] [data-ui="page-title"] ~ .UI-Button__root[type="submit"] {
@@ -862,7 +936,9 @@ html[data-tv] [data-page="search"] [data-ui="search-input"]::placeholder {
   color: var(--muted);
 }
 /* Suggestions and recent searches: a column of TV-sized rows under the field, four of them above the keyboard. Plain
-   at rest, since a grey pill would read as chosen (TV audit, 31 Dec); in focus, white like every control. */
+   at rest, since a grey pill would read as chosen (TV audit, 31 Dec); in focus, white like every control. They are
+   one-line choices like a menu's rows, so they fill white as menu rows do; the ring is for rows with pictures or
+   several lines (versions, calendar entries, trailers). */
 html[data-tv] [data-page="search"] :is([data-ui="search-suggestions"], [data-ui="search-history"] > ul) {
   display: flex;
   flex-direction: column;
@@ -925,9 +1001,11 @@ html[data-tv] [data-ui="item-trailer-hint"] :is(p, [data-name="controls"]) {
 
 /* ---------- The owner's choices (31 Dec) ----------
    A calmer title page: Play or Resume, Restart, Mark watched and Favourite (the watchlist) stay. Random, Rate, Add to
-   playlist, Drop and Watch together go: a show goes from 8 stops to 4, a film from 6 to 3. Drop stays in other apps. */
+   playlist, Drop and Watch together go: a show goes from 8 stops to 4, a film from 6 to 3. Drop stays in other apps.
+   "Play on another device" goes too: it turns up late, once another device answers, and pushes Watched and Favourite
+   along under the remote. */
 html[data-tv] [data-ui="item-action"]:is([data-name="random"], [data-name="party"], [data-name="add-to-playlist"],
-  [data-name="drop"], [data-name="rating"]) { display: none !important; }
+  [data-name="drop"], [data-name="rating"], [data-name="play-on"]) { display: none !important; }
 /* Rate sits in a wrapper of its own (the bare span in the row), which kept a gap's worth of room after Rate went. */
 html[data-tv] [data-ui="item-actions"] > span:not([data-ui]) { display: none !important; }
 html[data-tv] [data-ui="item-meta"] [data-name="age-rating"],
@@ -1059,21 +1137,23 @@ html[data-tv] input[type="password"][inputmode="numeric"] {
   color: var(--tv-pin);
   caret-color: transparent;
   background-color: transparent;
-  background-image:
-    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
-    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
-    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
-    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch);
-  background-size: var(--tv-pin-pitch) 1.6em;
-  background-position: 0 -0.015em, calc(var(--tv-pin-pitch) * 1) -0.015em, calc(var(--tv-pin-pitch) * 2) -0.015em,
-    calc(var(--tv-pin-pitch) * 3) -0.015em;
-  background-repeat: no-repeat;
-  background-origin: content-box;
 }
+/* The four rings only where the field grows with each digit; without that, a fifth digit would slide the dots off their
+   rings, so older TVs show plain dots. */
 @supports (field-sizing: content) {
   html[data-tv] input[type="password"][inputmode="numeric"] {
     field-sizing: content;
     width: auto;
+    background-image:
+      radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
+      radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
+      radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
+      radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch);
+    background-size: var(--tv-pin-pitch) 1.6em;
+    background-position: 0 -0.015em, calc(var(--tv-pin-pitch) * 1) -0.015em, calc(var(--tv-pin-pitch) * 2) -0.015em,
+      calc(var(--tv-pin-pitch) * 3) -0.015em;
+    background-repeat: no-repeat;
+    background-origin: content-box;
   }
 }
 html[data-tv] input[type="password"][inputmode="numeric"]:focus-visible {
@@ -1114,20 +1194,23 @@ html[data-tv] [data-ui="seek-bar-track"] :is([data-ui="seek-bar-progress"], [dat
 
 /* Words the audit found under the 1rem floor (10 to 14 px), a size up (owner, 31 Dec): the filter pills over a grid, a
    season's "2025 · 8 episodes", episode dates, "All episodes", the calendar's weekdays, the settings group names, the
-   settings rows that can only be changed on a phone, the trailer list and the age rating. Labels in capitals take
-   0.875rem, as elsewhere. Buttons carry their own size, so "All episodes" is sized on the button, not its row. */
+   settings rows that can only be changed on a phone, the trailer list, the age rating (content, not a label), a dialog's
+   subtitle, "6 versions", the versions error and a poster's unwatched count. Labels in capitals take 0.875rem, as elsewhere. The settings
+   rule reaches a row's name and help only, not the numbers and buttons inside a row. Buttons carry their own size, so "All episodes" is sized on the button, not its row. */
 html[data-tv] :is([data-ui="pill-tab"], [data-ui="filter-chip"]),
 html[data-tv] :is([data-ui="season-summary"], [data-ui="episode-meta"]),
 html[data-tv] [data-ui="media-row-action"] .UI-Button__root,
-html[data-tv] [data-ui="calendar-grid"] > :first-child > div {
+html[data-tv] [data-ui="calendar-grid"] > :first-child > div,
+html[data-tv] :is(.UI-Modal__description, [data-ui="versions-count"], [data-ui="unwatched-count"]),
+html[data-tv] [data-ui="versions-list"] p.select-text,
+html[data-tv] [data-ui="item-meta"] [data-name="age-rating"] > span {
   font-size: 1rem !important;
 }
 html[data-tv] [data-ui="settings-tabs"] p.uppercase,
-html[data-tv] [data-ui="dialog"][data-name="trailers"] p.uppercase,
-html[data-tv] [data-ui="item-meta"] [data-name="age-rating"] > span {
+html[data-tv] [data-ui="dialog"][data-name="trailers"] p.uppercase {
   font-size: 0.875rem !important;
 }
-html[data-tv] [data-ui="settings-card-item"] :is(p, span) {
+html[data-tv] [data-ui="settings-card-item"] .min-w-0 > p {
   font-size: 1rem !important;
   line-height: 1.4 !important;
 }
@@ -1142,4 +1225,67 @@ html[data-tv] [data-ui="item-action"][data-name="watched"][data-active] svg {
 }
 html[data-tv] [data-ui="watched-badge"] {
   box-shadow: 0 0 0 0.125rem rgb(0 0 0 / 0.45);
+}
+
+/* Dialogs and menus open in place: the app zooms dialogs in from 95% and slides menus in. Only colour animates. (The
+   sign-in screen's own motion is the app's script and stays.) */
+html[data-tv] :is(.UI-Modal__content, .UI-DropdownMenu__root, .UI-DropdownMenu__subContent, .UI-ContextMenu__root) {
+  animation: none !important;
+}
+/* Trailer rows take the same 8% tint in focus as versions and calendar entries (the app's was 10%). */
+html[data-tv]:not([data-pointer-focus]) [data-ui="trailer"]:focus-visible {
+  background-color: rgb(255 255 255 / 0.08) !important;
+}
+
+/* ---------- Side menu inside the TV's edge ---------- */
+
+/* The folded icons sat 28 px from the screen's edge, inside the 5% (64 px) a TV may cut off. The menu's column moves in
+   so its icons start at the edge, the page moves along by the same amount so the gap to the first card stays, and the
+   column's clip (which keeps the folded menu to its icons) widens with it. Up and down stay as they were, so Left lands
+   on the same place. (The page's offset is matched on the app's utility class that sets it, so the floating menu,
+   which has no sidebar, is left alone.) */
+html[data-tv] .UI-AppLayout__root.sidebar-slim[class*="appLayout]:ps-20"] > [data-ui="sidebar"] {
+  width: calc(5rem + var(--tv-rail-shift));
+}
+html[data-tv] .UI-AppLayout__root.sidebar-slim[class*="appLayout]:ps-20"] > .appLayout {
+  padding-inline-start: calc(5rem + var(--tv-rail-shift)) !important;
+}
+html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"] > div:not([aria-hidden]) {
+  padding-inline-start: calc(0.75rem + var(--tv-rail-shift));
+}
+html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"]:not(:focus-within) > div:not([aria-hidden]) {
+  clip-path: inset(0 calc(100% - 5rem - var(--tv-rail-shift)) 0 0) !important;
+}
+/* Open, each pill starts where its folded circle did and its icon stays put as the names appear. */
+html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"]:focus-within [data-ui="nav-item"] {
+  margin-inline-start: 0.25rem;
+  padding-inline-start: 0.75rem;
+}
+/* The floating menu (Settings > Interface, an opt-in shape): its panel starts at the edge, and the page moves along by
+   the same amount (the app sets both 1.5rem in). */
+html[data-tv] [data-ui="tv-rail"][data-shape="floating"] {
+  padding-inline-start: var(--tv-safe-x);
+}
+html[data-tv] .UI-AppLayoutContent__root[style*="--side-bar"] > * {
+  padding-inline-start: calc(var(--side-bar) + var(--tv-safe-x) - 1.5rem) !important;
+}
+
+/* ---------- Panels and the servers page ---------- */
+
+/* Panels that slide in from the side (the player's versions, channels): they stop short of the TV's edge by enough that
+   their rows and close button stay inside it. (Utility classes: the side has no hook.) */
+html[data-tv] .UI-Drawer__content.end-0 {
+  right: calc(var(--tv-safe-x) - 1.125rem) !important;
+}
+html[data-tv] .UI-Drawer__content.start-0 {
+  left: calc(var(--tv-safe-x) - 1.125rem) !important;
+}
+/* Servers: the card in focus wears the ring inside its edge, and its logo doesn't grow. */
+html[data-tv] [data-ui="server"] > button * {
+  transform: none !important;
+}
+html[data-tv]:not([data-pointer-focus]) [data-ui="server"] > button:focus-visible {
+  outline: none !important;
+  border-color: transparent !important;
+  box-shadow: var(--tv-ring) !important;
 }

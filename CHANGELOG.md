@@ -17,6 +17,9 @@ Newest first. Dates are the commit dates on `main`.
   the code a TV shows, and the TV signs in as you. It always said “No device is waiting with that code”; now it works, just as
   **Connect** on your hub page does. A circle’s TV can’t approve another device, and the app’s **Configuration** button now opens
   your hub page. [Your first day](docs/first-day.md#a-tv-of-your-own-with-a-code). learned:D-PE-19.
+- **AIO TV 1.0.1 on every hub.** The card you’re on stays bright, the track that’s on has one quiet mark, buttons say which is
+  the main one, menus open in place with headings at TV size, and the side menu sits inside the TV’s safe edge. [What’s new in
+  AIO TV](https://github.com/miraclx/aio-tv/blob/main/CHANGELOG.md).
 - **Choose your hub’s TV look.** **Hub → General** has a new **TV look**: how the AIOStreams apps look on a TV signed in to your
   hub. Every hub starts on AIO TV, made for remotes, and the page names its release. Turn it **Off** for the app’s own look, or
   take a stylesheet **From an address**: the hub fetches it as you save it, up to 100 KB, and **Fetch again** brings in a change.
