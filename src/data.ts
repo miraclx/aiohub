@@ -403,6 +403,10 @@ export interface Hub {
   /* The manifests the Picture sheet reads its avatar packs from, in order (manager only, worker/api.ts, avatarSourcesOf); may be
      empty. */
   avatarSources?: string[];
+  /* The TV look the hub hands the AIOStreams apps (manager only, worker/api.ts, setTvLook; learned:D-TV-3): `version`, the AIO TV built
+     in; `off`; or `url`, a stylesheet fetched from there `at` (unix seconds), `size` bytes, with `failed` when the last Fetch again
+     didn't work. Neither `off` nor `url`: AIO TV, the default. */
+  tvLook?: {version: string; off?: boolean; url?: string; at?: number; size?: number; failed?: {at: number; message: string}};
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
   /* Watching together and Watched with, on a person's own page (worker/together.ts, shownTo): whether they let anyone in the hub find them

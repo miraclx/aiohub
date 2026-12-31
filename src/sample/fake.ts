@@ -545,6 +545,10 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       return {...bump(), home, streams};
     }
     case 'PUT host/streams': {const also = hub.streamsAlso ?? []; hub.streamsAlso = (body.list as string[]).map(url => also.find((one: Any) => one.url === url) ?? {url: String(url).trim().replace(/\/+$/, ''), missing: [], ready: true}); return bump();}
+    // The TV look (worker/api.ts, setTvLook): an address is taken as fetched, a made-up size, with nothing read from it.
+    case 'PUT hub/tv-look': {const version = hub.tvLook?.version || 'v1.0.0';
+      hub.tvLook = body.look === 'off' ? {version, off: true} : body.look === 'url' ? {version, url: String(body.url ?? ''), at: Math.floor(Date.now() / 1000), size: 18_432} : {version};
+      return {...bump(), tvLook: hub.tvLook};}
     // A server's own name (worker/api.ts, setHostName): by its host; empty goes back to the tracker's name, else the address.
     case 'PUT host/name': {const host = (() => {try {return new URL(String(body.url)).host;} catch {return '';}})(), name = String(body.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
       const names = {...hub.hostNames}; if (name) names[host] = name; else delete names[host]; hub.hostNames = Object.keys(names).length ? names : undefined; return {...bump(), name};}

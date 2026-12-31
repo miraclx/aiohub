@@ -1,6 +1,8 @@
 // The site's own API: managers' accounts, the hub they run, and what an invited person may change about themselves.
 // What reaches the streaming server goes through ./native.
 import {AVATAR_GALLERY_URL, AVATAR_MANIFEST_MAX, AVATAR_SOURCES_MAX, isAvatarUrl} from '../src/avatars';
+import {SHEET_KIND, SHEET_MAX, VERSION as TV_VERSION, tagOf} from './tvlook';
+import type {TvLookKept} from './tvlook';
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import type {LeadPlay, OwnNeed} from '../src/data';
@@ -238,9 +240,10 @@ const cleanPassword = (value: unknown) => typeof value === 'string' && value.len
 // `streamsAlso`: the other Streams servers listed, in order, each with the sources it does not offer (setStreams). `homesAlso`: the other
 // Home (AIOMetadata) servers listed, in order (setHomes).
 // `avatarSources`: the manifests the Picture sheet reads, in order (avatarSourcesOf).
+// `tvLook`: the TV look the hub hands the AIOStreams apps, when it is other than AIO TV (setTvLook; tvlook.ts, sheetOf).
 // `hostNames`: the names the manager gave servers on the lists, by host (setHostName); none, the tracker's name or the address.
 // (`serverName` is the hub's own name, the one apps show.)
-interface HubData {hostUrl: string; serverName?: string; hostNames?: Record<string, string>; avatarSources?: string[]; budget?: number; metaUrl?: string; missing?: string[]; streamsAlso?: {url: string; missing: string[]}[]; homesAlso?: {url: string}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; home?: HomeChange[]; order?: string[]}
+interface HubData {hostUrl: string; serverName?: string; hostNames?: Record<string, string>; avatarSources?: string[]; tvLook?: TvLookKept; budget?: number; metaUrl?: string; missing?: string[]; streamsAlso?: {url: string; missing: string[]}[]; homesAlso?: {url: string}[]; services: string[]; addons: Addon[]; defaults: Settings; rows: Row[]; home?: HomeChange[]; order?: string[]}
 // home: the level's changes to the Home above (src/data.ts, HomeChange); rows, the copy it kept before 13 Dec 2026, kept as it was.
 interface GroupData {rows: Row[] | null; home?: HomeChange[]; settings: Overrides; paused?: boolean}
 // picks: rows they switched on or off before any change made a Home of their own, until 3 Dec 2026 (src/data.ts, changesFrom).
@@ -1242,7 +1245,7 @@ async function state(env: Env, given: Who) {
   return {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
     hub: {
-      name: '', serverName: data.serverName ?? '', ...(mine ? {} : {avatarSources: avatarSourcesOf(data)}),
+      name: '', serverName: data.serverName ?? '', ...(mine ? {} : {avatarSources: avatarSourcesOf(data), tvLook: tvLookShown(data.tvLook)}),
       // The names the manager gave servers, by host (setHostName), for the manager, once there are any.
       ...(mine || !data.hostNames || !Object.keys(data.hostNames).length ? {} : {hostNames: data.hostNames}), code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [],
       // The other Streams servers listed, for the manager: each with the sources it does not offer and whether the hub's setup there is in
@@ -1369,6 +1372,8 @@ async function saveHub(env: Env, who: Who, body: Body) {
     serverName: typeof body.serverName === 'string' ? body.serverName.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40) || undefined : was.serverName,
     // The avatar sources, manager-set, in order (sourcesSaved).
     avatarSources: sourcesSaved(body, was),
+    // The TV look is changed on its own, as its address is fetched then (setTvLook); never as part of a page save.
+    tvLook: was.tvLook,
     // The hub's own daily budget (requests.ts, budgetOf): a number of requests a day; 0 or empty for none.
     budget: body.budget === undefined ? was.budget : body.budget === null || body.budget === '' || body.budget === 0 ? undefined
       : typeof body.budget === 'number' && Number.isInteger(body.budget) && body.budget > 0 && body.budget <= 100_000_000 ? body.budget : bad(400, 'Daily budget is a whole number of requests'),
@@ -2538,6 +2543,59 @@ async function setHostName(env: Env, who: Who, body: Body) {
   forgetHub(who.hub.code);
   return {v: who.hub.version + 1, name};
 }
+/* The TV look under Hub, General (learned:D-TV-3; tvlook.ts): `look` 'aio-tv' (the default: nothing kept), 'off', or 'url' with `url`, an
+   https address of a stylesheet. The address is fetched here, now, and never as an app asks (tvlook.ts, sheetOf): to SHEET_MAX bytes,
+   text/css or text/plain, within 10 s, with no redirects. A new address that can't be fetched is refused with what went wrong and
+   nothing changes. The address in use fetched again (Fetch again) and failing keeps the copy it has, and the hub says so (`failed`).
+   Written as that one field, and its copy as the hub's own in rows_cache, so nothing else of the hub is touched. */
+const tvLookShown = (kept: TvLookKept | undefined) => ({version: TV_VERSION, ...(kept?.off ? {off: true} : {}), ...(kept?.url ? {url: kept.url, at: kept.at, size: kept.size, ...(kept.failed ? {failed: kept.failed} : {})} : {})});
+function sheetAddress(value: unknown) {
+  const typed = typeof value === 'string' ? value.trim() : '';
+  if (!typed) bad(400, 'Paste the stylesheet’s address');
+  if (typed.length > 500) bad(400, 'That address is too long');
+  let url: URL; try {url = new URL(typed);} catch {return bad(400, 'That isn’t a web address');}
+  if (url.protocol !== 'https:' || url.username || url.password || url.port || !url.hostname.includes('.') || /^[\d.]+$/.test(url.hostname) || url.hostname.includes(':')) bad(400, 'Use a public https address');
+  return url.href;
+}
+/* A stylesheet fetched from its address: its text, or what went wrong, said for the manager. */
+async function sheetFetched(env: Env, address: string): Promise<{css: string} | {message: string}> {
+  // (STYLES_VIA: the test run's stand-in for every host, read only there.)
+  const where = TESTING(env) && env.STYLES_VIA ? (at => `${env.STYLES_VIA}/${at.host}${at.pathname}${at.search}`)(new URL(address)) : address;
+  const res = await fetch(where, {headers: {accept: 'text/css, text/plain;q=0.9', 'user-agent': 'AIOHub/1.0'}, redirect: 'manual', signal: AbortSignal.timeout(10000)}).catch(() => null);
+  if (!res) return {message: 'Couldn’t reach that address just now.'};
+  const drop = () => res.body?.cancel().catch(() => null);
+  if (res.status >= 300 && res.status < 400) {await drop(); return {message: 'That address sends the hub on to another one. Use the address it ends at.'};}
+  if (!res.ok) {await drop(); return {message: `That address answered with an error (${res.status}).`};}
+  const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  if (type !== 'text/css' && type !== 'text/plain') {await drop(); return {message: `That address sends ${type || 'a file with no type'}. The hub takes a stylesheet: text/css or text/plain.`};}
+  const body = await capped(res, SHEET_MAX).catch(() => undefined);
+  if (body === undefined) return {message: 'Couldn’t reach that address just now.'};
+  if (!body) return {message: `That stylesheet is over ${SHEET_MAX / 1024} KB, more than the hub hands out.`};
+  const css = new TextDecoder().decode(body).trim();
+  return css ? {css} : {message: 'That address sent an empty file.'};
+}
+async function setTvLook(env: Env, who: Who, body: Body) {
+  const data = JSON.parse(who.hub.data) as HubData, look = body.look, was = data.tvLook;
+  const write = async (kept: TvLookKept | undefined, copy?: string | null) => {
+    const at = now(), hub = who.hub.id;
+    await env.DB.batch([
+      env.DB.prepare(kept ? "UPDATE hubs SET data = json_set(data, '$.tvLook', json(?)), version = version + 1 WHERE id = ?" : "UPDATE hubs SET data = json_remove(data, '$.tvLook'), version = version + 1 WHERE id = ?").bind(...(kept ? [JSON.stringify(kept), hub] : [hub])),
+      // The copy goes with the address it came from: kept when fetched, left as it was when a fetch again failed, gone with the address.
+      ...(copy === undefined ? [] : copy === null ? [env.DB.prepare('DELETE FROM rows_cache WHERE hub = ? AND person = ? AND kind = ?').bind(hub, HUB_OWNER, SHEET_KIND)]
+        : [env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, HUB_OWNER, SHEET_KIND, at, copy)]),
+    ]);
+    forgetHub(who.hub.code);
+    return {v: who.hub.version + 1, tvLook: tvLookShown(kept)};
+  };
+  if (look === 'aio-tv') return await write(undefined, null);
+  if (look === 'off') return await write({off: true}, null);
+  if (look !== 'url') bad(400, 'Choose AIO TV, Off, or an address');
+  const address = sheetAddress(body.url), got = await sheetFetched(env, address);
+  if ('css' in got) return await write({url: address, at: now(), size: new TextEncoder().encode(got.css).byteLength, tag: tagOf(got.css)}, got.css);
+  // The address in use, fetched again: its copy goes on, and the page says this fetch failed. Another address: nothing changes.
+  if (was?.url === address && !was.off) return await write({...was, failed: {at: now(), message: got.message}});
+  return bad(400, got.message);
+}
 /* The other Streams servers listed, in order (docs/dev/failover.md, Streams): the hub's AIOStreams setup is kept on each, and a stream lookup the
    one in use fails is asked of the next (streams.ts). `list`: their addresses. One new to the list is asked what it is first, as setHost
    asks; the setup there is made by the cron, which this marks behind (native.ts, ready). One taken off has the setup kept there left
@@ -3287,6 +3345,8 @@ async function routed(request: Request, env: Env, url: URL, ctx?: ExecutionConte
     // Public AIOMetadata servers' uptime, for the manager's server picker (uptime.ts): asked when it opens.
     if (first === 'uptime' && method === 'GET') return reply(await uptimeOf(env, who.hub.id));
     if (first === 'hub' && second === 'down') return reply(await downAction(env, who, method, body));
+    // The TV look (setTvLook): before the page's save, which would take it for one.
+    if (first === 'hub' && second === 'tv-look' && method === 'PUT') return reply(await setTvLook(env, who, body));
     if (first === 'hub' && method === 'PUT') return await saved(saveHub(env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'advanced') return reply(await advanced(request, env, who, body));
     if (first === 'hub' && method === 'POST' && second === 'extra') return reply(await hubExtra(env, who));

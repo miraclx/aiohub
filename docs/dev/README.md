@@ -209,8 +209,9 @@ npm run tv:pull v1.0.1     # writes worker/tv.css from that aio-tv tag, and says
 npm test                   # then commit and deploy, as any change
 ```
 
-Every app has the new look within about five minutes of the deploy: the sheet goes out with its version and a tag made from its
-content. learned:D-TV-3.
+Every app on a hub that uses AIO TV has the new version within about five minutes of the deploy: the sheet goes out with its
+version and a tag made from its content. AIO TV is every hub's default; each hub's manager can turn it off or use a stylesheet from
+an address instead, under Hub, General (`worker/api.ts`, setTvLook). learned:D-TV-3.
 
 ## Tables no longer used
 

@@ -5437,7 +5437,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     `aiostreams` object is left as it is, as making one up would tell the app the server is AIOStreams' (L-TV-01). No feature
     flag is added.
   - `TV_LOOK` set to `off` hands out none; the apps drop it at their next look, within about 5 minutes. As a secret it needs no
-    deploy.
+    deploy. (Gone since 31 Dec: each hub chooses its own TV look under Hub, General, D-TV-3, amended.)
 - Code: `worker/tvlook.ts`, `worker/tv.css`, `worker/front.ts` (unsigned, the gate branch, the kept stand-in, the last step),
   `worker/util.ts` (Env, TV_LOOK), `wrangler.jsonc` (rules), `tests/api.test.mjs`, `tests/entry.ts`
 - Home: [apps.md](../apps.md#on-a-tv), [configuration.md](../configuration.md), [features.md](features.md), Playing.
@@ -5481,5 +5481,27 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     Their server's own CSS is cut at that lead, as it was at the old one.
   - Mine, building it: the pull refuses a tag that is not `v<major>.<minor>.<patch>`, and a file with no rule for the app's TV root
     (a 404 page, say). A sheet whose first line names no version goes out as `local`.
-- Code: `scripts/tv-pull.mjs`, `worker/tv.css`, `worker/tvlook.ts`, `tests/api.test.mjs`
+- Amended 31 Dec, by the owner ("go for it"): AIO TV is to be "the hub default, overridable of course like the avatars". So the
+  TV look is a setting of each hub's, under Hub, General, as Avatar packs is.
+  - Reason: one meaning: a hub's look is its manager's to choose, as its avatar sources are, so one site-wide switch (`TV_LOOK`)
+    no longer fits. The default has to be right without anyone's help, since most managers never open the setting: a hub that
+    never chose has AIO TV. And like avatar packs, it can be overridden: turned off, or replaced by a stylesheet of the manager's.
+    Each person can still turn it off on their own device, in the app's Theme settings, as before.
+  - Rule: TV look has three states. AIO TV, the default and what a hub with nothing kept has (the page names its version). Off: the
+    hub hands out no sheet, and their server's own CSS goes out as it came. From an address: an https address of a CSS file,
+    fetched when it is saved, its text kept for that hub and handed out led by `/*hub-css <8 hex>*/`; to 100 KB, text/css or
+    text/plain, else refused with a plain line and nothing changed. Fetch again fetches it anew; one that fails keeps the last good
+    copy going out, and the page says when and why. Handing out never fetches: an app asks every 5 minutes, and every request
+    counts toward limits. Only the manager changes it, as Avatar packs. `TV_LOOK` is removed, with nothing in its place (best
+    shape, no compat): a site's operator turns the look off hub by hub, as its manager.
+  - Mine, building it: the choice is kept in the hub's data (`tvLook`, as `avatarSources` is; nothing kept is AIO TV), and the
+    fetched text in `rows_cache` under the hub (person `#hub`, kind `tv-css`), so the hub data every page and job reads stays small;
+    no migration. The sheet is read with the hub (front.ts, readHub, the same one statement) and kept with it per running copy,
+    so a change reaches its copy at once and the others within the minute. Saved on its own route (`PUT /api/hub/tv-look`), never
+    with a page save, which leaves it as it was. No redirects are followed, and a sheet from an address goes out as it came, not
+    minified (a general minifier could change what a selector means). Going back to AIO TV or Off drops the address and its copy; its
+    toast offers Undo, which fetches it again.
+- Code: `scripts/tv-pull.mjs`, `worker/tv.css`, `worker/tvlook.ts` (sheetOf, dressed), `worker/front.ts` (readHub), `worker/api.ts`
+  (setTvLook, sheetFetched), `src/pages.tsx` (TvLook), `src/data.ts`, `src/sample/fake.ts`, `tests/api.test.mjs`, `tests/run.sh`
+  (STYLES_VIA)
 - Home: [dev/README.md](README.md#the-tv-look), [apps.md](../apps.md#on-a-tv).

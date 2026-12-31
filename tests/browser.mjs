@@ -2805,7 +2805,7 @@ await owner.goto(BASE + '/#/hub/health'); await owner.getByRole('heading', {name
 assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Today', 'Servers', 'Background work', 'Notifications', 'Refresh address']);
 if (shots) {for (const [w, h] of [[1280, 900], [390, 844]]) {await owner.setViewportSize({width: w, height: h}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/tier-health-${w}.png`, fullPage: true}); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);} await owner.setViewportSize({width: 1280, height: 900});}
 await owner.goto(BASE + '/#/hub/general'); await owner.getByRole('heading', {name: 'Backup', level: 2}).waitFor(); await shot(owner, '16c-general-wide');
-assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Avatar packs', 'Backup', 'Advanced']);
+assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Avatar packs', 'TV look', 'Backup', 'Advanced']);
 // The server name: AIOHub until it is changed, then "Changed · reset" beside it, which stores it empty again, as a hub starts.
 {
   const field = owner.getByLabel('Server name'), reset = owner.getByRole('button', {name: 'Reset Server name to default'});
@@ -2815,6 +2815,19 @@ assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Ava
   await reset.click(); await toast(owner).filter({hasText: 'Back to the default'}).waitFor(); await reset.waitFor({state: 'detached'});
   await owner.waitForFunction(() => document.querySelector('input[aria-label="Server name"]').value === 'AIOHub');
   for (let tries = 0; (await stateOf(owner)).serverName !== ''; tries++) {assert.ok(tries < 100, 'stored empty again'); await owner.waitForTimeout(100);}
+}
+// The TV look (learned:D-TV-3): AIO TV, its version named, until it is changed; Off saves at once, and the reset beside the heading goes
+// back to AIO TV; From an address asks for one, and nothing is saved until it has been fetched.
+{
+  const section = owner.locator('section.tv-look'), reset = section.getByRole('button', {name: 'Reset TV look to default'}), choice = name => section.getByRole('radio', {name, exact: true});
+  const look = async () => (await stateOf(owner)).tvLook;
+  assert.equal(await choice('AIO TV').getAttribute('aria-checked'), 'true'); await section.getByText(/^AIO TV v\d+\.\d+\.\d+, built into this hub\./).waitFor(); assert.equal(await reset.count(), 0);
+  await choice('Off').click(); await toast(owner).filter({hasText: 'TV look off.'}).waitFor(); await reset.waitFor();
+  for (let tries = 0; !(await look()).off; tries++) {assert.ok(tries < 100, 'saved as off'); await owner.waitForTimeout(100);}
+  await choice('From an address').click(); await section.getByLabel('Stylesheet address').waitFor(); assert.ok((await look()).off, 'nothing saved before an address is fetched');
+  await reset.click(); await toast(owner).filter({hasText: 'the default'}).waitFor(); await reset.waitFor({state: 'detached'});
+  for (let tries = 0; (await look()).off; tries++) {assert.ok(tries < 100, 'back to AIO TV'); await owner.waitForTimeout(100);}
+  assert.equal(await choice('AIO TV').getAttribute('aria-checked'), 'true');
 }
 // Avatar packs (learned:D-PX-2, D-PX-3): each source named as the Picture sheet names it, by its manifest's own name, else its host (no
 // name of its own for the default gallery); reordered by the grip, as every list on the site is (here from the keyboard), with no up or

@@ -157,6 +157,24 @@ http.createServer(async (request, answer) => {
     if (host === 'big.example') {answer.writeHead(200, {'content-type': 'application/json'}); answer.write(Buffer.alloc(most, 32)); return answer.end(Buffer.alloc(1, 32));}
     return AVATAR_MANIFESTS[`${host}${path}`] ? send(200, AVATAR_MANIFESTS[`${host}${path}`]) : send(404, {});
   }
+  // Stylesheet hosts a hub's TV look is fetched from (worker/api.ts, setTvLook, by STYLES_VIA), each asked as /styles/<host><path> and
+  // counted (`stylesAsked`). css.example sends `fake.styleText` (or a small sheet) as text/css, failing while `fake.stylesDown`;
+  // plain.example as text/plain; just.example exactly the 100 KB the hub takes, big.example a byte more (saying its length at
+  // /sized.css, or not); page.example an HTML page; down.example 500; moved.example a redirect; empty.example nothing.
+  if (request.url.startsWith('/styles/')) {
+    const [, , host, ...rest] = request.url.split('/'), path = `/${rest.join('/')}`, most = 100 * 1024; (fake.stylesAsked ??= []).push(`${host}${path}`);
+    answer.on('error', () => {}); request.socket.on('error', () => {});
+    const css = (body, type = 'text/css; charset=utf-8', more = {}) => {answer.writeHead(200, {'content-type': type, ...more}); return answer.end(body);};
+    if (host === 'css.example') return fake.stylesDown ? send(503, {}) : css(fake.styleText ?? '.mine{color:blue}');
+    if (host === 'plain.example') return css('.plain{color:green}', 'text/plain');
+    if (host === 'just.example') return css('.x{}'.padEnd(most, ' ').slice(0, most - 1) + 'x');
+    if (host === 'big.example' && path === '/sized.css') return css(Buffer.alloc(most + 1, 32), 'text/css', {'content-length': String(most + 1)});
+    if (host === 'big.example') {answer.writeHead(200, {'content-type': 'text/css'}); answer.write(Buffer.alloc(most, 32)); return answer.end(Buffer.alloc(1, 32));}
+    if (host === 'page.example') return css('<html></html>', 'text/html');
+    if (host === 'moved.example') {answer.writeHead(301, {location: 'https://css.example/tv.css'}); return answer.end();}
+    if (host === 'empty.example') return css('  ');
+    return send(host === 'down.example' ? 500 : 404, {});
+  }
   // Addon hosts (worker/api.ts, addon-name, and worker/addons.ts, by ADDONS_VIA), each asked as /addons/<host><path> and counted
   // (`addonsAsked`): ADDON_MANIFESTS, a stand-in configurable addon (its setup in its path, as such links carry it), one that says nothing
   // of configuring, and one checked for its streams; what a test sets in `addonAnswers` over them.
@@ -4083,7 +4101,7 @@ test('an AIOStreams app’s Activity is the hub’s own history of whoever is si
       DELETE FROM fetches WHERE hub = '${hubId}' AND item IN (${keys}); DELETE FROM sessions WHERE id = '${me.id}'`);
   }
 });
-test('the TV look (learned:D-TV-1): every server info answer carries the stylesheet minified and tagged, after their own CSS, past the step that drops their address, in a stand-in answer too; none for a stock server, none with TV_LOOK off', async () => {
+test('the TV look (learned:D-TV-1): every server info answer carries the stylesheet minified and tagged, after their own CSS, past the step that drops their address, in a stand-in answer too; none for a stock server', async () => {
   const at = `/h/${hub.code}`, app = token => ({authorization: `MediaBrowser Client="AIOStreams", Device="TV", DeviceId="tv-look"${token ? `, Token="${token}"` : ''}`});
   const raw = async (path, token) => {const answer = await fetch(BASE + at + path, {headers: app(token)}); const text = await answer.text(); return {status: answer.status, text, body: JSON.parse(text), tag: answer.headers.get('x-hub-tv-look'), etag: answer.headers.get('etag'), kept: answer.headers.get('x-hub-kept')};};
   const pass = (await owner('GET', '/api/people/ben/signin')).body.password, {name} = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
@@ -4118,13 +4136,83 @@ test('the TV look (learned:D-TV-1): every server info answer carries the stylesh
     // A stock Jellyfin answer (no `aiostreams`) stays one: the app plays such a server's files another way.
     fake.stockInfo = true;
     const stock = await raw('/System/Info/Public'); assert.equal(stock.body.aiostreams, undefined); assert.equal(stock.tag, null);
-    fake.stockInfo = false; fake.theirCss = '.theirs{color:red}';
-    // Off: no sheet on either answer, their own CSS as it came.
-    await vars({TV_LOOK: 'off'});
-    const offOpen = await raw('/System/Info/Public'), offMine = await raw('/System/Info', token);
-    assert.equal(offOpen.body.aiostreams.css, '.theirs{color:red}'); assert.equal(offOpen.tag, null);
-    assert.ok(!offMine.text.includes('aio-tv')); assert.equal(offMine.tag, null);
-  } finally {fake.theirCss = undefined; fake.infoDown = false; fake.stockInfo = false; await vars({});}
+  } finally {fake.theirCss = undefined; fake.infoDown = false; fake.stockInfo = false;}
+});
+test('the TV look is the hub’s to choose (learned:D-TV-3): AIO TV with nothing saved, Off, or a stylesheet fetched from an address as it is saved and kept for that hub, each led as it is; a failed fetch again keeps the copy; only the manager changes it', async () => {
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, app = {authorization: 'MediaBrowser Client="AIOStreams", Device="TV", DeviceId="tv-look-choice"'};
+  const info = async (code = hub.code) => {const answer = await fetch(`${BASE}/h/${code}/System/Info/Public`, {headers: app}); const body = await answer.json(); return {css: body.aiostreams?.css ?? null, tag: answer.headers.get('x-hub-tv-look'), kept: answer.headers.get('x-hub-kept')};};
+  const look = (body, who = owner) => who('PUT', '/api/hub/tv-look', body), shown = async () => (await owner('GET', '/api/state')).body.hub.tvLook;
+  const stored = () => JSON.parse(sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data).tvLook;
+  const copyOf = id => sql(`SELECT items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'tv-css'`)[0]?.items;
+  const AIO = /^\/\*aio-tv (v\d+\.\d+\.\d+) ([0-9a-f]{8})\*\//, version = /^\/\* aio-tv (v\S+):/.exec(readFileSync(new URL('../worker/tv.css', import.meta.url), 'utf8'))[1];
+  const asked = () => (fake.stylesAsked ?? []).length;
+  fake.theirCss = '.theirs{color:red}';
+  try {
+    // Nothing saved: AIO TV, its version on the page and in the lead.
+    assert.equal(stored(), undefined); assert.deepEqual(await shown(), {version});
+    const first = await info(); assert.ok(first.css.startsWith('.theirs{color:red}\n')); assert.equal(AIO.exec(first.css.split('\n')[1])?.[1], version); assert.equal(AIO.exec(first.css.split('\n')[1])[2], first.tag);
+    // Only the manager: a member, or nobody signed in, changes nothing.
+    assert.equal((await look({look: 'off'}, guest)).status, 403); assert.equal((await look({look: 'off'}, stranger)).status, 401); assert.equal(stored(), undefined);
+    // Off: their own CSS as it came, on either answer and on the copy that stands in for a silent server; no lead, no tag.
+    assert.equal((await look({look: 'off'})).status, 200); assert.deepEqual(stored(), {off: true}); assert.deepEqual(await shown(), {version, off: true});
+    const off = await info(); assert.equal(off.css, '.theirs{color:red}'); assert.equal(off.tag, null);
+    await idle(); fake.infoDown = true;
+    const down = await info(); assert.equal(down.kept, 'down'); assert.equal(down.css, '.theirs{color:red}'); assert.equal(down.tag, null);
+    fake.infoDown = false;
+    // An address: fetched as it is saved, its copy kept for the hub, led by hub-css and its tag. text/plain is taken too.
+    const before = asked();
+    const saved = await look({look: 'url', url: 'https://css.example/tv.css'}); assert.equal(saved.status, 200);
+    assert.equal(asked(), before + 1); assert.equal(copyOf(hubId), '.mine{color:blue}');
+    const kept = stored(); assert.equal(kept.url, 'https://css.example/tv.css'); assert.equal(kept.size, 17); assert.match(kept.tag, /^[0-9a-f]{8}$/); assert.ok(kept.at > 0);
+    assert.deepEqual(saved.body.tvLook, {version, url: 'https://css.example/tv.css', at: kept.at, size: 17});
+    const mine = await info(); assert.equal(mine.css, `.theirs{color:red}\n/*hub-css ${kept.tag}*/.mine{color:blue}`); assert.equal(mine.tag, kept.tag);
+    // Apps asking again fetch nothing: the copy goes out as kept.
+    for (let n = 0; n < 3; n++) assert.equal((await info()).tag, kept.tag);
+    assert.equal(asked(), before + 1, 'handed out with no fetch');
+    // Refused with a plain line, and nothing changed: too large (said or counted), the wrong type, an error, a redirect, empty, not https.
+    for (const [url, said] of [['https://big.example/sized.css', /over 100 KB/], ['https://big.example/streamed.css', /over 100 KB/], ['https://page.example/tv.css', /sends text\/html\. The hub takes a stylesheet/],
+      ['https://down.example/tv.css', /answered with an error \(500\)/], ['https://moved.example/tv.css', /Use the address it ends at/], ['https://empty.example/tv.css', /empty file/], ['http://css.example/tv.css', /public https/], ['https://127.0.0.1/tv.css', /public https/]]) {
+      const refused = await look({look: 'url', url}); assert.equal(refused.status, 400, url); assert.match(refused.body.message, said, url);
+    }
+    assert.deepEqual(stored(), kept); assert.equal(copyOf(hubId), '.mine{color:blue}'); assert.equal((await info()).tag, kept.tag);
+    assert.equal((await look({look: 'sideways'})).status, 400);
+    // Exactly 100 KB is taken; text/plain too.
+    assert.equal((await look({look: 'url', url: 'https://just.example/tv.css'})).status, 200); assert.equal(stored().size, 100 * 1024);
+    assert.equal((await look({look: 'url', url: 'https://plain.example/tv.css'})).status, 200); assert.match((await info()).css, /\/\*hub-css [0-9a-f]{8}\*\/\.plain\{color:green\}$/);
+    // Fetch again: a new copy goes out at once, with its own tag.
+    assert.equal((await look({look: 'url', url: 'https://css.example/tv.css'})).status, 200);
+    fake.styleText = '.mine{color:gold}';
+    const again = await look({look: 'url', url: 'https://css.example/tv.css'}); assert.equal(again.status, 200); assert.equal(again.body.tvLook.failed, undefined);
+    const gold = await info(); assert.ok(gold.css.endsWith('*/.mine{color:gold}')); assert.notEqual(gold.tag, kept.tag);
+    // It fails later: the last good copy stays, and the page says so; another address that fails is refused outright.
+    fake.stylesDown = true;
+    const failed = await look({look: 'url', url: 'https://css.example/tv.css'}); assert.equal(failed.status, 200);
+    assert.match(failed.body.tvLook.failed.message, /answered with an error \(503\)/); assert.ok(failed.body.tvLook.failed.at > 0);
+    assert.deepEqual((await shown()).failed, failed.body.tvLook.failed); assert.equal(copyOf(hubId), '.mine{color:gold}'); assert.equal((await info()).tag, gold.tag);
+    assert.equal((await look({look: 'url', url: 'https://css.example/other.css'})).status, 400); assert.equal(stored().url, 'https://css.example/tv.css');
+    fake.stylesDown = false;
+    assert.equal((await look({look: 'url', url: 'https://css.example/tv.css'})).body.tvLook.failed, undefined, 'a good fetch clears it');
+    // A page save leaves it as it is.
+    assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, serverName: ''})).status, 200); assert.equal(stored().url, 'https://css.example/tv.css');
+    // By hub: another hub on the site with nothing saved has AIO TV, and one with its own address its own copy; neither sees this one's.
+    sql(`INSERT INTO accounts (id, username, name, pass, created) VALUES ('acct-tvone', 'tvonecode', '', 'x', 1), ('acct-tvtwo', 'tvtwocode', '', 'x', 1);
+      INSERT INTO hubs (id, code, owner, data, created) VALUES ('hub-tvone', 'tvonecode', 'acct-tvone', '{}', 1), ('hub-tvtwo', 'tvtwocode', 'acct-tvtwo', '{"tvLook":{"url":"https://css.example/theirs.css","at":1,"size":16,"tag":"0badc0de"}}', 1);
+      INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('hub-tvtwo', '#hub', 'tv-css', 1, '.theirs-own{x:y}')`);
+    try {
+      const one = await info('tvonecode'), two = await info('tvtwocode'), here = await info();
+      assert.match(one.css.split('\n')[1], AIO); assert.equal(two.css, '.theirs{color:red}\n/*hub-css 0badc0de*/.theirs-own{x:y}'); assert.equal(two.tag, '0badc0de');
+      assert.ok(here.css.endsWith('*/.mine{color:gold}'));
+      // Back to AIO TV here: its copy goes, and the other hub's stays.
+      const back = await look({look: 'aio-tv'}); assert.equal(back.status, 200); assert.deepEqual(back.body.tvLook, {version});
+      assert.equal(stored(), undefined); assert.equal(copyOf(hubId), undefined); assert.equal(copyOf('hub-tvtwo'), '.theirs-own{x:y}');
+      assert.equal(AIO.exec((await info()).css.split('\n')[1])?.[1], version);
+    } finally {
+      sql("DELETE FROM rows_cache WHERE hub IN ('hub-tvone', 'hub-tvtwo'); DELETE FROM hubs WHERE id IN ('hub-tvone', 'hub-tvtwo'); DELETE FROM accounts WHERE id IN ('acct-tvone', 'acct-tvtwo')");
+    }
+  } finally {
+    fake.theirCss = undefined; fake.infoDown = false; fake.stylesDown = false; fake.styleText = undefined;
+    sql(`UPDATE hubs SET data = json_remove(data, '$.tvLook') WHERE id = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'tv-css'`);
+  }
 });
 /* The pinned copy of aio-tv's sheet (scripts/tv-pull.mjs, learned:D-TV-3): worker/tv.css is a released version's tv.css under one first
    line naming it, as the pull script writes it; a bad tag, or a page in place of a sheet, is refused. Read offline: nothing is fetched. */

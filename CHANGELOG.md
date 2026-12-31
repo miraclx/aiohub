@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-31
 
+- **Choose your hub’s TV look.** **Hub → General** has a new **TV look**: how the AIOStreams apps look on a TV signed in to your
+  hub. Every hub starts on AIO TV, made for remotes, and the page names its release. Turn it **Off** for the app’s own look, or
+  take a stylesheet **From an address**: the hub fetches it as you save it, up to 100 KB, and **Fetch again** brings in a change.
+  If a fetch fails, TVs keep the last copy that worked, and the page says so. Anyone can still turn it off on their own TV, in
+  the app’s Theme settings. This replaces the site-wide `TV_LOOK` setting. [On a TV](docs/apps.md#on-a-tv). learned:D-TV-3.
 - **The TV look has a home of its own.** It now lives in [AIO TV](https://github.com/miraclx/aio-tv), with why each choice was
   made, so anyone with the AIOStreams app can use it, and your hub builds in its first release, 1.0.0. On a TV it looks the same.
   [On a TV](docs/apps.md#on-a-tv). learned:D-TV-3.
@@ -67,7 +72,7 @@ Newest first. Dates are the commit dates on `main`.
   results on the right, so the results stay in view while the TV’s keyboard is open. The hub hands it to every app
   by itself, so nobody installs anything, and phones, tablets and computers keep the look they had. A TV that opens the app in its
   browser, a VIDAA TV for one, needs TV layout turned on once in the app. Anyone can keep the app’s own look with Use this server’s
-  CSS, under the app’s Theme settings. Whoever runs the site can pull it at once with `TV_LOOK` set to `off`.
+  CSS, under the app’s Theme settings.
   [On a TV](docs/apps.md#on-a-tv). learned:L-TV-01, D-TV-1.
 
 ## 2026-12-30

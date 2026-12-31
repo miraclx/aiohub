@@ -84,9 +84,6 @@ export interface Env {
   LIST_MOVES?: string;
   // 'off': nothing a Home is made of is answered from a kept copy, or kept (kept.ts). Unset: on. Set by whoever runs the site.
   KEPT?: string;
-  // 'off': the TV look (tvlook.ts, the stylesheet tv.css) goes to no app; each drops it at its next look at the server, within about
-  // five minutes. Unset: on. Set by whoever runs the site, as a secret to pull it at once without a deploy.
-  TV_LOOK?: string;
   // The most all kept copies may take, in MB (kept.ts). Unset: 300, of the 500 MB a database holds on the Free plan.
   KEPT_MB?: string;
   // The most a copy of one person's history may take, in KB (history.ts). Unset: 1,800, under a database row's 2 MB.
@@ -109,6 +106,9 @@ export interface Env {
   // The same for every addon host a source's manifest is read from (api.ts, addon-name): asked as <ADDONS_VIA>/<host><path>. Read only
   // while TEST_WHERE is '1'. Only the local test run sets it.
   ADDONS_VIA?: string;
+  // The same for every host a hub's TV look is fetched from (api.ts, setTvLook): asked as <STYLES_VIA>/<host><path>. Read only while
+  // TEST_WHERE is '1'. Only the local test run sets it.
+  STYLES_VIA?: string;
 }
 /* The settings as the rest of the code reads them: the two servers under their earlier names, from the new names when those are
    set. Called once where the settings arrive (index.ts), so a site set up under either name keeps working; the new name wins. */

@@ -561,6 +561,7 @@ button.from.own:hover { text-decoration: underline; }
 /* A member's two docs links (pages.tsx, Guides), under what they read before them. */
 .guides { margin-top: 16px; }
 .warn { color: var(--danger); margin-top: 6px; }
+.tv-failed { display: block; }
 .center-text { text-align: center; }
 
 /* devices */

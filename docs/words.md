@@ -128,6 +128,7 @@ apps, in notifications and here.
 - [Today](keep-it-running.md#background-work-and-today): what the hub has used so far today, by app and by person.
 - [Today’s other options](your-home.md#keep-swap-or-less-like-this): the day’s other rows that can take a daily row’s place.
 - [Trakt](trakt-and-mdblist.md): a service that keeps what you watched, if you use it.
+- [TV look](apps.md#on-a-tv): how the AIOStreams apps look on a TV signed in to your hub. AIO TV unless you choose another.
 
 ## W
 

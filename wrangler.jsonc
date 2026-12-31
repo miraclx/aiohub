@@ -6,7 +6,7 @@
   // Cloudflare runs the Worker wherever its round trips to the database and the AIOStreams and AIOMetadata servers are quickest.
   "placement": {"mode": "smart"},
   "assets": {"directory": "./dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/h/*", "/api/*"]},
-  // A stylesheet the Worker carries as text: worker/tv.css, the TV look it hands the AIOStreams apps (worker/tvlook.ts).
+  // A stylesheet the Worker carries as text: worker/tv.css, AIO TV, the TV look a hub hands the AIOStreams apps unless it chose another (worker/tvlook.ts).
   "rules": [{"type": "Text", "globs": ["**/*.css"], "fallthrough": true}],
   "d1_databases": [{"binding": "DB", "database_name": "aiohub", "migrations_dir": "migrations"}],
   // The background work (worker/index.ts): every five minutes, or every minute with RUN_EVERY_MINUTE set to "on". Leave this as it is:
@@ -18,7 +18,6 @@
   // can still change them). Unset, the manager picks both when creating the hub. A hub that never chose its own follows them, so once set,
   // keep them. (Their earlier names, UP_ORIGIN and AIOM_ORIGIN, still work.)
   // Optional: WEB_PLAYER, the web player the Devices page links to (https://web.aiostreams.org when unset; "off" for no link).
-  // Optional: TV_LOOK, "off" to hand the AIOStreams apps no TV look (worker/tvlook.ts); a secret pulls it without a deploy.
   // Optional: KEPT, "off" for no kept copies of Homes (worker/kept.ts); KEPT_MB, the most they may take (300 when unset).
   // Optional: DAILY_REQUESTS, the requests a day your plan allows (100000 on the Free plan): no hub's daily budget goes above it.
   // Unset, no limit; 0, no warning about the database's reads either. setup.mjs asks for it.
