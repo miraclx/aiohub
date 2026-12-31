@@ -5124,6 +5124,79 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   Accounts), `src/App.tsx`, `src/sample/fake.ts`, `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), Debrid accounts; [sources.md](../sources.md#debrid-accounts).
 
+### L-AD-01 A title's versions come back quickly for about two and a half minutes after they were asked, and the next episode is asked for seconds after the end
+- Tags: stream addons, players, cost
+- Seen (Workers logs, 24 to 31 Dec, 634 lookups of an episode's versions at the hub's streams addresses; the time is the Worker's,
+  the answer and the few writes the hub waits for): by how long since anyone last asked the same path,
+  - 150 seconds or less: median 0.16 s, 19% over 3 s (68; the slow ones a server failing both times, 25 s each);
+  - 150 seconds to 10 minutes: median 3.7 s, 57% over 3 s (228);
+  - longer, or never: median 4.8 s, 90% under 10.2 s, 63% over 3 s (338).
+  Quick (under 1.5 s) asked again 15 to 60 s later: 13 of 14; 60 to 150 s: 8 of 10; 150 to 180 s: 1 of 3; 180 to 240 s: 21 of 73, the
+  share of cold lookups that are quick anyway. So about two and a half minutes, not more. The logs blank most tokens in addresses,
+  so lookups are counted by path, whoever asked.
+- Whoever asks: of the slow lookups asked again within 150 s by another app (Nuvio then the hub's own "AIOHub", Nuvio then Strand,
+  and so on: 29), every one that did not fail was quick (23 of 23; the other 6 a failing server, 25 s both times). The app's user agent
+  and name, which the hub passes on, do not decide it.
+- Read from source (AIOStreams v2.39.4, as text): AIOStreams keeps no answer of a source by default (config/schema/resources.ts,
+  STREAM_CACHE_TTL `{'*': -1}`; main/wrapper.ts getStreams caches only with a TTL), and its own 30-minute availability cache is for its
+  built-in sources (config/schema/builtins.ts), which the hub does not use (Torrentio, Comet, Meteor, StremThru's, and sources added
+  by link). So what keeps them is the sources' own caches or the server's settings, which cannot be read from here: the life is
+  measured, its owner inferred. AIOMetadata keeps a title's streams 3 minutes too (4.3.2, JELLYFIN_STREAM_CACHE_TTL), by person,
+  profile and app, so another app's ask is not answered from it. AIOStreams' own "precache next episode" (main/resources.ts,
+  precacheNextEpisode) runs when an episode's versions are asked, at its start, so what it found is gone by the end; it is for having
+  a debrid service download a file it does not hold.
+- When the next one is asked (the database, 26 Nov to 30 Dec: 300 times someone played an episode and then the next within half an
+  hour, 12 people; median episode 25.5 minutes): the episode was played to its end (where it was last heard, in seconds before the end:
+  quartiles 10 after, 0, 4 before), and the next started 4, 9 and 15 seconds (quartiles) after it was last heard, its versions asked
+  just before. From passing 90% to the next start: 151, 190 and 309 seconds (quartiles); so a lookup made at 90% would be over two and
+  a half minutes old by the next one's more often than not, and on an hour's episode always.
+- How often an end leads on (the last 30 days, 319 episodes played into their last two minutes): the next started within 3 minutes 239
+  times (75%), later 48, not yet 32 (season finales among them).
+- Nuvio on a TV gives up on the versions after 3 seconds and shows the list (a member's VIDAA, 26 Dec, from the diagnosis of 30 Dec;
+  not read again here): 63% of cold lookups take longer.
+- Confidence: measured (logs, 634 lookups over 7 days; database, 300 pairs); the cache's owner inferred.
+- Led to: D-AD-7.
+- Code: `worker/warm.ts`, `worker/streams.ts` (WARM)
+
+### D-AD-7 The next episode's versions are asked for in the last two minutes of an episode, as the person
+- Decided: 31 Dec, by the owner. Asked whether the hub should have the next episode's versions ready when someone passes about 90% of
+  an episode, and what it costs, then "should I build getting the next episode's versions ready at about 90%, on the numbers above?":
+  "Yes".
+- Reason: when an episode ends the app asks for the next one's versions, and AIOStreams' first lookup of a title takes 4 to 10
+  seconds, past the 3 Nuvio on a TV waits; the same lookup again soon after is quick (L-AD-01).
+- Rule:
+  - On a report of an episode playing (not paused) that the hub notes (once a minute; at once for a pause or carrying on), with
+    WARM_LEAD (120) seconds or less of it left, the hub works out the next episode from the person's own server's lists (the next in
+    the season by number, else the first of the next season; none after specials, none not out yet) and asks the person's streams
+    address for its versions, as AIOMetadata asks it (their token and variant, `/stream/series/<id>:<season>:<episode>.json`), in the
+    report's own work. Once a person and episode in WARM_AGAIN (15 minutes), taken by the write that records it.
+  - Only for someone whose apps sign in through their own AIOMetadata setup (their lookups come through the hub). Never while they or
+    their group are paused, past their daily limit, or the hub past its budget (a play finishing through a pause included), never for a
+    report a watch session's gate holds, and never for a film.
+  - One log line for each (`warm: 'asked'`, with the seconds left, how long it took and its status) and one when the app's own lookup
+    of it comes (`warm: 'used'`, how long after and how long it took), by a fingerprint, nothing of the title or the person.
+- Mine (labelled; the owner's words are the "Yes" to about 90%):
+  - The last two minutes, not 90%: what is kept lasts about two and a half minutes and the next lookup comes seconds after the end
+    (L-AD-01), so at 90% (three minutes before the end of a half-hour episode, five of an hour's) it would mostly be gone. Noted reports
+    come a minute apart, so it is asked 60 to 120 seconds before the end, about 70 to 130 seconds before the app asks.
+  - Straight to the person's streams address in the hub's own work, not through their AIOMetadata as an app: the lookup the app's
+    server makes is that one, and asking AIOMetadata would cost a Worker request and fill a cache kept by app, which the app's own ask
+    would not find (L-AD-01).
+  - The hub's own lookups (this one and the watchlist's, available.ts) no longer ask the next Streams server while the one in use is
+    only slow, and their failures count for the server, never as a person's failure in that minute.
+  - A source that is still slow after its first lookup (a 25 s failure) is slow for the app too; nothing is retried.
+- Cost (the owner's question): per episode played into its last two minutes with a next one out, one lookup at the person's
+  Streams server and one row written (the record: an update, two rows the first time for a person). No Worker request: it runs in the
+  report's own work, on nobody's count, the person's or the hub's. Reads: the person's stream record, the hub's setups, the record
+  (about 10 rows); the season's list from their own server when the running copy does not hold it (it usually does: it was read when
+  the episode was opened), the next season's at a season's end. On the 30 days to 30 Dec, 319 such ends, 11 a day, 32 on the busiest:
+  about 11 to 32 lookups and as many rows written a day, against the owner's ceiling of about 70 of each. Each app lookup of a title's
+  versions reads one row more, in a trip it makes anyway. 75% of them are used within 3 minutes; the rest are the cost of the others.
+- Code: `worker/warm.ts` (warmDue, streamIdOf, versionsPath, warmNext, WARM_LEAD, WARM_AGAIN), `worker/front.ts` (nextEpisode, seasonOf,
+  seasonsOf, Outcome `left`, the report's hook), `worker/streams.ts` (WARM, WARM_KEEP, warmKey, askOwn, the `used` line, the hub's own
+  lookups), `worker/available.ts` (lookUpWith), `worker/forget.ts`, `tests/aiom.test.mjs`, `tests/api.test.mjs`
+- Home: [limits.md](limits.md), Asking ahead for the next episode; [flows.md](flows.md); [PRIVACY.md](../../PRIVACY.md), Stream lookups.
+
 ## Bring your history
 
 ### D-HI-1 What someone watched in another app comes into their own setup through the hub, theirs alone

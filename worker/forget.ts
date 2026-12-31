@@ -7,7 +7,7 @@
    their devices' notifications (push.ts; migrations/0088, the trigger), a year in review once its January is over (year.ts, yearsGone),
    the record of notifications sent after NOTES_KEEP (push.ts, noteSent), what was known of the versions offered after VERSIONS_KEEP
    (front.ts, offered), where versions come from after HEARD_KEEP (streams.ts: each write lets its person's older ones go; here, the
-   rows of people heard from no more), the sizes kept before the version record (rows_cache 'size:', written until 25 Dec 2026, all of them),
+   rows of people heard from no more), likewise the next episodes' lookups made ahead after WARM_KEEP (warm.ts), the sizes kept before the version record (rows_cache 'size:', written until 25 Dec 2026, all of them),
    and what was kept of each Home past its keep (shown.ts, credits.ts; migration 0121: what each row listed and each page opened after
    30 days, credits after 180, each row's days after 400; migration 0127: each Home's order and each hub's day of starts after 400).
    And what the apps' own requests once let go now and then, all of it here and nowhere else: watching together's sessions, their people
@@ -24,7 +24,7 @@ import {pruned} from './source';
 import {CLIP_HOLD, ENDED_HOLD, ENDED_KIND, KEEP_KIN, KEEP_SUBTITLES, KIN_KIND, PAIR_KEEP, PAIR_KIND, PLAY_KEEP, PLAY_KIND, STREAM_KEEP, STREAM_KIND, VERSIONS_KEEP} from './front';
 import {REQUESTS_KEEP, today} from './requests';
 import {GONE} from './rows';
-import {HEARD, HEARD_KEEP} from './streams';
+import {HEARD, HEARD_KEEP, WARM, WARM_KEEP} from './streams';
 import {yearsGone} from './year';
 import {NOTES_KEEP} from './push';
 import {LINKS_KEPT, keepLinks} from './linkrows';
@@ -50,6 +50,7 @@ export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
     env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(PLAY_KIND, `${PLAY_KIND}~`, at - PLAY_KEEP), env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(ENDED_KIND, `${ENDED_KIND}~`, at - ENDED_HOLD),
     env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(at), yearsGone(env, at), env.DB.prepare('DELETE FROM notes_sent WHERE at < ?').bind(at - NOTES_KEEP),
     env.DB.prepare('DELETE FROM versions WHERE at < ?').bind(at - VERSIONS_KEEP), env.DB.prepare('DELETE FROM rows_cache WHERE kind = ? AND at < ?').bind(HEARD, at - HEARD_KEEP),
+    env.DB.prepare('DELETE FROM rows_cache WHERE kind = ? AND at < ?').bind(WARM, at - WARM_KEEP),
     // (All of them: nothing reads them since the version record. Once none is left on either copy, this goes too.)
     env.DB.prepare("DELETE FROM rows_cache WHERE kind >= 'size:' AND kind < 'size;'"),
     env.DB.prepare('DELETE FROM subtitles WHERE hub IN (SELECT id FROM hubs) AND hour < ?').bind(Math.floor(at / 3600) - KEEP_SUBTITLES),

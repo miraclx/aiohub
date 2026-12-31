@@ -32,6 +32,11 @@ Newest first. Dates are the commit dates on `main`.
   available. learned:D-AC-7.
 - **Your picture in the AIOStreams apps.** If you have your own setup, the apps’ profile picker and your picture there now load:
   they list you alone.
+- **The next episode starts sooner.** In the last two minutes of an episode, the hub now asks for the next episode’s versions
+  itself, the way your app will. When the episode ends and the app asks, the answer comes in under a second instead of 4 to 10.
+  Nuvio on a TV gives up after 3 seconds and shows the list of versions; now it can go straight on. It works from season to season,
+  skips episodes that aren’t out yet, and doesn’t happen while someone is paused or past their limit. At most one extra lookup per
+  episode, about 11 a day on this hub. learned:D-AD-7, L-AD-01.
 
 ## 2026-12-30
 

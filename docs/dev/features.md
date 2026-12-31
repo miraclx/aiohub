@@ -230,6 +230,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   for a restart, where it comes from. Filled from their AIOMetadata's answer to the app and from AIOStreams' answer passing through
   on its way there, joined by a hash of the version's address; never a label, a file's name or an address kept. Kept 30 days.
   learned:D-VR-2.
+- **The next episode, ready.** In an episode's last two minutes the hub asks AIOStreams for the next episode's versions as the
+  person, so when the app asks at the end the answer comes in under a second, inside Nuvio's 3 seconds on a TV, not 4 to 10. The
+  next in the season, or the first of the next; none not out yet. Not while paused, past a limit or held by a watch session; once a
+  person and episode in 15 minutes. learned:D-AD-7.
 - **Another show's files** go down too: a file named for a show whose longer name holds this one's ("Home Before Dark" for
   Dark), and all of an episode's versions under another show's name when their lengths are all wrong.
 - **A film's series, and a film still in cinemas.** A version read under another film's shorter name that this one's holds (a

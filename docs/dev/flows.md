@@ -178,6 +178,11 @@ By hub: its server id, and the last public answer, until the hub goes.
    only left open), or that device's stop, is answered 204 by the hub and kept on that device's own sitting alone: not the title's
    state, not Trakt, not the server. One database read for each paused report or stop; anything that device does (carrying on, a
    seek, a play) is sent on as any report, and the title follows it again.
+6. **The next episode, ahead.** A noted report of an episode playing with 2 minutes or less left, from someone on their own
+   AIOMetadata setup who is not paused, past a limit or held by a watch session, has the hub name the next episode from their
+   server's lists (the next in the season, else the first of the next season; none after specials or not out yet) and ask their
+   streams address for its versions, as their setup will (learned:D-AD-7). AIOStreams' sources then answer the app's own lookup in
+   under a second for about two and a half minutes, not 4 to 10 (learned:L-AD-01). Once a person and episode in 15 minutes.
 
 **Rules:** title facts: waited for 1.5 seconds beyond the server, kept 1 hour a copy (none found: 5 minutes), a look-up under way shared by requests for up to 10 seconds; a look-up that fails or is late leaves the versions in the server's order, and never fails the answer. IntroDB: 2 seconds. Progress is noted once a minute, every 10 minutes while paused, at once for a pause or carrying on (and, with
 Trakt sync on, a jump of over a minute). A report within 30 minutes of the last, on the same device, is the same sitting; within 45 while it stays paused. A paused title
@@ -189,7 +194,7 @@ or a Ping it answers 404 (it no longer holds the play) is answered 204 and not s
 **Kept**, by hub and person: the title's last state until the person goes; each sitting 180 days; id exchange used 1 day, cleared
 after 7; version sizes 7 days; each version's stream address, sealed by hub, person and title, a day (then deleted, by their
 next play or the daily clear-out), and where each device's play of a title was sent, sealed the same way, a week; neither ever logged; subtitle counts by hour, 90 days. IntroDB answers are by film alone, for everyone: 30 days found, 7
-none, 3 failed.
+none, 3 failed. The next episodes asked for ahead: a fingerprint of each with when, an hour.
 
 ## 5. Finished, ticked, saved, dropped, downloaded
 

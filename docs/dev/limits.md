@@ -140,6 +140,17 @@ migration 0085). learned:L-CO-03.
   ahead of their other steps. At 100 people about 110,000 rows read, 650 written and 500 calls, once, and about 100 runs of a day
   where the step already takes 200 of 288.
 
+### Asking ahead for the next episode
+
+In an episode's last two minutes the hub asks AIOStreams for the next episode's versions, as the person (worker/warm.ts,
+learned:D-AD-7). It runs in the work of the progress report that found it due, so it is no Worker request and counts on nobody's
+limit. Each one: one lookup at the person's Streams server, its sources and debrid service, as the app's own would be; one row written
+(the person's record of what was asked ahead, by fingerprint and time; two rows the first time, with its index); about ten rows read
+(their stream record, the hub's setups, that record); and the season's list from their server when the running copy does not hold it.
+The app's lookup of a title's versions reads one row more, in a trip it makes anyway. On prod's 30 days to 30 Dec, 319 episodes were
+played into their last two minutes: 11 a day, 32 on the busiest, so 11 to 32 lookups and rows written a day. 75% of them led to the
+next episode within 3 minutes, while what was asked is still quick (learned:L-AD-01).
+
 ### What sending the setups costs
 
 Each time the hub's setups are sent again (`resend`, 48 times a day at 50 people, 76 to 77 at 100), it asks who has played anything

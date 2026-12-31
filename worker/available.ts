@@ -29,8 +29,7 @@ import {watchlistFilms} from './rows';
 import type {Item} from './rows';
 import {pushTo} from './push';
 import type {Note} from './push';
-import {STREAMS, streams} from './streams';
-import type {Streamed} from './streams';
+import {askOwn} from './streams';
 
 export const AVAILABLE = 'available', AVAILABLE_KIND = 'available';
 const DAY = 86400, YEAR = 365 * DAY, WAIT_MOST = 60, CALLS = 25, LISTED = 200, HUB = '#hub';
@@ -60,12 +59,8 @@ export const availableNote = (title: string): Note => ({title: `${title} Is Now 
    with a link. null when there is no answer to go by (no address yet, or the servers failed). Never kept or logged. */
 export type Lookup = (hub: string, person: string, imdb: string) => Promise<number | null>;
 export const lookUpWith = (env: Env): Lookup => async (hub, person, imdb) => {
-  const mine = await getSecret<Streamed>(env, hub, person, STREAMS);
-  if (!mine?.token) return null;
-  const url = new URL(`https://hub.invalid/api/streams/${mine.token}/stream/movie/${imdb}.json`), later: Promise<unknown>[] = [];
-  const ctx = {waitUntil: (promise: Promise<unknown>) => {later.push(promise);}, passThroughOnException: () => {}, props: {}} as unknown as ExecutionContext;
-  const answer = await streams(new Request(url, {headers: {'user-agent': 'AIOHub/1.0 (watchlist)'}}), env, ctx, url, undefined, true);
-  await Promise.allSettled(later);
+  const answer = await askOwn(env, hub, person, `/stream/movie/${imdb}.json`, 'AIOHub/1.0 (watchlist)');
+  if (!answer) return null;
   if (answer.status !== 200) {await answer.body?.cancel().catch(() => null); return null;}
   const body = await answer.json().catch(() => null) as {streams?: {url?: unknown}[]} | null;
   return Array.isArray(body?.streams) ? body.streams.filter(one => typeof one?.url === 'string' && !!one.url).length : null;

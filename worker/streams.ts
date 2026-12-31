@@ -18,11 +18,14 @@
    because another answered first: failure).
    Counted too, a day at a time by hub and source: what each stream source did on each lookup of a title's versions (SOURCE_COUNTS).
    Cost: one Worker request and one outside call per lookup (two when the first fails or is slow); two queries (whose token, and the
-   hub's setups), and a title's versions one write more (HEARD, with the counts in the same batch); a manifest younger than a day is
-   answered from the hub with no outside call. */
+   hub's setups), and a title's versions one write more (HEARD, with the counts in the same batch) and one row read (WARM, in the same
+   trip as the setups); a manifest younger than a day is answered from the hub with no outside call.
+   The hub's own lookups (askOwn: available.ts, and the next episode's versions asked ahead, warm.ts) go through here as an app's server's
+   do, but none is a Worker request, none is counted as a person's (HEARD, SOURCE_COUNTS, or a person's mark in a failed minute), and
+   none asks the next server while the one in use is only slow (HEDGE): nobody is waiting on them. */
 import type {Env} from './util';
 import {downAnswer, isDown} from './down';
-import {TESTING, logged, newToken, now, putSecret, sha, unseal} from './util';
+import {TESTING, getSecret, logged, newToken, now, putSecret, sha, unseal} from './util';
 import {askOf, tally, type Attempt} from './servers';
 import {sourceNames, sourcesOn} from './native';
 
@@ -291,6 +294,16 @@ export async function noticesNamed(env: Env, hub: string, person: string, notice
 }
 const pause = (ms: number) => new Promise<void>(done => setTimeout(done, ms));
 
+/* The next episode's versions asked for ahead (warm.ts, learned:D-AD-7): each lookup the hub made ahead, kept in one rows_cache row a
+   person (WARM), by a fingerprint of the hub and what was asked (warmKey: never the title), with when; each write lets those older than
+   WARM_KEEP go, and forget.ts the rows nobody wrote to since. An app's lookup of a title's versions reads its own fingerprint in the
+   trip that reads the hub's setups, and when the hub asked for the same ahead within WARM_KEEP says so in one log line, with how long
+   after and how long this lookup took (`warm: 'used'`), so the log shows whether asking ahead made the app's lookup quick. */
+export const WARM = 'warm', WARM_KEEP = 3600;
+// (Of the path as AIOStreams reads it, decoded, so `tt1:2:3` and `tt1%3A2%3A3` are one.)
+const decoded = (rest: string) => {try {return decodeURIComponent(rest);} catch {return rest;}};
+export const warmKey = async (hub: string, rest: string) => (await sha(`${hub}/warm${decoded(rest)}`)).slice(0, 16);
+
 /* GET /api/streams/<token><rest>: `rest` as it came, never decoded (ids arrive percent-encoded, a subtitle's extras carry = and & and
    encoded file names). `heard`: told the hub, so the request is counted as that hub's (requests.ts). `own`: asked by the hub itself
    (available.ts), not by an app's server: nothing is kept of where its versions come from (HEARD). */
@@ -306,11 +319,13 @@ export async function streams(request: Request, env: Env, ctx: ExecutionContext,
   // The hub's maintenance switch on (down.ts): asked again in a moment.
   if (isDown(owner.down)) return downAnswer(true);
   heard?.(owner.hub);
-  const manifest = rest === '/manifest.json';
-  // The hub's setups on the listed servers and the person's own record, with the manifests kept (only when one is asked for), in one trip.
+  const manifest = rest === '/manifest.json', versions = !own && rest.startsWith('/stream/'), key = versions ? await warmKey(owner.hub, rest) : '';
+  // The hub's setups on the listed servers and the person's own record, with the manifests kept (only when one is asked for), or for an
+  // app's lookup of a title's versions when the hub asked for the same ahead (WARM), in one trip.
   const [vault, copies] = await env.DB.batch([
     env.DB.prepare("SELECT owner, kind, value FROM secrets WHERE (hub = ?1 AND owner = '#hub' AND kind = 'players') OR (hub = ?1 AND owner = '#hub' AND kind >= ?4 AND kind < ?5) OR (hub = ?1 AND owner = ?2 AND kind = ?3) ORDER BY owner, kind").bind(owner.hub, owner.person, STREAMS, READY, `${READY}~`),
-    manifest ? env.DB.prepare('SELECT person, kind, at, items FROM rows_cache WHERE hub = ?1 AND person IN (?2, ?3) AND kind >= ?4 AND kind < ?5').bind(owner.hub, '#hub', owner.person, MANIFEST, `${MANIFEST}~`) : env.DB.prepare('SELECT 1 WHERE 0'),
+    manifest ? env.DB.prepare('SELECT person, kind, at, items FROM rows_cache WHERE hub = ?1 AND person IN (?2, ?3) AND kind >= ?4 AND kind < ?5').bind(owner.hub, '#hub', owner.person, MANIFEST, `${MANIFEST}~`)
+      : versions ? env.DB.prepare(`SELECT json_extract(items, '$."' || ?4 || '"') AS warmed FROM rows_cache WHERE hub = ?1 AND person = ?2 AND kind = ?3`).bind(owner.hub, owner.person, WARM, key) : env.DB.prepare('SELECT 1 WHERE 0'),
   ]);
   const rows = vault.results as {owner: string; kind: string; value: string}[], open = <T>(who: string, kind: string) => unseal<T>(env, `${owner.hub}/${who}/${kind}`, rows.find(row => row.owner === who && row.kind === kind)?.value);
   const mine = await open<Streamed>(owner.person, STREAMS);
@@ -326,7 +341,8 @@ export async function streams(request: Request, env: Env, ctx: ExecutionContext,
     .filter((one): one is Setup & {at: string} => !!one.uuid && !!one.enc);
   if (!servers.length) return said(503, {err: 'The hub’s streams are not set up yet'}, manifest);
   const whose = mine.variant ? owner.person : '#hub', variant = mine.variant ? `/v/${variantOf(owner.person)}` : '';
-  const held = (copies.results as {person: string; kind: string; at: number; items: string}[]).filter(row => row.person === whose), copyOf = (at: string) => held.find(row => row.kind === `${MANIFEST}${hostOf(at)}`);
+  const held = manifest ? (copies.results as {person: string; kind: string; at: number; items: string}[]).filter(row => row.person === whose) : [], copyOf = (at: string) => held.find(row => row.kind === `${MANIFEST}${hostOf(at)}`);
+  const warmed = versions ? Number((copies.results[0] as {warmed?: unknown} | undefined)?.warmed) || 0 : 0;
   // A manifest of the first server kept less than a day: answered from here.
   const fresh = copyOf(servers[0].at);
   if (manifest && fresh && now() - fresh.at < MANIFEST_FOR) return kept(fresh.items);
@@ -338,9 +354,11 @@ export async function streams(request: Request, env: Env, ctx: ExecutionContext,
     const failed = failure(tried, signal);
     if (failed) console.error('streams', hostOf(server.at), failed, Date.now() - began);
     return tried;
-  }, answered);
-  // Counted after the answer, never slowing it: whether the first server failed the lookup (it erred, or another answered first).
-  const counted = tally(env, owner.hub, 'aiostreams', whenOf(request, env), from === 0 ? 'ok' : 'failed', owner.person);
+  // (The hub's own: the next server only when the one in use fails, never while it is merely slow.)
+  }, answered, own ? WITHIN : HEDGE);
+  // Counted after the answer, never slowing it: whether the first server failed the lookup (it erred, or another answered first). The hub's
+  // own lookups count for the server, never as a person's failure.
+  const counted = tally(env, owner.hub, 'aiostreams', whenOf(request, env), from === 0 ? 'ok' : 'failed', own ? undefined : owner.person);
   if (counted) ctx.waitUntil(logged('streams tally', counted));
   if (manifest && from >= 0 && got!.status === 200 && got!.body.byteLength <= MANIFEST_MOST) ctx.waitUntil(logged('manifest kept', env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items')
     .bind(owner.hub, whose, `${MANIFEST}${hostOf(servers[from].at)}`, now(), new TextDecoder().decode(got!.body)).run()));
@@ -358,8 +376,23 @@ export async function streams(request: Request, env: Env, ctx: ExecutionContext,
     const keeping = logged('heard', heardOf(env, owner.hub, owner.person, got.body, namesOf(listedOf(owner)), counting, ask));
     ctx.waitUntil(keeping); await Promise.race([keeping, pause(Math.max(0, Math.min(HEARD_WAIT, WITHIN - (Date.now() - asked))))]);
   }
+  // Asked for ahead (WARM): how long after, and how long this lookup took. Only the fingerprint's first characters, nothing of the title.
+  if (warmed && now() - warmed <= WARM_KEEP) console.log(JSON.stringify({warm: 'used', key: key.slice(0, 8), after: now() - warmed, ms: Date.now() - asked, status: got.status}));
   const subtitles = got.status === 200 && rest.startsWith('/subtitles/') && got.body.byteLength <= SUBTITLES_MOST ? arranged(new TextDecoder().decode(got.body)) : null;
   return new Response(subtitles ?? got.body, {status: got.status, headers: {'content-type': got.type, 'cache-control': 'no-store', ...(manifest ? {'access-control-allow-origin': '*'} : {})}});
 }
 /* The manifests kept for a hub are asked again next time: its setup on the server in use was just saved, and what it offers may differ. */
 export const manifestsStale = (env: Env, hub: string) => env.DB.prepare('UPDATE rows_cache SET at = 0 WHERE hub = ? AND kind >= ? AND kind < ?').bind(hub, MANIFEST, `${MANIFEST}~`);
+/* A lookup the hub makes itself, through the person's own streams address as their apps' server asks it (streams, `own`): their token,
+   their variant, the same path, so it reaches the same answers AIOStreams and its sources keep. `agent`: the user agent it goes with,
+   the hub's own ("AIOHub/1.0 (…)"), which starts "AIO" as AIOMetadata's does. In this request's own work: no Worker request is made.
+   null when there is no address yet. */
+export async function askOwn(env: Env, hub: string, person: string, rest: string, agent: string): Promise<Response | null> {
+  const mine = await getSecret<Streamed>(env, hub, person, STREAMS);
+  if (!mine?.token) return null;
+  const url = new URL(`https://hub.invalid/api/streams/${mine.token}${rest}`), later: Promise<unknown>[] = [];
+  const ctx = {waitUntil: (promise: Promise<unknown>) => {later.push(promise);}, passThroughOnException: () => {}, props: {}} as unknown as ExecutionContext;
+  const answer = await streams(new Request(url, {headers: {'user-agent': agent}}), env, ctx, url, undefined, true);
+  await Promise.allSettled(later);
+  return answer;
+}

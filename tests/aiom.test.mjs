@@ -1862,6 +1862,42 @@ test('an episode of a long show is looked up in its own season’s list, with th
     assert.deepEqual(seasons(), ['1', '12', '13', '25']); assert.equal(versionsSeen.seasonLists.filter(id => id === show).length, 1);
   } finally {SHOW_LISTS.delete(show); VERSIONS.delete(asked); VERSIONS.delete(other);}
 });
+/* The next episode's versions asked for ahead (worker/warm.ts, learned:D-AD-7): a report of an episode playing with two minutes or less
+   left (noted: once a minute, at once for a pause or carrying on) has the hub ask her streams address for the next episode's versions, as
+   AIOMetadata would ask it, with her token and her path, so AIOStreams' sources hold the answer when her app asks (learned:L-AD-01). Her
+   title here is 100 minutes long (the stand-in's details say so for any title it does not hold). */
+test('the next episode’s versions are asked for ahead, at her own address, once an episode she plays has two minutes or less left: the next in its season, the first of the next season; once in a quarter of an hour; never with more left, for one not out yet, after the last, or for a film; her app’s own lookup of it reads when', async () => {
+  const tmdb = 990160, show = packedId(2, tmdb), ep = (season, episode) => packedId(4, tmdb, season, episode), film = packedId(1, 990161), later = new Date(Date.now() + 30 * 86_400_000).toISOString();
+  SHOW_LISTS.set(show, [[1, 1], [1, 2], [1, 3], [2, 1], [2, 2]].map(([season, episode]) => ({Id: ep(season, episode), Type: 'Episode', Name: `Part ${season}.${episode}`, SeriesName: 'Ahead', SeriesId: show, ParentIndexNumber: season, IndexNumber: episode, RunTimeTicks: 24 * 6e8,
+    PremiereDate: season === 2 && episode === 2 ? later : '2025-01-01T00:00:00.0000000Z'})));
+  const enc = encodeURIComponent('enc+pw/1'), next = (season, episode) => `one /stremio/cfg-1/${enc}/stream/series/${encodeURIComponent(`tmdb:${tmdb}:${season}:${episode}`)}.json`;
+  const ahead = () => fake.streamAsks.filter(one => one.headers['user-agent'] === 'AIOHub/1.0 (next episode)').map(one => `${one.on} ${one.path}`);
+  // A report `left` seconds before the end of the 6,000 the title runs, `ago` seconds ago.
+  const at = async (item, left, {paused = false, ago = 0} = {}) => {assert.equal((await say('/Sessions/Playing/Progress', {ItemId: item, PositionTicks: (6000 - left) * 1e7, IsPaused: paused}, ago)).status, 204); await idle();};
+  const items = [ep(1, 1), ep(1, 2), ep(1, 3), ep(2, 1), ep(2, 2), film], from = ahead().length;
+  try {
+    // Fifty minutes left, then a hundred seconds: the second asks for the next episode, at her own address, as AIOMetadata asks it.
+    await at(ep(1, 1), 3000, {ago: 120}); assert.deepEqual(ahead().slice(from), []);
+    await at(ep(1, 1), 100); assert.deepEqual(ahead().slice(from), [next(1, 2)]);
+    // A pause and carrying on, each noted at once: asked once all the same.
+    await at(ep(1, 1), 90, {paused: true}); await at(ep(1, 1), 80); assert.deepEqual(ahead().slice(from), [next(1, 2)]);
+    // Kept by a fingerprint alone, with when: nothing of the title.
+    const kept = sql("SELECT items FROM rows_cache WHERE person = 'ada' AND kind = 'warm'").map(row => JSON.parse(row.items));
+    assert.equal(kept.length, 1); assert.deepEqual(Object.keys(kept[0]).map(key => /^[0-9a-f]{16}$/.test(key)), [true]); assert.ok(!JSON.stringify(kept).includes(String(tmdb)));
+    // The end of a season: the first episode of the next.
+    await at(ep(1, 3), 60); assert.deepEqual(ahead().slice(from), [next(1, 2), next(2, 1)]);
+    // The next one not out yet, the last one, and a film: nothing.
+    await at(ep(2, 1), 60); await at(ep(2, 2), 60); await at(film, 60); assert.deepEqual(ahead().slice(from), [next(1, 2), next(2, 1)]);
+    // Her app's own lookup of it, through her address: on as ever.
+    assert.deepEqual(await streamedBy('Ada', `/stream/series/${encodeURIComponent(`tmdb:${tmdb}:1:2`)}.json`), [next(1, 2)]);
+    // A quarter of an hour on, asked again.
+    sql("UPDATE rows_cache SET items = (SELECT json_group_object(key, value - 901) FROM json_each(items)) WHERE person = 'ada' AND kind = 'warm'");
+    await at(ep(1, 1), 70, {ago: -70}); assert.deepEqual(ahead().slice(from), [next(1, 2), next(2, 1), next(1, 2)]);
+  } finally {
+    await idle(); SHOW_LISTS.delete(show);
+    sql(`DELETE FROM rows_cache WHERE person = 'ada' AND kind = 'warm'; DELETE FROM plays WHERE item IN (${items.map(id => `'${id}'`).join(', ')}); DELETE FROM sittings WHERE item IN (${items.map(id => `'${id}'`).join(', ')})`);
+  }
+});
 /* The right file first, by the 4 Dec 2026 versions study (worker/versions.ts, reasons): its recorded lists, as its own code read
    them (tests/versions-study.json.gz: the 114 titles it was worked out on, the 65 fresh ones it was checked on, and the 54 titles
    of the subtitles study). No hub is needed: these call versions.ts as it is. */
@@ -2688,6 +2724,9 @@ test('finish what’s playing (owner, 30 Dec; learned:D-CO-5): Strand mid-episod
 test('a pause lets what’s playing finish (owner, 30 Dec: “let it finish”; learned:D-CO-8): Strand mid-episode when the manager pauses her reads the episode on to its end through the hub, its reports reaching her server, each request counted; the next episode, her second device, and this one reopened hours later meet the pause’s gate', async () => {
   const EP_ONE = packedId(4, 27311, 1, 1), EP_TWO = packedId(4, 27311, 1, 2), GATE = '6a7e0000000000000000000000000000', hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, day = new Date().toISOString().slice(0, 10);
   for (const [id, n] of [[EP_ONE, 1], [EP_TWO, 2]]) VERSIONS.set(id, {item: {id, name: `Paused ${n}`, year: 2025, runtime: 45}, sources: [0, 1].map(v => ({Id: v === 0 ? id : `ms${v}${id.slice(-6)}`, Name: `Version ${v + 1}`, Path: `https://addon.test/play/k1/paused-${n}-${v}.mkv`, Protocol: 'Http', IsRemote: true, SupportsDirectPlay: true, Container: 'mkv', RunTimeTicks: 45 * 6e8}))});
+  // Her show's list, so the next episode can be named: it is never asked for ahead while she is paused (worker/warm.ts).
+  const SHOW = packedId(2, 27311), ahead = () => fake.streamAsks.filter(one => one.headers['user-agent'] === 'AIOHub/1.0 (next episode)').length;
+  SHOW_LISTS.set(SHOW, [EP_ONE, EP_TWO].map((Id, n) => ({Id, Type: 'Episode', Name: `Paused ${n + 1}`, SeriesName: 'Paused', SeriesId: SHOW, ParentIndexNumber: 1, IndexNumber: n + 1, RunTimeTicks: 45 * 6e8, PremiereDate: '2025-01-01T00:00:00.0000000Z'})));
   const pw = (await owner('GET', '/api/people/ada/signin')).body.password;
   const strand = async n => {
     const head = `MediaBrowser Client="Strand", Device="Pause ${n}", DeviceId="pausefin-aiom-${n}"`, signed = JSON.parse((await raw('/Users/AuthenticateByName', '', {method: 'POST', body: JSON.stringify({Username: 'Ada', Pw: pw}), headers: {authorization: head}})).text);
@@ -2718,13 +2757,16 @@ test('a pause lets what’s playing finish (owner, 30 Dec: “let it finish”; 
     assert.deepEqual(await versions(mac, EP_TWO), [GATE]); assert.equal(await read(mac, EP_TWO, 0), 'clip');
     assert.deepEqual(await versions(phone, EP_ONE), [GATE]); assert.equal(await read(phone, EP_ONE, 900_000_000), 'clip');
     // The episode under way reads on, mid-file, as Strand reconnects every few minutes, and its reports reach her server, to its end.
-    const before = sent(EP_ONE).length;
+    const before = sent(EP_ONE).length, asked = ahead();
     for (const [minutes, from] of [[26, 900_000_000], [33, 1_200_000_000], [41, 1_500_000_000]]) {
       assert.equal(await read(mac, EP_ONE, from), 'episode', `read at ${minutes} min`);
       assert.equal((await report(mac, '/Sessions/Playing/Progress', EP_ONE, minutes)).status, 204);
     }
+    // A minute from the end, paused and carrying on (each noted at once): its next episode is not asked for ahead.
+    for (const IsPaused of [true, false]) assert.equal((await report(mac, '/Sessions/Playing/Progress', EP_ONE, 44, {IsPaused})).status, 204);
+    await idle(); assert.equal(ahead(), asked);
     assert.equal((await report(mac, '/Sessions/Playing/Stopped', EP_ONE, 45)).status, 204); await idle();
-    assert.deepEqual(sent(EP_ONE).slice(before), [...Array(3).fill('/Sessions/Playing/Progress'), '/Sessions/Playing/Stopped'], 'each report reached her server');
+    assert.deepEqual(sent(EP_ONE).slice(before), [...Array(5).fill('/Sessions/Playing/Progress'), '/Sessions/Playing/Stopped'], 'each report reached her server');
     assert.deepEqual(sql(`SELECT position, playing FROM sittings WHERE item = '${EP_ONE}' AND device = 'Strand · Pause 1'`), [{position: 2700, playing: 0}], 'her play, to its end');
     const after = mine(); assert.ok(after >= paused + 11, `${paused} then ${after}: every request counted`);
     // The next episode: the gate, its versions and its file.
@@ -2740,6 +2782,7 @@ test('a pause lets what’s playing finish (owner, 30 Dec: “let it finish”; 
     if (hubRow) sql(`INSERT INTO requests_people (day, hub, person, count, extra) VALUES ('${day}', '${hubId}', '#hub', ${hubRow.count}, ${hubRow.extra})`);
     sql(`DELETE FROM clips WHERE person = 'ada'; DELETE FROM devices WHERE device LIKE 'pausefin-aiom-%'; DELETE FROM plays WHERE item IN ('${EP_ONE}', '${EP_TWO}'); DELETE FROM sittings WHERE item IN ('${EP_ONE}', '${EP_TWO}'); DELETE FROM fetches WHERE person = 'ada' AND item IN ('${EP_ONE.replace(/-/g, '').toLowerCase()}', '${EP_TWO.replace(/-/g, '').toLowerCase()}'); DELETE FROM trakt_outbox WHERE person = 'ada'`);
     for (const id of [EP_ONE, EP_TWO]) VERSIONS.delete(id);
+    SHOW_LISTS.delete(SHOW);
     await pauseHer(false);
   }
 });

@@ -39,6 +39,7 @@ import type {Server} from './servers';
 import {SLOW, countStreams, judge, openFailed, playOpened, tally} from './servers';
 import {countSetRight, setRight, showAsked} from './nextup';
 import {addressKey, heardAt, noticesNamed, race} from './streams';
+import {warmDue, warmNext} from './warm';
 import type {Heard} from './streams';
 import type {Look} from './kept';
 import {noteOpen, noteShown, wayOf} from './shown';
@@ -345,7 +346,9 @@ const sents = new Map<string, number>();
    title or show it finished ('' if none). Nothing when it was not noted. */
 /* `spot`: for a stop the hub counts as finished that still keeps its place (learned:D-MK-2; finished.ts, spotAfter), where the title
    picks up again, written back to their own server once it took the stop (keepSpot). */
-interface Outcome {started: number; fresh: boolean; ended: string; joined?: boolean; spot?: {item: string; at: number}}
+/* `left`: for a report of the title playing, how many seconds of it are left (its listed length, or how far it is known to run, less
+   where it is), for asking the next episode's versions ahead (warm.ts). */
+interface Outcome {started: number; fresh: boolean; ended: string; joined?: boolean; spot?: {item: string; at: number}; left?: number}
 type Step = '' | 'aside' | 'acted';
 /* `step` (stepOf, below): 'aside' for a report of a screen the title no longer follows that only says its player is still open (a
    heartbeat, or its stop): it keeps that screen's own sitting alone (heard on Activity, its 45 minutes, its paused reports counted), and
@@ -531,7 +534,8 @@ async function note(env: Env, hub: string, seat: Seat, kind: 'start' | 'progress
   // A stop counted as finished that keeps its place (learned:D-MK-2): where it picks up again, for their own server (keepSpot). Not
   // for a sitting the app ticked as watched before it stopped: the app moved on from it (spotNow).
   const spot = kind === 'stop' && ended && !(goes?.parts ?? '').split(' ').includes('marked') ? await spotAfter(env, item, position, whole) : 0;
-  const outcome: Outcome = {started: goes ? goes.started : begins, fresh: !goes && kind !== 'stop', ended, joined: !!goes && goes.device !== seat.on, ...(spot ? {spot: {item, at: spot}} : {})};
+  const outcome: Outcome = {started: goes ? goes.started : begins, fresh: !goes && kind !== 'stop', ended, joined: !!goes && goes.device !== seat.on, ...(spot ? {spot: {item, at: spot}} : {}),
+    ...(kind === 'progress' && !paused && !aside && whole > 0 ? {left: whole - position} : {})};
   // A play starting (the report that opens a sitting) that may use up the rest of their daily limit: likely their last today (lastPlayed).
   if (!goes && !after && !aside && !counted && (kind === 'start' || kind === 'progress') && seat.limit > 0) await logged('last play', lastPlayed(env, hub, seat, item, titled, length, position, begins, when));
   // Watching together: this play counted for the others in their session too, when it is the one that counts (shared). Not for a play
@@ -2087,23 +2091,27 @@ function deadLookUps(seat: Seat, item: string) {
    Seasons list and what was worked out for the episode. An episode whose id names no season, that its season's list does not hold,
    or whose show's seasons or years these do not give, is looked up in the show's whole list, as before. */
 const EDGE_TRIES = 3;
+const askAs = (seat: Seat, path: string) => fetch(`${seat.base}${path}`, {headers: {accept: 'application/json', authorization: asPerson(seat)}}).then(answer => answer.ok ? answer.json() : null);
+// What is kept of a list: these fields of each episode alone.
+const listedAt = async (seat: Seat, path: string): Promise<Listed[] | null> => ((await askAs(seat, path)) as {Items?: Listed[]} | null)?.Items
+  ?.map(({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage}) => ({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage})) ?? null;
+const showsAt = (show: string) => `/Shows/${encodeURIComponent(show)}`, userAt = (seat: Seat) => `UserId=${encodeURIComponent(seat.upId)}`;
+// A season's list holds that season alone, whatever the server sent back (one that does not take Season= sends the whole show's).
+const seasonOf = (seat: Seat, show: string, n: number) => lookUp(seat, `${show}:${n}`, async () => (await listedAt(seat, `${showsAt(show)}/Episodes?${userAt(seat)}&Season=${n}`))?.filter(episode => episode.ParentIndexNumber === n) ?? null);
+// The show's seasons, by number, as its Seasons list names them.
+const seasonsOf = (seat: Seat, show: string) => lookUp(seat, `${show}:seasons`, async () => ((await askAs(seat, `${showsAt(show)}/Seasons?${userAt(seat)}`)) as {Items?: {IndexNumber?: unknown}[]} | null)?.Items
+  ?.map(one => one.IndexNumber).filter((n): n is number => Number.isInteger(n)) ?? null);
 function factsFor(seat: Seat, item: string, playback: boolean): Promise<Facts | null> | undefined {
-  const {kind, show, season} = packedKind(item), ask = (path: string) => fetch(`${seat.base}${path}`, {headers: {accept: 'application/json', authorization: asPerson(seat)}}).then(answer => answer.ok ? answer.json() : null);
+  const {kind, show, season} = packedKind(item), ask = (path: string) => askAs(seat, path);
   if (kind === 4) {
-    const shows = `/Shows/${encodeURIComponent(show)}`, user = `UserId=${encodeURIComponent(seat.upId)}`;
-    // What is kept of a list: these fields of each episode alone.
-    const listed = async (path: string): Promise<Listed[] | null> => ((await ask(path)) as {Items?: Listed[]} | null)?.Items
-      ?.map(({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage}) => ({Id, Name, SeriesName, ParentIndexNumber, IndexNumber, RunTimeTicks, PremiereDate, OriginalLanguage})) ?? null;
-    // A season's list holds that season alone, whatever the server sent back (one that does not take Season= sends the whole show's).
-    const seasonOf = (n: number) => lookUp(seat, `${show}:${n}`, async () => (await listed(`${shows}/Episodes?${user}&Season=${n}`))?.filter(episode => episode.ParentIndexNumber === n) ?? null);
+    const shows = showsAt(show), user = userAt(seat), listed = (path: string) => listedAt(seat, path), inSeason = (n: number) => seasonOf(seat, show, n);
     const whole = () => lookUp(seat, show, () => listed(`${shows}/Episodes?${user}`)).then(list => list ? episodeFacts(list, item) : null);
     return lookUp(seat, `e:${item.toLowerCase()}`, async () => {
       if (season === null) return whole();
-      const [own, numbers] = await Promise.all([seasonOf(season), lookUp(seat, `${show}:seasons`, async () => ((await ask(`${shows}/Seasons?${user}`)) as {Items?: {IndexNumber?: unknown}[]} | null)?.Items
-        ?.map(one => one.IndexNumber).filter((n): n is number => Number.isInteger(n)) ?? null)]);
+      const [own, numbers] = await Promise.all([inSeason(season), seasonsOf(seat, show)]);
       if (!own?.some(episode => sameId(episode.Id, item)) || !numbers) return whole();
       const aired = [...new Set(numbers.filter(n => n >= 1))].sort((a, b) => a - b);
-      const edge = async (order: number[]) => {for (const n of order.slice(0, EDGE_TRIES)) {const years = airedYears(n === season ? own : await seasonOf(n) ?? []); if (years) return years;} return null;};
+      const edge = async (order: number[]) => {for (const n of order.slice(0, EDGE_TRIES)) {const years = airedYears(n === season ? own : await inSeason(n) ?? []); if (years) return years;} return null;};
       const [first, last] = await Promise.all([edge(aired), edge([...aired].reverse())]);
       return first && last ? episodeFacts(own, item, '', [first[0], last[1]]) : whole();
     });
@@ -2112,6 +2120,22 @@ function factsFor(seat: Seat, item: string, playback: boolean): Promise<Facts | 
   // A film's details usually pass through here just before a play, and leave its facts behind (rightFirst), so this call is made
   // only when they did not.
   return lookUp(seat, `f:${item.toLowerCase()}`, async () => itemFacts((await ask(`/Users/${encodeURIComponent(seat.upId)}/Items/${encodeURIComponent(item)}`) ?? {}) as Listed));
+}
+/* The episode after this one, as the person's own server lists the show (for asking its versions ahead: warm.ts): the next in its season by
+   number, else the first of the next season after it (none after specials, season 0), its packed id; null when there is none, when that
+   one has not come out yet (a day to come; one with no day is taken as out), or when the lists cannot be had. From the season's own list
+   (seasonOf, kept with the facts' look-ups: the episode's own, read as it was opened, is usually held already), never the whole show's. */
+async function nextEpisode(seat: Seat, item: string): Promise<string | null> {
+  const {kind, show, season} = packedKind(item), number = parseInt(item.toLowerCase().replace(/-/g, '').slice(22, 26), 16);
+  if (kind !== 4 || season === null) return null;
+  const numbered = (list: Listed[] | null, after: number) => (list ?? []).filter(one => typeof one.Id === 'string' && Number.isInteger(one.IndexNumber) && one.IndexNumber! > after).sort((a, b) => a.IndexNumber! - b.IndexNumber!)[0];
+  const out = (one: Listed | undefined) => one && !(Date.parse(one.PremiereDate ?? '') > Date.now()) ? one.Id! : null;
+  const own = await seasonOf(seat, show, season);
+  if (!own) return null;
+  const next = numbered(own, number);
+  if (next) return out(next);
+  const after = season ? (await seasonsOf(seat, show))?.filter(n => n > season).sort((a, b) => a - b)[0] : undefined;
+  return after === undefined ? null : out(numbered(await seasonOf(seat, show, after), 0));
 }
 /* What TMDB lists under a film's or show's own name (versions.ts, Kin: the kin part, and whether a same-name work exists): one
    search, its first page, asked the first time anyone in the hub opens the title (its details or its versions) and kept in
@@ -3192,6 +3216,16 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   const noting = seat && body && REPORTS[lower] ? note(env, hub, seat, REPORTS[lower], body, whereOf(request, env), url.origin, whenOf(request, env), undefined, false, pickNow, step, behind)
     : seat && older ? note(env, hub, seat, older.kind, older.text, whereOf(request, env), url.origin, whenOf(request, env), undefined, false, pickNow, step, behind) : null;
   if (noting) ctx.waitUntil(logged('note', noting));
+  // The next episode's versions asked for ahead, as this one nears its end (warm.ts): from a report of theirs playing, noted, with up to
+  // two minutes left; through their own AIOMetadata setup only, never while paused or past a limit, nor held by a watch session's gate.
+  if (noting && seat?.kind === VIA && !holds && !gating && reported?.kind === 'progress') {
+    const item = canonical(reportOf(reported.text).item);
+    if (packedKind(item).kind === 4) ctx.waitUntil(logged('warm', noting.then(async outcome => {
+      if (!warmDue(outcome?.left)) return;
+      const next = await nextEpisode(seat, item);
+      if (next) await warmNext(env, hub, seat.person, next, outcome!.left!);
+    })));
+  }
   const forward = legacy && seat?.kind === VIA ? path.replace(/^\/users\/[^/]+/i, '') : path;
   // AIOMetadata's libraries are its catalog rows, so "watched, in this library" only covers what the row shows today. In a real
   // Jellyfin server a library holds everything, which is what history readers (Trakt's own Jellyfin sync) rely on: they ask

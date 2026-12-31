@@ -8155,6 +8155,27 @@ test('Your year: one notification on 26 Dec in the evening, hub time, once, only
   } finally {globalThis.fetch = was;}
 });
 
+/* ---------- the next episode's versions asked for ahead (worker/warm.ts; learned:D-AD-7) ---------- */
+test('the next episode’s id is the one AIOMetadata asks a stream source for, whatever the show is known by, and is asked for in the last two minutes alone', async () => {
+  const work = await bundled("export {streamIdOf, versionsPath, warmDue, WARM_LEAD} from './worker/warm'; export {packed} from './worker/here'; export {warmKey} from './worker/streams';");
+  // As here.ts packs an episode: by its show's IMDb id (padded to seven digits, as AIOMetadata writes it) or its TMDB id.
+  assert.equal(work.streamIdOf(work.packed('episode', {imdb: 'tt0903747'}, 1, 2)), 'tt0903747:1:2');
+  assert.equal(work.streamIdOf(work.packed('episode', {imdb: 'tt12345'}, 3, 10)), 'tt0012345:3:10');
+  assert.equal(work.streamIdOf(work.packed('episode', {tmdb: 1399}, 0, 4)), 'tmdb:1399:0:4');
+  // Without dashes, as Strand sends ids; an anime known by Kitsu with no season (AIOMetadata 4.3.2, idsCodec.ts): the episode alone.
+  assert.equal(work.streamIdOf(work.packed('episode', {tmdb: 1399}, 2, 1).replace(/-/g, '').toUpperCase()), 'tmdb:1399:2:1');
+  assert.equal(work.streamIdOf('a1440300000000a4e7ffff0007010000'), 'kitsu:42215:7');
+  // A film, a show, anything else: none.
+  for (const id of [work.packed('movie', {imdb: 'tt1375666'}), work.packed('series', {tmdb: 1399}), 'f'.repeat(32), '']) assert.equal(work.streamIdOf(id), null, id);
+  // Its versions' path as AIOMetadata asks it; one fingerprint whether the id came encoded or not.
+  assert.equal(work.versionsPath('tt0903747:1:2'), '/stream/series/tt0903747%3A1%3A2.json');
+  assert.equal(await work.warmKey('h1', '/stream/series/tt0903747%3A1%3A2.json'), await work.warmKey('h1', '/stream/series/tt0903747:1:2.json'));
+  assert.notEqual(await work.warmKey('h1', '/stream/series/tt0903747%3A1%3A2.json'), await work.warmKey('h2', '/stream/series/tt0903747%3A1%3A2.json'));
+  // In the last two minutes, while some is left.
+  assert.equal(work.WARM_LEAD, 120);
+  assert.deepEqual([undefined, -5, 0, 1, 120, 121, 3000].map(left => work.warmDue(left)), [false, false, false, true, true, false, false]);
+});
+
 /* ---------- "<title> Is Now Available" (worker/available.ts; learned:D-NT-3) ---------- */
 test('a film saved before it was out: waited for, never looked up before its day, then one look-up a day through their streams and one notification once it has versions; one out already, one that left, a device with it off: nothing', async () => {
   const {run, env} = await memoryDb(), was = globalThis.fetch, sent = [], looked = [];
