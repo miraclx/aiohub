@@ -61,6 +61,16 @@ const PreviewBar = SAMPLE ? lazy(() => import('./sample/bar')) : null;
 
 // Back from Trakt's sign-in: put aside before the address is read for the first time.
 backFromTrakt();
+// A TV's Quick Connect link brings the TV's code after the # (front.ts). It is read once, before anything else reads the address, and
+// taken out of it, so it stays out of the browser's history and out of a link copied from the bar; the page keeps it through a
+// sign-in. Only a 6-digit code counts: anything else leaves the page asking for the code.
+let linked = (() => {
+  const found = /^#!?\/quickconnect\?(.*)$/.exec(location.hash);
+  if (!found) return '';
+  history.replaceState(history.state, '', `${location.pathname}${location.search}#/quickconnect`);
+  const code = new URLSearchParams(found[1]).get('code') ?? '';
+  return /^\d{6}$/.test(code) ? code : '';
+})();
 
 /* The hub. What is on screen is the truth for the page; `saved` is what the hub last confirmed. */
 function Hubbed() {
@@ -202,11 +212,12 @@ function Hubbed() {
   const frame = {parts, toastView, bar, sponsor: (inside ? who.role === 'owner' : phase === 'loading' && !asWho() && managed.was()) && at !== 'join'};
   if (down) return <Frame {...frame}><div className="empty" role="status"><p>Back in a minute</p><p className="muted">The hub is updating. This page comes back by itself.</p></div></Frame>;
   if (phase === 'loading') return <Frame {...frame}><p className="empty" role={spent ? 'alert' : undefined}>{spent || 'Loading…'}</p></Frame>;
-  // A TV's Quick Connect link (front.ts): the TV's code after the #, as Jellyfin's own web page has it, and the hub's in ?tv. A link
-  // with nothing after the # asks for the code.
-  const tv = /^#!?\/quickconnect(?:\?(.*))?$/.exec(location.hash) ?? (!location.hash && new URLSearchParams(location.search).has('tv') ? [] : null);
+  // A TV's Quick Connect link (front.ts): the TV's code after the #, as Jellyfin's own web page has it (taken from the address on
+  // opening, above), and the hub's in ?tv. A link with no code asks for it. Once the page moves on, the code is let go.
+  const tv = /^#!?\/quickconnect(?:\?.*)?$/.test(location.hash) || (!location.hash && new URLSearchParams(location.search).has('tv'));
+  if (!tv) linked = '';
   if (tv) return <Frame {...frame}><TvGate live={live} toast={toast} hub={inside ? hub : null} person={inside && who.role === 'person' ? hub?.people.find(person => person.id === who.personId) : undefined}
-    tv={new URLSearchParams(location.search).get('tv') ?? ''} given={new URLSearchParams(tv[1] ?? '').get('code') ?? ''}/></Frame>;
+    tv={new URLSearchParams(location.search).get('tv') ?? ''} given={linked}/></Frame>;
   // Someone's link always goes through its gate: where their password or passkey was given already (a tab or the browser signed in as
   // them, or their sign-in held beside the manager's) it opens straight away; anyone else, their manager included, is asked for it
   // (the gate says who is signed in now).

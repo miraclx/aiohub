@@ -43,8 +43,8 @@ Strand and Nuvio you type your login once.
 2. On your phone, open **Connect**, type the code under **Quick Connect** and press **Approve**.
 3. The TV signs in as you within a few seconds.
 
-If the app shows a link instead, open it on your phone. The page asks “Sign this device in as Nora?”, and **Approve as Nora** signs
-it in.
+If the app shows a link or a QR code instead, open it on your phone: the page comes up with the code already filled in and asks
+“Sign this device in as Nora?”. **Approve as Nora** signs it in, and nothing happens until you press it.
 
 <img alt="The Quick Connect card on a phone: the TV’s six-digit code typed in, with Approve beside it" src="images/quick-connect.png" width="300">
 

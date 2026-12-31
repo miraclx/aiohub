@@ -9,6 +9,10 @@ Newest first. Dates are the commit dates on `main`.
   loads from elsewhere could tell another server what people type there, or who opens the app. One that tries is turned away, and
   the page names its line; if it was a Fetch again, TVs keep the last copy that worked. AIO TV is held to the same rule.
   [On a TV](docs/apps.md#on-a-tv). learned:D-TV-4.
+- **A TV’s link opens ready to approve.** When a TV shows its Quick Connect code as a link or a QR code, opening it on your phone
+  brings up the page with the code filled in and **Approve** ready for your tap. It never approves by itself. If you aren’t signed
+  in on that phone yet, the code waits while you sign in. The code comes out of the address bar once it’s read, so it isn’t left in
+  your history. [A TV of your own, with a code](docs/first-day.md#a-tv-of-your-own-with-a-code). learned:D-PE-19.
 - **Choose your hub’s TV look.** **Hub → General** has a new **TV look**: how the AIOStreams apps look on a TV signed in to your
   hub. Every hub starts on AIO TV, made for remotes, and the page names its release. Turn it **Off** for the app’s own look, or
   take a stylesheet **From an address**: the hub fetches it as you save it, up to 100 KB, and **Fetch again** brings in a change.

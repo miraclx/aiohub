@@ -2189,6 +2189,21 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Home: [features.md](features.md), Signing in; [apps.md](../apps.md), Signing in; [first-day.md](../first-day.md), Signing in your apps.
 
 
+### D-PE-19 A TV's Quick Connect link opens the approve page with the code in, and the address keeps none of it
+- Decided: 31 Dec, by the owner (a QR on the TV opens the page with the code filled in, leaving one tap: Approve; never approved by
+  itself).
+- The address: `{server}/web/#/quickconnect?code={code}`, where `{server}` is the hub's server address an app signs in with
+  (`https://<site>/h/<hub code>`, on Connect) and `{code}` the six digits the TV shows. It is the path of Jellyfin's own web page,
+  which player apps already link to; front.ts sends `/web` to the site as `/?tv=<hub code>`, and the browser keeps what is after the
+  `#`. This is the shape to name in the server-info field AIOStreams is being asked for, `{code}` as the placeholder.
+- Rule: the code rides after the `#`, so it never reaches the Worker or its logs. The site reads it once on opening (App.tsx,
+  `linked`), takes it out of the address with history.replaceState (leaving `#/quickconnect`), and holds it for the page: through a
+  sign-in on that page, until the page moves elsewhere. Only exactly six digits count; anything else is let go without a word and
+  the page asks for the code. The page (TvGate) asks who the device is for as before; for someone signed in as themselves, Approve
+  has the focus. Nothing is approved without that tap.
+- Code: `src/App.tsx`, `src/pages.tsx` (TvGate), `worker/front.ts`, `tests/browser.mjs`
+- Home: [first-day.md](../first-day.md), A TV of your own, with a code.
+
 ## Player state and pictures
 
 ### L-PL-01 Strand keeps state of its own

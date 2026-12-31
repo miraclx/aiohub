@@ -3837,15 +3837,16 @@ await owner.waitForURL(/#\/person\/[a-z2-9]{6}\/settings/); const adaTwo = /#\/p
   await two.goto(BASE + '/'); await two.reload(); await two.getByRole('heading', {name: 'Sign in'}).waitFor(); await usePasskey.click(); await toast(two).filter({hasText: 'That passkey is not one this site knows'}).waitFor();
   await context.close();
 }
-// A TV's Quick Connect link, as a player app shows it: Jellyfin's web page, with the TV's code after the #. It opens the site, which
-// asks who the TV is for, names them on the button and approves nothing without a tap.
+// A TV's Quick Connect link, as a player app shows it (a QR on the TV, say): Jellyfin's web page, with the TV's code after the #. It
+// opens the site, which takes the code out of the address, asks who the TV is for, names them on the button and approves nothing
+// without a tap.
 const tvAsks = async () => (await fetch(`${BASE}/h/${hubCode}/QuickConnect/Initiate`, {method: 'POST', headers: {authorization: 'MediaBrowser Client="Strand", Device="Living room TV", DeviceId="tv-quick"'}})).json();
 const tvIn = async tv => (await (await fetch(`${BASE}/h/${hubCode}/QuickConnect/Connect?secret=${tv.Secret}`)).json()).Authenticated;
 const tvLink = tv => `${BASE}/h/${hubCode}/web/#/quickconnect?code=${tv.Code}`;
 const tvShots = async (page, name) => {if (!shots) return; for (const [width, height] of [[390, 844], [1280, 900]]) {await page.setViewportSize({width, height}); await page.waitForTimeout(250); await page.screenshot({path: `${shots}/real-20${name}-${width < 600 ? 'phone' : 'wide'}.png`, fullPage: true});} await page.setViewportSize({width: 390, height: 844});};
 // The manager picks who it is for, from the hub's people: never themselves.
 let tv = await tvAsks(); await owner.goto(tvLink(tv));
-await owner.getByRole('heading', {name: 'Sign this device in as…'}).waitFor(); assert.match(owner.url(), new RegExp(`/\\?tv=${hubCode}#/quickconnect\\?code=${tv.Code}$`));
+await owner.getByRole('heading', {name: 'Sign this device in as…'}).waitFor(); assert.match(owner.url(), new RegExp(`/\\?tv=${hubCode}#/quickconnect$`));
 await owner.getByText(`A device is asking to sign in with the code ${tv.Code.slice(0, 3)} ${tv.Code.slice(3)}.`, {exact: true}).waitFor();
 const tvPeople = owner.getByRole('radiogroup', {name: 'Who the device is for'});
 assert.deepEqual(await tvPeople.locator('label > span:last-child').allTextContents(), ['Ada', 'Ada Two']); assert.ok(await owner.getByRole('button', {name: 'Approve', exact: true}).isDisabled());
@@ -3857,6 +3858,9 @@ await tvPeople.getByRole('radio').first().check(); await owner.getByRole('button
 await owner.getByText('No device is showing that code right now. Check the code, or start again on the device.', {exact: true}).waitFor(); await tvShots(owner, 'b-tv-expired'); assert.equal(await tvIn(tv), undefined);
 // A person approves it as themselves.
 tv = await tvAsks(); await guest.goto(tvLink(tv)); await guest.getByRole('heading', {name: 'Sign this device in as Ada?'}).waitFor(); await tvShots(guest, 'c-tv-person');
+// One tap left: Approve has the focus, in view, the code is out of the address, and nothing is approved until it is pressed.
+assert.ok(await guest.getByRole('button', {name: 'Approve as Ada'}).evaluate(button => button === document.activeElement && button.getBoundingClientRect().bottom <= innerHeight));
+assert.ok(!guest.url().includes(tv.Code)); await guest.waitForTimeout(800); assert.equal(await tvIn(tv), false);
 await guest.getByRole('button', {name: 'Approve as Ada'}).click(); await guest.getByText('It signs in as Ada in a few seconds.', {exact: true}).waitFor(); assert.equal(await tvIn(tv), true);
 // Or as someone else, with that person's password for this site (Ada Two joins first, choosing hers). No session is made for them.
 let twoLink = ''; for (let i = 0; i < 40 && !twoLink; i++) {twoLink = await owner.evaluate(async id => (await (await fetch(`/api/people/${id}/signin`)).json()).link ?? '', adaTwo); if (!twoLink) await owner.waitForTimeout(150);}
@@ -3876,6 +3880,19 @@ await nobody.getByRole('button', {name: 'Run this hub? Sign in'}).click(); await
 await nobody.getByRole('button', {name: 'Sign in', exact: true}).click(); await nobody.getByRole('heading', {name: 'Sign this device in as…'}).waitFor();
 await nobody.getByRole('radiogroup', {name: 'Who the device is for'}).getByRole('radio').nth(1).check(); await nobody.getByRole('button', {name: 'Approve as Ada Two'}).click();
 await nobody.getByText('It signs in as Ada Two in a few seconds.', {exact: true}).waitFor(); await tvShots(nobody, 'f-tv-approved'); assert.equal(await tvIn(tv), true);
+// Anything but 6 digits after code= is let go without a word: the page asks for the code, and the address keeps none of it.
+const stranger = await open();
+for (const bad of ['12345', '1234567', '12a456', '']) {
+  await stranger.goto(`${BASE}/h/${hubCode}/web/#/quickconnect?code=${bad}`); await stranger.getByRole('heading', {name: 'Sign in a device'}).waitFor();
+  assert.equal(await stranger.getByLabel('Code from the device').inputValue(), ''); assert.match(stranger.url(), /#\/quickconnect$/); assert.equal(await stranger.locator('.warn').count(), 0);
+}
+// The code from a link outlasts a sign-in: signed out, then the manager signs in on the page, and the code is still the one asked.
+tv = await tvAsks(); await stranger.goto(tvLink(tv)); await stranger.getByRole('heading', {name: 'Sign this device in', exact: true}).waitFor(); assert.ok(!stranger.url().includes(tv.Code));
+await stranger.getByRole('button', {name: 'Run this hub? Sign in'}).click(); await stranger.getByLabel('Hub code').fill(hubCode); await stranger.getByLabel('Password').fill('correct horse');
+await stranger.getByRole('button', {name: 'Sign in', exact: true}).click(); await stranger.getByRole('heading', {name: 'Sign this device in as…'}).waitFor();
+await stranger.getByText(`A device is asking to sign in with the code ${tv.Code.slice(0, 3)} ${tv.Code.slice(3)}.`, {exact: true}).waitFor(); assert.equal(await tvIn(tv), false);
+await stranger.getByRole('radiogroup', {name: 'Who the device is for'}).getByRole('radio').first().check(); await stranger.getByRole('button', {name: 'Approve as Ada'}).click();
+await stranger.getByText('It signs in as Ada in a few seconds.', {exact: true}).waitFor(); assert.equal(await tvIn(tv), true);
 
 // Add row's "Another picked row" adds one more place on every Home: the hub's, a group's, a person's as their manager sees it and as
 // they see it. Saved with the ones that were there (`right-now` is on a Home that does not hold it: src/data.ts, withNow), and shown,

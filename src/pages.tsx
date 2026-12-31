@@ -3198,7 +3198,8 @@ export function TvGate({live, toast, hub, person, tv, given}: {live: Live; toast
     <div className="stack center"><Avatar name={person.name} avatar={person.avatar} size={84}/><h1>Sign this device in as {person.name}?</h1>{lead}</div>
     {circlePick(person.name)}
     {said}
-    <button className="primary big" disabled={busy}>Approve as {person.name}</button>
+    {/* Ready for the one tap that approves it (never approved by itself). */}
+    <button className="primary big" disabled={busy} autoFocus>Approve as {person.name}</button>
     <button type="button" className="ghost big" onClick={() => {setOther(true); setError('');}}>Someone else</button>
   </form>;
   // Someone else, or nobody signed in here: whoever it is for, by their name and password for this site.
