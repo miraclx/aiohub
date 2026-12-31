@@ -7,7 +7,8 @@ Newest first. Dates are the commit dates on `main`.
 - **A tidier TV title page.** On TVs, seasons now read as a line of names instead of tall posters, so the episodes sit right
   below them. Trailers is a round button like Mark watched and Favourite, saying its name when you’re on it. The gaps
   between the buttons are even, the IMDb, TMDB and TVDB links are gone from title and person pages (on a TV they open a
-  website the remote can’t use), and “From the start” reads centred beside “Resume from”. [On a TV](docs/apps.md#on-a-tv).
+  website the remote can’t use), “Resume from” and “From the start” read like the season names (the chosen one grey, the other just words). Above a
+  version list, the Details button is gone, and a Home row no longer adds a small “Movies” or “Shows” after its name. [On a TV](docs/apps.md#on-a-tv).
 - **Two settings on in the AIOStreams apps.** Your hub now turns these on for everyone: the big picture at the top of Home follows
   the poster you’re on, rather than taking turns through the row, and Play starts the top stream straight away. Holding OK on the
   remote, or “Choose a version” in a poster’s menu, still opens the full list. Anyone can change either one in the app’s settings,

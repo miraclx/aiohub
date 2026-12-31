@@ -496,8 +496,9 @@ html[data-tv] [data-ui="version"] [aria-haspopup="menu"] {
   display: none !important;
 }
 /* "Resume from 21:36 / From the start" above the versions: a choice of where the version you pick starts. The app draws
-   it as two halves of one bar, which reads like tabs. On TVs: two buttons of their own, apart; the chosen one a quiet
-   grey with a tick (like the chosen subtitle), the other outlined. A size up (they were 32 px high with 14 px words). */
+   it as two halves of one bar, which reads like tabs. On TVs: two buttons of their own, apart, drawn like the season
+   pills: the chosen one a quiet grey, the other words only, white in focus. One sign for chosen, as everywhere else
+   (owner, 31 Dec: a tick as well was two signs for one thing). A size up (they were 32 px high with 14 px words). */
 html[data-tv] [data-ui="versions-start"] {
   display: flex !important;
   justify-content: flex-start;
@@ -506,22 +507,14 @@ html[data-tv] [data-ui="versions-start"] {
   background: none !important;
 }
 html[data-tv] [data-ui="versions-start"] button {
-  position: relative;
   min-height: 2.75rem;
-  padding-inline: 2.25rem;
+  padding-inline: 1.25rem;
   font-size: 1.0625rem;
 }
 html[data-tv] [data-ui="versions-start"] button:not(.bg-white):not(:focus-visible) {
   background-color: transparent !important;
-  box-shadow: inset 0 0 0 0.0625rem rgb(255 255 255 / 0.35) !important;
-  color: rgb(255 255 255 / 0.85) !important;
-}
-/* The tick sits in the chosen one's own start padding, and both have the same room on each side: choosing one never
-   changes either button's size, and each one's words stay centred. */
-html[data-tv] [data-ui="versions-start"] button.bg-white::before {
-  content: "\2713";
-  position: absolute;
-  inset-inline-start: 0.875rem;
+  box-shadow: none !important;
+  color: var(--muted) !important;
 }
 html[data-tv] [data-ui="version-badge"] {
   font-size: 1rem;
@@ -978,4 +971,22 @@ html[data-tv] [data-ui="season-poster"]:focus-visible {
 }
 html[data-tv] [data-ui="season-poster"]:focus-visible [data-ui="season-name"] {
   color: var(--tv-on-fill);
+}
+
+/* ---------- Versions ---------- */
+
+/* "Details" above a version list opened away from the title page (held Play on Home, "Choose a version"): on a TV, Back
+   and OK on the same poster reach that page in as many presses, and the button is one more stop before the versions
+   (owner, 31 Dec). */
+html[data-tv] [data-ui="versions-action"][data-name="details"] {
+  display: none !important;
+}
+
+/* ---------- Home rows ---------- */
+
+/* The small "Movies", "Shows" or "Collections" after a library row's name: on a TV it mostly repeats the name ("Recommended
+   Movies Movies"), and a row that mixes films and shows carries none anyway (owner, 31 Dec). The tag has no hook of its
+   own; it is the one span in the row title's link, beside the chevron's svg. */
+html[data-tv] [data-ui="media-row-title"] a > span {
+  display: none !important;
 }
