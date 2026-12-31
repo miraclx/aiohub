@@ -1523,6 +1523,26 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 
 ## Notifications
 
+### L-NT-01 An iPhone holds a 'normal' notification until a 'high' one wakes it
+- Tags: notifications, limits
+- Seen: on 31 Dec the hub sent the owner's own lines on time, and his iPhone showed them an hour or more late, or never. A Strand
+  player on his Mac sat paused from 23:42 on 30 Dec to 11:28, reporting every ten seconds (about 360 requests an hour, over 4,000 in all).
+  Its line ("has been paused for 2 hours") went at 01:45, two hours in as D-NT-2 says, and the push service took it; it never showed.
+  He crossed 80% of his 16,000 about 16:19 by the hour counts; the near line went at the next look, 16:30 (83%), the busy line at
+  17:15 (the first look half an hour after the last play report, 16:42), his reached line and the manager's line about him at 17:30.
+  The phone showed near, busy and both reached lines together at 17:30. Every one of his own lines went at urgency 'normal'; the
+  manager's line went at 'high', and it is the one that came on time. The paused line was kept an hour at the push service, so it ran
+  out before anything woke the phone.
+- Evidence: notes_sent and the sign-ins' devices (both Home Screen apps on an iPhone, Apple's push service), 31 Dec; the owner's
+  phone.
+- Confidence: measured, one evening and one night, one phone; that Apple holds 'normal' while the phone sleeps is inferred from it.
+- Not the cause: the counts (written within 20 requests or 25 seconds: requests.ts, SAVE_AT, QUIET), nor the paused-player rule, nor
+  the busy rule (quiet overnight on purpose: a player was reporting, and that is the paused line's).
+- Led to: a member's limit lines, a left player's line, apps busy while nothing plays, and the last-play warning go at urgency
+  'high', as the manager's Needs a look lines do. The look itself still comes every 15 minutes (needs.ts, EVERY), so a line goes
+  within 15 minutes of becoming true.
+- Code: `worker/members.ts` (deliveryOf), `worker/needs.ts`, `worker/front.ts` (lastPlayed), `tests/api.test.mjs`
+
 ### D-NT-1 Notifications go to the device itself (Web Push), built in; an ntfy address is an extra place they also go
 - Decided: 9 Dec, by the owner.
 - Reason: ntfy asked the manager to install an app and subscribe to a topic before the hub could tell them anything, and a member had

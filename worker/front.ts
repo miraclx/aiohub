@@ -569,7 +569,7 @@ async function lastPlayed(env: Env, hub: string, seat: Seat, item: string, title
   if (!(length > 0)) return;
   const got = await used(env, hub, seat.person), left = seat.limit + got.extra - got.count, need = LEAD_RATE * Math.min(Math.max(0, length - position), untilReset(Math.floor(when / 1000))) / 60;
   if (!lastPlay(need, left)) return;
-  await pushTo(env, hub, seat.person, {...lastPlayNote(title), ttl: 3600, urgency: 'normal'}, undefined, 'last', {key: `last ${item} ${started}`});
+  await pushTo(env, hub, seat.person, {...lastPlayNote(title), ttl: 3600, urgency: 'high'}, undefined, 'last', {key: `last ${item} ${started}`});
 }
 /* The last screen you used wins (learned:D-PB-1, owner 14 Dec). Where someone is in a title is the last thing they did with it, so the
    title (its row here, Trakt, their own server) follows the screen that last acted on it (plays.screen: a start, a play moving, a pause

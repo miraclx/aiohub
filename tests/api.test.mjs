@@ -3414,6 +3414,41 @@ test('29 Dec replayed: the morning’s busy app said from 00:30, the paused Stra
   assert.deepEqual(hub.said.filter(one => one >= '17'), [...quarters([17, 15], [19, 0], 'paused'), '19:30 paused']);
   assert.deepEqual(hub.told.filter(one => one >= '17'), ['19:45 limit']);
 });
+test('31 Dec replayed (learned:L-NT-01): a Strand player left paused twelve hours overnight told two hours in, near told at the first look past 80%, the busy apps at the first look half an hour after the last report, each at urgency high', async () => {
+  const {busyOf, BUSY_FOR, BUSY_LONG} = await bundled("export {busyOf, BUSY_FOR, BUSY_LONG} from './src/data';");
+  const {linesOf, pick, deliveryOf} = await bundled("export {linesOf, pick, deliveryOf} from './worker/members';");
+  // The owner's hours that day (requests_people), a limit of 16,000 (the default 40% of 40,000), each hour taken as even within itself.
+  const HOURS = [533, 358, 359, 375, 357, 361, 369, 357, 366, 356, 355, 763, 446, 664, 2352, 3490, 2954, 1908, 0, 0, 0, 0, 0, 0], LIMIT = 16000;
+  const day = Date.UTC(2026, 11, 31) / 1000, T = (h, m = 0, s = 0) => day + h * 3600 + m * 60 + s, fmt = t => new Date(t * 1000).toISOString().slice(11, 16);
+  const countAt = t => {const into = t - day, h = Math.floor(into / 3600); return HOURS.slice(0, h).reduce((a, b) => a + b, 0) + HOURS[h] * (into - h * 3600) / 3600;};
+  const hoursAt = t => {const into = t - day, h = Math.floor(into / 3600); return {now: HOURS[h] * (into - h * 3600) / 3600, last: h >= 1 ? HOURS[h - 1] : 0, before: h >= 2 ? HOURS[h - 2] : 0, at: t};};
+  // Strand on the Mac, paused at 23:41:57 the night before and stopped at 11:28:47: a report every ten seconds, noted every ten minutes.
+  const since = T(-1, 41, 57), stopped = T(11, 28, 47), heardAt = t => since + Math.floor((Math.min(t, stopped) - since) / 600) * 600;
+  // Its sittings as heard (any sitting heard from is a play of theirs for the busy rule): the pause, then two more on Strand and one on
+  // AIOStreams Desktop, the last report 16:41:57.
+  const SAT = [[T(-1, 4, 26), stopped], [T(11, 31, 9), T(13, 24, 47)], [T(13, 24, 57), T(16, 41, 57)], [T(14, 56, 55), T(14, 59, 47)]];
+  let kept = {}; const told = [];
+  for (let t = T(0, 0, 45); t <= T(18, 0); t += 900) {
+    const heard = heardAt(t), players = t < stopped ? [{device: 'Strand · Mac', since, heard, reports: (heard - since) / 10}] : [];
+    const plays = SAT.filter(([a]) => a <= t).map(([, b]) => ({updated: Math.min(t, b)})), hours = hoursAt(t), pace = busyOf(hours, plays, BUSY_FOR);
+    const got = pick(linesOf({id: 'p', count: Math.round(countAt(t)), limit: LIMIT, needs: [], players, ...(pace ? {busy: {pace, long: busyOf(hours, plays, BUSY_LONG) > 0, devices: ['Strand · Mac', 'Nuvio · Mac']}} : {})}, t), kept, t); kept = got.kept;
+    told.push(...got.send.map(line => [fmt(t), line.kind, line.body.split('. ')[0], deliveryOf(line.kind).urgency]));
+  }
+  // The pause told once, two hours in (at the pace it kept, 8,600 to the reset of 15,500 left: by LONG, not the limit's rule); 80% crossed
+  // about 16:19 and told at 16:30, at 83%; the busy apps at 17:15; reached at 17:45 by even hours (17:30 on the day, the hour's front
+  // heavier). Each at urgency high: an iPhone held the 'normal' ones until the manager's 'high' line woke it at 17:30.
+  assert.deepEqual(told, [
+    ['01:45', 'paused', 'Strand on your Mac has been paused for 2 hours', 'high'],
+    ['16:30', 'near', 'You’ve used 83% of today’s limit, with 17% left.', 'high'],
+    ['17:15', 'paused', 'Your apps are busy while nothing plays', 'high'],
+    ['17:45', 'limit', 'You’ve reached today’s limit', 'high']]);
+  assert.ok(countAt(T(16, 15, 45)) < LIMIT * 0.8 && countAt(T(16, 30, 45)) >= LIMIT * 0.8, 'near at the first look past 80%');
+  // Overnight the busy rule stays quiet on purpose: the paused player was heard every ten minutes (a play of theirs), at 6 a minute.
+  assert.equal(busyOf(hoursAt(T(3, 0, 45)), SAT.filter(([a]) => a <= T(3)).map(([, b]) => ({updated: Math.min(T(3, 0, 45), b, heardAt(T(3, 0, 45)))})), BUSY_FOR), 0);
+  // The kinds that are no call to act now stay 'normal', and a day at the push service.
+  assert.deepEqual(['trakt', 'silent', 'refused'].map(deliveryOf), Array(3).fill({ttl: 86400, urgency: 'normal'}));
+  assert.deepEqual([deliveryOf('near'), deliveryOf('limit'), deliveryOf('paused')], [{ttl: 21600, urgency: 'high'}, {ttl: 21600, urgency: 'high'}, {ttl: 3600, urgency: 'high'}]);
+});
 test('a member is told on their devices: nearing their limit, then reaching it, each once that day, to the devices with that kind on, never while they or their group are paused; their manager’s lines go only to the manager', async () => {
   const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, pushed = () => fake.pushed ?? [], day = new Date().toISOString().slice(0, 10);
   const step = async () => {sql(`UPDATE rows_cache SET at = at - 1000 WHERE hub = '${hubId}' AND kind = 'needs'`); assert.equal((await fetch(`${BASE}/api/__test/step?name=needs`, {method: 'POST'})).status, 200);};
@@ -3426,19 +3461,19 @@ test('a member is told on their devices: nearing their limit, then reaching it, 
     assert.equal((await guest('PUT', '/api/push', phone.json)).status, 200); assert.equal((await laptop.ask('PUT', '/api/push', laptopDevice.json)).status, 200);
     assert.equal((await laptop.ask('PUT', '/api/push/off', {off: ['near', 'not-a-kind']})).status, 200); assert.deepEqual((await laptop.ask('GET', '/api/state')).body.hub.push.off, ['near']);
     assert.equal((await owner('PUT', '/api/push/off', {off: ['near']})).status, 400, 'the manager’s kinds are their own (src/data.ts, HUB_KINDS), and need a device of theirs here');
-    const opened_ = (from, device, end) => pushed().slice(from).filter(one => one.path.endsWith(end)).map(one => ({said: JSON.parse(opened(one.body, device).text), ttl: one.headers.ttl}));
+    const opened_ = (from, device, end) => pushed().slice(from).filter(one => one.path.endsWith(end)).map(one => ({said: JSON.parse(opened(one.body, device).text), ttl: one.headers.ttl, urgency: one.headers.urgency}));
     const start = pushed().length; let from = start; sql(`INSERT INTO requests_people (day, hub, person, count, extra) VALUES ('${day}', '${hubId}', 'ada', 820, 0) ON CONFLICT DO UPDATE SET count = 820, extra = 0`);
     // Her group paused (the hub's one rule: worker/util.ts, pausedOf), then she herself: nothing either way, and nothing kept, so she is
     // told once it is over.
     sql(`UPDATE groups SET data = json_set(data, '$.paused', json('true')) WHERE hub = '${hubId}' AND id = '${grp}'`); await step();
     sql(`UPDATE groups SET data = json_remove(data, '$.paused') WHERE hub = '${hubId}' AND id = '${grp}'; UPDATE people SET paused = 1 WHERE hub = '${hubId}' AND id = 'ada'`); await step();
     assert.equal(pushed().length, from, 'not while she or her group is paused'); sql(`UPDATE people SET paused = ${wasPaused} WHERE hub = '${hubId}' AND id = 'ada'`); await step();
-    assert.deepEqual(opened_(from, phone, '/ada-member-phone'), [{said: {title: 'Daily Limit', body: 'You’ve used 82% of today’s limit, with 18% left.', open: '#/me/you'}, ttl: '21600'}]);
+    assert.deepEqual(opened_(from, phone, '/ada-member-phone'), [{said: {title: 'Daily Limit', body: 'You’ve used 82% of today’s limit, with 18% left.', open: '#/me/you'}, ttl: '21600', urgency: 'high'}], 'at urgency high, so a sleeping phone shows it as sent (learned:L-NT-01)');
     assert.deepEqual(opened_(from, laptopDevice, '/ada-member-laptop'), [], 'turned off on the laptop');
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once that day');
     sql(`UPDATE requests_people SET count = 1000 WHERE hub = '${hubId}' AND person = 'ada' AND day = '${day}'`); await step();
     const reached = [...opened_(from, phone, '/ada-member-phone'), ...opened_(from, laptopDevice, '/ada-member-laptop')];
-    assert.equal(reached.length, 2, 'both devices have it on'); for (const one of reached) assert.match(one.said.body, /^You’ve reached today’s limit\. Plays start again in (under an hour|about an hour|about \d{1,2} hours)\.$/);
+    assert.equal(reached.length, 2, 'both devices have it on'); assert.deepEqual(reached.map(one => one.urgency), ['high', 'high']); for (const one of reached) assert.match(one.said.body, /^You’ve reached today’s limit\. Plays start again in (under an hour|about an hour|about \d{1,2} hours)\.$/);
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once that day');
     // Add 10% today (1,000 to 1,100): at 90% of the new whole, told at once what is left (the phone alone: near is off on the laptop);
     // at 1,100, reached again on both, with what was added; then nothing more without another raise (learned:D-NT-9).
@@ -3451,7 +3486,7 @@ test('a member is told on their devices: nearing their limit, then reaching it, 
     // Trakt refusing her account (noted by worker/trakt.ts, ACCOUNT_REFUSED, as a call of hers is answered 423): told on her devices,
     // once; never the manager (learned:D-ST-2).
     sql(`INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('${hubId}', 'ada', 'trakt-refused', unixepoch(), '{"status":423}') ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items`); await step();
-    const locked = {said: {title: 'Trakt', body: 'Trakt isn’t taking your plays: your Trakt account is locked.', open: '#/me/accounts'}, ttl: '86400'};
+    const locked = {said: {title: 'Trakt', body: 'Trakt isn’t taking your plays: your Trakt account is locked.', open: '#/me/accounts'}, ttl: '86400', urgency: 'normal'};
     assert.deepEqual([...opened_(from, phone, '/ada-member-phone'), ...opened_(from, laptopDevice, '/ada-member-laptop')], [locked, locked]);
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once');
     // Her lines went to her devices alone; the manager's own lines (with nowhere to go: no device, no address) went nowhere.
@@ -3471,7 +3506,7 @@ test('a member is told when a player of theirs sits paused and still reporting o
     INSERT INTO requests_people (day, hub, person, count, extra) VALUES ('${day}', '${hubId}', 'ada', 900, 0)`);
   const phone = deviceFor('ada-paused-phone'), laptopDevice = deviceFor('ada-paused-laptop'), laptop = madeSignIn({hub: hubId, person: 'ada'});
   // Only this kind's (her 90% has a line of its own).
-  const said = (from, device, end) => pushed().slice(from).filter(one => one.path.endsWith(end)).map(one => ({said: JSON.parse(opened(one.body, device).text), ttl: one.headers.ttl})).filter(one => one.said.title === 'Your Apps');
+  const said = (from, device, end) => pushed().slice(from).filter(one => one.path.endsWith(end)).map(one => ({said: JSON.parse(opened(one.body, device).text), ttl: one.headers.ttl, urgency: one.headers.urgency})).filter(one => one.said.title === 'Your Apps');
   // Her Mac's player, paused an hour ago, heard a minute ago, a report every ten seconds in this pause (354): asleep, a report a
   // wake (pace 1), then as Strand's player screen does (pace 90: api.ts, sittingsOf, OFTEN). At 360 an hour her last 100 go in under 17
   // minutes: told, unless the day starts again sooner (the test run in its last minutes: nothing, as the rule says; under 2 hours left,
@@ -3488,7 +3523,7 @@ test('a member is told when a player of theirs sits paused and still reporting o
     sql(`UPDATE sittings SET pace = 90 WHERE hub = '${hubId}' AND item = 'paused-film'; UPDATE groups SET data = json_set(data, '$.paused', json('true')) WHERE hub = '${hubId}' AND id = '${grp}'`); from = pushed().length; await step();
     assert.deepEqual(said(from, phone, '/ada-paused-phone'), [], 'not while her group is paused');
     sql(`UPDATE groups SET data = json_remove(data, '$.paused') WHERE hub = '${hubId}' AND id = '${grp}'`); from = pushed().length; await step();
-    assert.deepEqual(said(from, phone, '/ada-paused-phone'), fires ? [{said: {title: 'Your Apps', body: 'Strand on your Mac has been paused for 1 hour. Leave the player to save your daily limit; you’ll pick up where you left off.', open: '#/me/connect'}, ttl: '3600'}] : []);
+    assert.deepEqual(said(from, phone, '/ada-paused-phone'), fires ? [{said: {title: 'Your Apps', body: 'Strand on your Mac has been paused for 1 hour. Leave the player to save your daily limit; you’ll pick up where you left off.', open: '#/me/connect'}, ttl: '3600', urgency: 'high'}] : []);
     assert.deepEqual(said(from, laptopDevice, '/ada-paused-laptop'), [], 'turned off on the laptop');
     assert.ok(pushed().slice(from).every(one => one.path.includes('/ada-paused-')), 'hers alone');
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once while it stays');
@@ -3500,7 +3535,7 @@ test('a member is told when a player of theirs sits paused and still reporting o
     sql(`INSERT INTO plays (hub, person, item, title, duration, device, playing, updated) VALUES ('${hubId}', 'ada', 'stuck-film', 'Stuck Film', 7200, 'Infuse · iPad', 1, ${time - 20});
       INSERT INTO sittings (hub, person, item, started, device, position, playing, paused, since, updated, parts, reports, pace, still) VALUES ('${hubId}', 'ada', 'stuck-film', ${time - 4 * 3600}, 'Infuse · iPad', 600, 1, 0, ${time - 4 * 3600}, ${time - 20}, '0-600', 1080, 60, ${time - 3 * 3600})`);
     from = pushed().length; await step();
-    assert.deepEqual(said(from, phone, '/ada-paused-phone'), [{said: {title: 'Your Apps', body: 'Infuse on your iPad has been stopped at the same spot for 3 hours. Leave the player to save your daily limit; you’ll pick up where you left off.', open: '#/me/connect'}, ttl: '3600'}]);
+    assert.deepEqual(said(from, phone, '/ada-paused-phone'), [{said: {title: 'Your Apps', body: 'Infuse on your iPad has been stopped at the same spot for 3 hours. Leave the player to save your daily limit; you’ll pick up where you left off.', open: '#/me/connect'}, ttl: '3600', urgency: 'high'}]);
     assert.equal(notes().filter(one => one.key === `paused Infuse · iPad ${time - 3 * 3600}`).length, 1);
     from = pushed().length; await step(); assert.equal(pushed().length, from, 'once while it stays');
   } finally {

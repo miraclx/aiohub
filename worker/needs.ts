@@ -30,7 +30,7 @@ import {HUB_OWNER} from './native';
 import {NOTIFY, send} from './failover';
 import {needsNow} from './api';
 import type {Usage} from './api';
-import {linesOf, pick} from './members';
+import {deliveryOf, linesOf, pick} from './members';
 import type {Told as MembersTold} from './members';
 import {pushTo} from './push';
 import {hubKindOf} from '../src/data';
@@ -69,8 +69,8 @@ export async function needsTold(site: Env, time = Date.now()): Promise<boolean> 
     const lines = usage.filter(one => members.has(one.id)).flatMap(one => linesOf({...one, needs: needs.filter(need => need.person.id === one.id).map(need => need.key)}, at));
     const chosen = pick(lines, kept.members ?? {}, at), sent = chosen.send.slice(0, MEMBER_SENDS);
     for (const line of chosen.send.slice(MEMBER_SENDS)) {delete chosen.kept.told[`${line.person} ${line.key}`]; delete chosen.kept.last[`${line.person} ${line.kind}`];}
-    // (The limits' kept six hours, a paused player's one: arriving later, it may be long closed and the line no longer true.)
-    for (const line of sent) await pushTo(env, hub.id, line.person, {title: line.title, body: line.body, open: line.open, ttl: line.kind === 'near' || line.kind === 'limit' ? 6 * 3600 : line.kind === 'paused' ? 3600 : DAY, urgency: 'normal'}, undefined, line.kind, {key: line.key});
+    // (Each kind as members.ts, deliveryOf, has it: the limits and a left player's 'high', so the device shows them as sent.)
+    for (const line of sent) await pushTo(env, hub.id, line.person, {title: line.title, body: line.body, open: line.open, ...deliveryOf(line.kind)}, undefined, line.kind, {key: line.key});
     const keep = Object.keys(chosen.kept.told).length || Object.keys(chosen.kept.last).length ? {members: chosen.kept} : {};
     await env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub.id, HUB_OWNER, NEEDS, at, JSON.stringify({told, ...keep})).run();
   }

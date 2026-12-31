@@ -20,6 +20,11 @@ Newest first. Dates are the commit dates on `main`.
 - **AIO TV 1.0.1 on every hub.** The card you’re on stays bright, the track that’s on has one quiet mark, buttons say which is
   the main one, menus open in place with headings at TV size, and the side menu sits inside the TV’s safe edge. [What’s new in
   AIO TV](https://github.com/miraclx/aio-tv/blob/main/CHANGELOG.md).
+- **Limit notifications arrive when they’re sent.** Your own “You’ve used 80% of today’s limit”, “You’ve reached today’s limit”,
+  a player left paused, apps busy while nothing plays, and “likely your last play today” now wake your phone, as the manager’s
+  Needs a look notifications always have. Before, an iPhone could hold them until something else woke it: one evening the 80%
+  warning came an hour late, together with the limit itself, and a player left paused overnight was never shown at all.
+  [Notifications](docs/first-day.md#notifications). learned:L-NT-01.
 - **Choose your hub’s TV look.** **Hub → General** has a new **TV look**: how the AIOStreams apps look on a TV signed in to your
   hub. Every hub starts on AIO TV, made for remotes, and the page names its release. Turn it **Off** for the app’s own look, or
   take a stylesheet **From an address**: the hub fetches it as you save it, up to 100 KB, and **Fetch again** brings in a change.

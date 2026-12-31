@@ -96,6 +96,14 @@ export function linesOf(person: Facts, time: number): Line[] {
      to its end, so it is their last of the day. No limit, or past it already: nothing (the gate says so then). */
 export const lastPlay = (need: number, left: number) => left > 0 && need >= left;
 export const lastPlayNote = (title: string) => ({title: 'Daily Limit', body: `${title || 'This'} is likely your last play today. Your daily limit runs out while it plays, and it still plays to the end.`, open: '#/me/you'});
+/* How each kind goes to the push service (needs.ts): how long it may wait there for the device (`ttl`, seconds), and how soon it should
+   wake one (`urgency`, RFC 8030). The two limits and `paused` (a left player, apps busy while nothing plays) are about requests going now,
+   so they go 'high', as the manager's Needs a look lines do (failover.ts, PUSHED): an iPhone holds a 'normal' one until something else
+   wakes it. On 31 Dec (learned:L-NT-01) the owner's near line, sent 16:30, and busy line, sent 17:15, showed at 17:30 beside the
+   manager's 'high' reached line, and the paused line sent at 01:45 never showed: its hour at the push service ran out first. The limits
+   wait six hours, `paused` an hour (told later, the player may be closed: learned:D-NT-2); the others, a day at 'normal'. */
+export const deliveryOf = (kind: Line['kind']): {ttl: number; urgency: 'normal' | 'high'} =>
+  kind === 'near' || kind === 'limit' ? {ttl: 6 * 3600, urgency: 'high'} : kind === 'paused' ? {ttl: 3600, urgency: 'high'} : {ttl: DAY, urgency: 'normal'};
 /* What is kept between looks, by person and key (`told`) and by person and kind (`last`). */
 export interface Told {told: Record<string, number>; last: Record<string, number>}
 /* Which of `lines` to send now, and what is kept after: a line already told while it stays is not sent again; nor is a kind sent within a
