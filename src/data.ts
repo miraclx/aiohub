@@ -2135,10 +2135,11 @@ export const playsAnywhere = (hub: Playing, groups: readonly {id: string; settin
   const at = (...levels: (Overrides | undefined)[]) => playingOf(hub, {sources: levels.reduce<string[]>((was, level) => level?.sources ?? was, hub.defaults.sources), debrid: levels.reduce<string>((was, level) => level?.debrid ?? was, hub.defaults.debrid)}).length > 0;
   return at() || groups.some(group => at(group.settings)) || people.some(person => at(groups.find(group => group.id === person.groupId)?.settings, person.settings));
 };
-/* Said when nothing can play: to whoever runs the hub, where they put it right, and to anyone else, as the manager's to do (worker/api.ts,
-   sync). The hub's own line on Needs a look says the first (hubNeedsOf). */
+/* Said when nothing can play: to whoever runs the hub, where they put it right; to anyone else only that the hub isn't ready, with no
+   word of debrid or sources, which are the manager's alone (owner, 31 Dec: "why tell members about debrid? tmi"; worker/api.ts, sync).
+   The hub's own line on Needs a look says the first (hubNeedsOf). */
 export const NOTHING_PLAYS = 'Nothing can play yet. Connect a debrid account under Hub, Sources, or add a source there by its link.';
-export const NOTHING_PLAYS_OTHERS = 'Nothing can play yet. The manager needs to connect a debrid account or add a source.';
+export const NOTHING_PLAYS_OTHERS = 'Nothing can play yet. Your hub is still being set up.';
 /* What each source did for the hub, as Hub, Sources shows it on each one that is on (worker/found.ts, sourcesFound; learned:D-AD-4,
    D-AD-5): per source id, the plays and downloads it found (`found`), of those the ones no other source had (`only`), and on the
    lookups of a title's versions, how many it was asked on, had streams on, failed on, and was said to have timed out on (`late`);

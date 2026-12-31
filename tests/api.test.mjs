@@ -639,12 +639,12 @@ test('New link: the manager replaces a person’s invite link; the old one opens
   assert.equal((await client()('POST', '/api/join', {token: link, password: 'chosen again'})).status, 200);
   assert.ok(!JSON.stringify((await owner('GET', '/api/state')).body).includes(link), 'the link rides only in sign-in details, one person at a time');
 });
-test('what only the manager can fix (nothing that can play: a debrid account or a source to add under Hub, Sources, which only they can open) is said to a person as the manager’s to do', async () => {
+test('what only the manager can fix (nothing that can play: a debrid account or a source to add under Hub, Sources, which only they can open) is said to anyone else only as the hub being set up, with no word of debrid or sources', async () => {
   // No debrid account connected, and only the built-in sources, which play through one (learned:D-AD-6).
   const was = sql("SELECT json_extract(data, '$.services') AS services FROM hubs")[0].services; sql("UPDATE hubs SET data = json_set(data, '$.services', json('[]'))");
   try {
     assert.deepEqual((await owner('POST', '/api/sync', {})).body, {state: 'nothing-plays', message: 'Nothing can play yet. Connect a debrid account under Hub, Sources, or add a source there by its link.'});
-    assert.deepEqual((await guest('POST', '/api/sync', {})).body, {state: 'nothing-plays', message: 'Nothing can play yet. The manager needs to connect a debrid account or add a source.'});
+    assert.deepEqual((await guest('POST', '/api/sync', {})).body, {state: 'nothing-plays', message: 'Nothing can play yet. Your hub is still being set up.'});
     assert.equal(fake.creates, 0, 'nothing is made on a server while nothing can play');
   } finally {sql(`UPDATE hubs SET data = json_set(data, '$.services', json('${was}'))`);}
 });

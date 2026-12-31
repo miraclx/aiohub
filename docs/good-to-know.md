@@ -143,8 +143,13 @@ then their setup under **Hub → General → Advanced**. It goes away the next t
 <a id="nothing-can-play"></a>
 ### Nothing can play yet. Connect a debrid account under Hub, Sources, or add a source there by its link.
 For the manager: no debrid account is connected, and no source that plays without one is on, so nothing plays for anyone. Connect
-an account, or add a source by its link, under **Hub → Sources**. Everyone else is told the manager needs to.
+an account, or add a source by its link, under **Hub → Sources**. Everyone else is told only that the hub is still being set up.
 [Where it plays from](sources.md#debrid-accounts)
+
+<a id="hub-being-set-up"></a>
+### Nothing can play yet. Your hub is still being set up.
+Your manager hasn’t finished choosing where your hub plays from. Titles play once they have, with nothing for you to do. If it
+lasts, let them know.
 
 <a id="trakt-app-refused"></a>
 ### Trakt is refusing the hub’s Trakt app. Check its keys on trakt.tv.

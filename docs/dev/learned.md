@@ -4898,9 +4898,10 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     off; a variant turns them on only for a level with a key of its own (native.ts, patch, differences). Each person's record of the
     sources on for them leaves the built-ins out without a key (sourcesOn), so Sources counts no lookups for them.
   - With none, nothing is made on a server and a sync answers `nothing-plays`: "Nothing can play yet. Connect a debrid account under
-    Hub, Sources, or add a source there by its link.", to anyone else "Nothing can play yet. The manager needs to connect a debrid
-    account or add a source." Setups made already are still kept in step first (a key just disconnected leaves them, and a source just
-    switched off goes off), then it is said. Needs a look says the first line on top, to Hub, Sources, and it is sent once as the
+    Hub, Sources, or add a source there by its link.", to anyone else "Nothing can play yet. Your hub is still being set up." (the
+    owner, the same day, of a first draft that named debrid and sources to members: "why tell members about debrid? tmi"). Setups
+    made already are still kept in step first (a key just disconnected leaves them, and a source just switched off goes off), then
+    it is said. Needs a look says the first line on top, to Hub, Sources, and it is sent once as the
     hub's other lines are.
   - The first-time setup's step is **Where do your streams come from?**: a debrid key, a source's link (read from its manifest before
     going on, then on for everyone), or both; one of them to go on.

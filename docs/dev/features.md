@@ -929,7 +929,7 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   always. With at least one source that can play for anyone (src/data.ts, playsAnywhere), the hub builds everyone's setups: with no
   key the AIOStreams setup holds no debrid service and every built-in is in it, off. With none, no setup is made, a sync answers
   `nothing-plays` ("Nothing can play yet. Connect a debrid account under Hub, Sources, or add a source there by its link."; anyone but
-  the manager: "Nothing can play yet. The manager needs to connect a debrid account or add a source."), and Needs a look says the
+  the manager, with no word of debrid or sources: "Nothing can play yet. Your hub is still being set up."), and Needs a look says the
   first, first, to Hub, Sources; setups already made are still kept in step (a key just disconnected leaves them) before it is said.
   The first-time setup's **Where do your streams come from?** takes a key, a source's link (read from its manifest before going on),
   or both. Every account has Disconnect, the last one too (it asks first and says what stops and what plays on); with others left,
