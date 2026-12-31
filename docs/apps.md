@@ -99,8 +99,9 @@ hub’s next update.
 
 Your hub’s TV look is yours to choose, under **Hub → General → TV look**. Every hub starts on **AIO TV**, and the page names the
 release it has. **Off** hands out no look, so TVs show the app’s own. **From an address** takes a stylesheet of your own: paste the
-https address of a CSS file, up to 100 KB, and the hub fetches it as you save it, then hands that copy to every app. Changed the
-file? **Fetch again** brings the change in. If a fetch ever fails, the hub keeps handing out the last copy that worked, and the
+https address of a CSS file, up to 100 KB, and the hub fetches it as you save it, then hands that copy to every app. Everything
+it uses has to be inside it, pictures and fonts as `data:` addresses: the look also dresses the app’s sign-in screen, so a sheet
+that loads anything from another address is turned away, with the line that does it. Changed the file? **Fetch again** brings the change in. If a fetch ever fails, the hub keeps handing out the last copy that worked, and the
 page says so. Whatever you choose, TVs show it within about five minutes.
 
 It shows whenever the app’s TV layout is on. On Android TV the app turns it on by itself. On a TV that opens the app in its web

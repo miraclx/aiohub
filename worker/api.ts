@@ -3,6 +3,7 @@
 import {AVATAR_GALLERY_URL, AVATAR_MANIFEST_MAX, AVATAR_SOURCES_MAX, isAvatarUrl} from '../src/avatars';
 import {SHEET_KIND, SHEET_MAX, VERSION as TV_VERSION, tagOf} from './tvlook';
 import type {TvLookKept} from './tvlook';
+import {outsideLine} from './sheetcheck';
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
 import type {LeadPlay, OwnNeed} from '../src/data';
@@ -2545,8 +2546,8 @@ async function setHostName(env: Env, who: Who, body: Body) {
 }
 /* The TV look under Hub, General (learned:D-TV-3; tvlook.ts): `look` 'aio-tv' (the default: nothing kept), 'off', or 'url' with `url`, an
    https address of a stylesheet. The address is fetched here, now, and never as an app asks (tvlook.ts, sheetOf): to SHEET_MAX bytes,
-   text/css or text/plain, within 10 s, with no redirects. A new address that can't be fetched is refused with what went wrong and
-   nothing changes. The address in use fetched again (Fetch again) and failing keeps the copy it has, and the hub says so (`failed`).
+   text/css or text/plain, within 10 s, with no redirects, loading nothing from outside itself (sheetcheck.ts, learned:D-TV-4). A new
+   address that can't be fetched or used is refused with what went wrong and nothing changes. The address in use fetched again (Fetch again) and failing keeps the copy it has, and the hub says so (`failed`).
    Written as that one field, and its copy as the hub's own in rows_cache, so nothing else of the hub is touched. */
 const tvLookShown = (kept: TvLookKept | undefined) => ({version: TV_VERSION, ...(kept?.off ? {off: true} : {}), ...(kept?.url ? {url: kept.url, at: kept.at, size: kept.size, ...(kept.failed ? {failed: kept.failed} : {})} : {})});
 function sheetAddress(value: unknown) {
@@ -2571,7 +2572,9 @@ async function sheetFetched(env: Env, address: string): Promise<{css: string} | 
   const body = await capped(res, SHEET_MAX).catch(() => undefined);
   if (body === undefined) return {message: 'Couldn’t reach that address just now.'};
   if (!body) return {message: `That stylesheet is over ${SHEET_MAX / 1024} KB, more than the hub hands out.`};
-  const css = new TextDecoder().decode(body).trim();
+  // A sheet that loads anything from outside it is refused (learned:D-TV-4): it styles the sign-in screen too. Lines as the file has them.
+  const text = new TextDecoder().decode(body), line = outsideLine(text), css = text.trim();
+  if (line) return {message: `This stylesheet loads something from another address (line ${line}), so it can’t be used: a look may only use what’s inside it.`};
   return css ? {css} : {message: 'That address sent an empty file.'};
 }
 async function setTvLook(env: Env, who: Who, body: Body) {

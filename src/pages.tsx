@@ -2427,7 +2427,7 @@ function TvLook({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
       <p className="muted">How the AIOStreams apps look on a TV signed in to this hub. AIO TV is made for remotes; see it at <a className="link" href={AIO_TV_PAGE} target="_blank" rel="noreferrer">aio-tv.miraclx.workers.dev</a>.</p></div></div>
     <div className="card settings">
       <Setting title="Look" hint={hint}><Segments label="TV look" value={picked} onChange={pick} options={[{value: 'aio-tv', label: 'AIO TV'}, {value: 'off', label: 'Off'}, {value: 'url', label: 'From an address'}]}/></Setting>
-      {picked === 'url' && <Setting column title="Stylesheet address" hint="An https address of a CSS file, up to 100 KB. The hub fetches it when you save it, and again only when you ask.">
+      {picked === 'url' && <Setting column title="Stylesheet address" hint="An https address of a CSS file, up to 100 KB, with everything it uses inside it: pictures and fonts as data: addresses. The hub fetches it when you save it, and again only when you ask.">
         <form className="field-row" onSubmit={event => {event.preventDefault(); if (changed && !busy) fetchFrom(typed, false);}}>
           <input type="text" inputMode="url" aria-label="Stylesheet address" placeholder="https://example.com/tv.css" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={draft} onChange={event => setDraft(event.target.value)}/>
           {changed && <button className="ghost small" disabled={busy}>{busy ? 'Fetching…' : 'Save'}</button>}

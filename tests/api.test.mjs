@@ -4214,6 +4214,47 @@ test('the TV look is the hub’s to choose (learned:D-TV-3): AIO TV with nothing
     sql(`UPDATE hubs SET data = json_remove(data, '$.tvLook') WHERE id = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'tv-css'`);
   }
 });
+/* A TV look loads nothing from outside itself (learned:D-TV-4; worker/sheetcheck.ts): it styles the sign-in screen too. Read as a
+   browser reads it, and again with its comments taken out; the first line that loads something is named. */
+test('a TV look that loads anything from outside it is refused, naming its line: @import, url() to anything but data:, escaped or split by a comment, image-set and @font-face; data: is taken; the built-in sheet loads nothing', async () => {
+  const {outsideLine} = await import('../worker/sheetcheck.ts');
+  for (const [sheet, line] of [
+    ['.a{color:red}\n@import "https://evil.example/more.css";', 2], ['@IMPORT url(more.css);', 1], ['.a{}\n\n@\\69mport "more.css";', 3], ['.a{}\n@im/**/port "more.css";', 2],
+    ['.a{}\n.b{background:url(https://evil.example/x.png)}', 2], ['.b{background:url("//evil.example/x")}', 1], ["\n.b{background:URL( 'https://evil.example/x' )}", 2],
+    ['.b{background:url(x.png)}', 1], ['.b{filter:url(#glow)}', 1], ['.b{background:url(\\22 data:x)}', 1],
+    ['.a{}\n.b{background:u\\72l(https://evil.example/x)}', 2], ['.b{background:\\75 rl(https://evil.example/x)}', 1],
+    ['.a{}\n\n.b{background:u/**/rl(https://evil.example/x)}', 3],
+    // A comment that a browser never reads as one can't hide what follows it, nor quoted text that holds a comment's opening.
+    ['.a{background:url(data:x/*)}\n.b{background:url(https://evil.example/x)}\n/* */', 2], ['.a{content:"/*"}\n.b{background:url(https://evil.example/x)} /* "*/', 2],
+    ['input[value^="a"]{background:url(https://evil.example/?a)}', 1],
+    ['.a{}\n.b{background:image-set("https://evil.example/x.png" 1x)}', 2], ['.b{background:-webkit-image-set("x.png" 1x, "data:image/png;base64,AA" 2x)}', 1],
+    ['@font-face{font-family:Mine;\n  src:url(https://evil.example/mine.woff2) format("woff2")}', 2],
+  ]) assert.equal(outsideLine(sheet), line, sheet);
+  for (const sheet of ['.a{background:url(data:image/png;base64,AAAA)}', '.a{background:url( "DATA:image/svg+xml,%3Csvg%3E" )}',
+    '@font-face{font-family:Mine;src:url(data:font/woff2;base64,AAAA) format("woff2"), local(Arial)}', '.a{background:image-set("data:x" 1x, url(data:y) type("image/png") 2x)}',
+    '.a{content:"url(https://x.example)"}[title="@import"]{color:red}', '/* from https://example.com */ .a{color:red}']) assert.equal(outsideLine(sheet), null, sheet);
+  // The built-in AIO TV sheet is held to the same, so a release that loads anything can't come in through tv:pull.
+  assert.equal(outsideLine(readFileSync(new URL('../worker/tv.css', import.meta.url), 'utf8')), null, 'worker/tv.css loads something from outside it');
+
+  // From an address: refused with the line, nothing changed; fetched again, the last good copy goes on and the page says why.
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, look = body => owner('PUT', '/api/hub/tv-look', body);
+  const stored = () => JSON.parse(sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data).tvLook;
+  const copy = () => sql(`SELECT items FROM rows_cache WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'tv-css'`)[0]?.items;
+  const SAID = 'This stylesheet loads something from another address (line 3), so it can’t be used: a look may only use what’s inside it.';
+  try {
+    fake.styleText = '.mine{background:url(data:image/png;base64,AAAA)}';
+    assert.equal((await look({look: 'url', url: 'https://css.example/tv.css'})).status, 200); assert.equal(copy(), fake.styleText);
+    const good = stored();
+    fake.styleText = '\n.mine{color:blue}\n@import url(https://evil.example/more.css);';
+    const refused = await look({look: 'url', url: 'https://css.example/other.css'}); assert.equal(refused.status, 400); assert.equal(refused.body.message, SAID);
+    assert.deepEqual(stored(), good); assert.equal(copy(), '.mine{background:url(data:image/png;base64,AAAA)}');
+    const again = await look({look: 'url', url: 'https://css.example/tv.css'}); assert.equal(again.status, 200); assert.equal(again.body.tvLook.failed.message, SAID);
+    assert.equal(stored().tag, good.tag); assert.equal(copy(), '.mine{background:url(data:image/png;base64,AAAA)}');
+  } finally {
+    fake.styleText = undefined;
+    sql(`UPDATE hubs SET data = json_remove(data, '$.tvLook') WHERE id = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'tv-css'`);
+  }
+});
 /* The pinned copy of aio-tv's sheet (scripts/tv-pull.mjs, learned:D-TV-3): worker/tv.css is a released version's tv.css under one first
    line naming it, as the pull script writes it; a bad tag, or a page in place of a sheet, is refused. Read offline: nothing is fetched. */
 test('the TV look is a pinned aio-tv release, as the pull script writes it, and the pull refuses a bad tag or a file that is no TV look', async () => {

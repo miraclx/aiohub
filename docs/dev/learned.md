@@ -5505,3 +5505,26 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   (setTvLook, sheetFetched), `src/pages.tsx` (TvLook), `src/data.ts`, `src/sample/fake.ts`, `tests/api.test.mjs`, `tests/run.sh`
   (STYLES_VIA)
 - Home: [dev/README.md](README.md#the-tv-look), [apps.md](../apps.md#on-a-tv).
+
+### D-TV-4 A TV look loads nothing from outside itself
+- Decided: 31 Dec, by the coordinator's brief, as security hardening of the TV look From an address (D-TV-3, amended), already live.
+- Reason: the hub hands the sheet to every AIOStreams app as its server's CSS, unchanged, and it styles the app's sign-in screen too.
+  A sheet that loads from elsewhere could tell another server what people type there (an attribute selector per keystroke, each
+  with its own `url()`), who opens the app and when, or bring in CSS the manager never saw. A look needs none of it: everything it
+  uses can sit inside it.
+- Rule:
+  - A sheet fetched from an address is refused when it loads anything from outside it: any `@import`; a `url()` to anything but a
+    `data:` address, quoted or not (a relative one, or `#id`, too); a string in `image-set()` or `-webkit-image-set()` that isn't
+    `data:`; an `@font-face` `src` that isn't `data:`.
+  - The manager is told plainly, naming the first line that does it: "This stylesheet loads something from another address (line
+    12), so it can’t be used: a look may only use what’s inside it." A new address is refused with nothing changed; Fetch again
+    keeps the last good copy going out, and the page says why, as any failed fetch again.
+  - The built-in AIO TV sheet (`worker/tv.css`) is held to the same rule by a test, so a release that loads anything can't come in
+    through `npm run tv:pull`.
+  - Mine, building it: the sheet is read as a browser reads it (comments skipped, quoted text whole, escapes decoded in names and
+    addresses, so `u\72l(` is `url(` and `@\69mport` is `@import`), and read again with every comment taken out, so text a comment
+    splits counts as joined and a comment can't hide what follows; either reading finding one refuses it. `image()` and `src()`,
+    which load a string as an address too, are held to it as `image-set()` is. A false alarm only refuses a sheet; a miss would
+    leak, so where the two readings differ the stricter wins.
+- Code: `worker/sheetcheck.ts`, `worker/api.ts` (sheetFetched), `tests/api.test.mjs`
+- Home: [apps.md](../apps.md#on-a-tv), [features.md](features.md).
