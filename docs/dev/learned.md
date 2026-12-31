@@ -2783,11 +2783,17 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `worker/front.ts` (PLAY_KIND, keepPlay, fileRows, readOf, front), `worker/forget.ts`, `tests/aiom.test.mjs`
 - Home: [flows.md](flows.md), section 4.
 
-### D-PL-2 Every AIOStreams app starts with Hero following the card and Play going to the first version
+### D-PL-2 Every AIOStreams app starts with Hero following the card, Play going to the first version, and trailers quiet
 - Decided: 31 Dec, by the owner ("send it", after seeing both settings captured on a TV): the hub turns on, for everyone, Settings,
   Browsing, Home, Hero "Follows the selected card" (`heroMode` "follow", the app's own default "rotate") and "Auto-play the first
   version" (`autoPlayFirst` "1"); each person's own choice in the app wins. Holding OK on the remote, or a card menu's "Choose a
   version", still opens the list. How the hub says them, below, is mine.
+- Added: 31 Dec, by the owner ("Yes"): trailer sound off and card previews off for everyone, two of the app's device settings
+  (kept on each device, not with the person): `d:aiostreams-web-interface-trailer-sound` "false" (the app's own default is on on
+  a TV: trailers play silent until opened whole with Up) and `d:aiostreams-web-interface-card-previews` "false" (the app's own
+  default is on: resting on a poster grows it into a wide preview playing its trailer). Anyone turns either back on in the app,
+  on their own device. Read in lib/settings/index.ts and store.ts (device): both are `device`, not `local`; a device setting's
+  everyone default is JSON under `d:<key>`, and a value the device has stored wins over it.
 - Reason: read from the app's source (AIOStreams web 2.39.4): the signed-in user says `aiostreams.everyone`, an id
   (lib/jellyfin/session.tsx, SessionProvider), and the app then reads, beside the person's own
   `GET /DisplayPreferences/aiostreams-web?client=aiostreams-web&userId=<theirs>`, the same for that id (lib/settings/store.ts,
@@ -2799,7 +2805,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Rule: every user an app reads (signing in, /Users/Me, /Users/{id}, /Users, the picker and a circle's switch) says the hub's own
   everyone id, one a hub (32 hex, hashed from the hub's id, so neither it nor any server's id is shown). Its document
   (`/DisplayPreferences/{id}` with that userId, any case or dashes) is answered by the hub, never asked of the person's setup:
-  CustomPrefs the hub's two, and for someone on AIOStreams' own server, the server's own everyone document read as them (within 2.5 s)
+  CustomPrefs the hub's four, and for someone on AIOStreams' own server, the server's own everyone document read as them (within 2.5 s)
   and laid over them, so a value its manager set there wins. Read only: a write naming it is refused, 403, as AIOStreams refuses
   anyone but its owner (nobody is, here); the app's save lets a failure go. A person's own document is passed on as before.
 - Cost: one more request from an AIOStreams app each time it loads a person's settings (as it opens, or a profile is picked): its read

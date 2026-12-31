@@ -9,10 +9,12 @@ Newest first. Dates are the commit dates on `main`.
   between the buttons are even, the IMDb, TMDB and TVDB links are gone from title and person pages (on a TV they open a
   website the remote can’t use), “Resume from” and “From the start” read like the season names (the chosen one grey, the other just words). Above a
   version list, the Details button is gone, and a Home row no longer adds a small “Movies” or “Shows” after its name. [On a TV](docs/apps.md#on-a-tv).
-- **Two settings on in the AIOStreams apps.** Your hub now turns these on for everyone: the big picture at the top of Home follows
-  the poster you’re on, rather than taking turns through the row, and Play starts the top stream straight away. Holding OK on the
-  remote, or “Choose a version” in a poster’s menu, still opens the full list. Anyone can change either one in the app’s settings,
-  and their own choice wins. learned:D-PL-2.
+- **Four settings set for everyone in the AIOStreams apps.** The big picture at the top of Home follows the poster you’re on,
+  rather than taking turns through the row. Play starts the top stream straight away; holding OK on the remote, or “Choose a
+  version” in a poster’s menu, still opens the full list. Trailers play silent until you press Up to watch one whole. And resting
+  on a poster no longer grows it into a wide preview playing its trailer. Anyone can change any of them in the app’s settings, and
+  their own choice wins; the last two are kept by each device, so you change them on the device you want them on. [AIOStreams
+  apps](docs/apps.md#aiostreams-apps). learned:D-PL-2.
 - **⚡ on every stream that plays at once.** A stream from a direct link, one added by its link rather than through a debrid
   service, plays at once too, but its label had no first mark, so it looked slower than one marked ⚡. It now shows ⚡ like any
   other, in Standard, Compact and Full. ⏳ and ☁️ mean what they did. And the sound line always starts with 🎧: a file that names

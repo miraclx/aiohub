@@ -1754,14 +1754,15 @@ test('someone whose own setup AIOMetadata will not make signs in through AIOStre
   const me = await stranger('GET', `${at}/Users/Me`, undefined, app(first.body.AccessToken));
   assert.equal(me.status, 200); assert.equal(me.body.Id, first.body.User.Id); assert.equal(me.body.Via, `${BASE}${at}/thing`);
   // The defaults every AIOStreams app starts with (learned:D-PL-2), on AIOStreams' own server: his user says the hub's everyone id, not
-  // the server's own, and its document is the hub's two under the server's own everyone document, whose values win (a manager's there).
+  // the server's own, and its document is the hub's four under the server's own everyone document, whose values win (a manager's there),
+  // a device setting's default as much as any: trailer sound turned back on there stays on.
   const everyone = first.body.User.aiostreams.everyone; assert.match(everyone, /^[0-9a-f]{32}$/); assert.equal(me.body.aiostreams.everyone, everyone);
-  fake.upEveryone = {heroMode: 'corner', blurSpoilers: '1'};
+  fake.upEveryone = {heroMode: 'corner', blurSpoilers: '1', 'd:aiostreams-web-interface-trailer-sound': 'true'};
   const prefs = `${at}/DisplayPreferences/aiostreams-web?client=aiostreams-web&userId=${everyone}`, doc = await stranger('GET', prefs, undefined, app(first.body.AccessToken));
-  assert.equal(doc.status, 200); assert.deepEqual(doc.body.CustomPrefs, {heroMode: 'corner', autoPlayFirst: '1', blurSpoilers: '1', chromecastVersion: 'stable'});
+  assert.equal(doc.status, 200); assert.deepEqual(doc.body.CustomPrefs, {heroMode: 'corner', autoPlayFirst: '1', 'd:aiostreams-web-interface-trailer-sound': 'true', 'd:aiostreams-web-interface-card-previews': 'false', blurSpoilers: '1', chromecastVersion: 'stable'});
   assert.deepEqual(fake.upPrefsAsked, [['GET', 'upstream-everyone-id']]);
-  // Nothing there: the hub's two. A write is refused and never reaches the server.
-  delete fake.upEveryone; assert.deepEqual((await stranger('GET', prefs, undefined, app(first.body.AccessToken))).body.CustomPrefs, {heroMode: 'follow', autoPlayFirst: '1', chromecastVersion: 'stable'});
+  // Nothing there: the hub's four. A write is refused and never reaches the server.
+  delete fake.upEveryone; assert.deepEqual((await stranger('GET', prefs, undefined, app(first.body.AccessToken))).body.CustomPrefs, {heroMode: 'follow', autoPlayFirst: '1', 'd:aiostreams-web-interface-trailer-sound': 'false', 'd:aiostreams-web-interface-card-previews': 'false', chromecastVersion: 'stable'});
   assert.equal((await stranger('POST', prefs, {CustomPrefs: {heroMode: 'rotate'}}, app(first.body.AccessToken))).status, 403); assert.equal(fake.upPrefsAsked.length, 2); delete fake.upPrefsAsked;
   // AIOStreams stops accepting the kept sign-in: the hub renews it once and the app never notices.
   fake.upValid = 'rotated-away';
@@ -4927,7 +4928,7 @@ test('subtitles, per person and inherited: the user every app reads (signing in,
   await person(() => back.person); await group(() => back.group); await everyone(() => back.hub);
   for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'subs-${n}'`);
 });
-test('the defaults every AIOStreams app starts with (learned:D-PL-2): the hub’s everyone id in every user an app reads, its document the hub’s two, answered by the hub; her own settings stay hers, and a write to everyone’s is refused and kept nowhere', async () => {
+test('the defaults every AIOStreams app starts with (learned:D-PL-2): the hub’s everyone id in every user an app reads, its document the hub’s four, answered by the hub; her own settings stay hers, and a write to everyone’s is refused and kept nowhere', async () => {
   const at = `/h/${hub.code}`, head = 'MediaBrowser Client="Test", Device="TV", DeviceId="defaults-1"';
   const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: head});
   assert.equal(signed.status, 200);
@@ -4937,22 +4938,23 @@ test('the defaults every AIOStreams app starts with (learned:D-PL-2): the hub’
   const everyone = signed.body.User.aiostreams?.everyone; assert.match(everyone, /^[0-9a-f]{32}$/); assert.notEqual(everyone, me);
   for (const path of ['/Users/Me', `/Users/${me}`]) {const got = await ask('GET', path); assert.equal(got.status, 200, path); assert.equal(got.body.aiostreams?.everyone, everyone, path);}
   assert.deepEqual((await ask('GET', '/AIOStreams/Users')).body.map(one => one.user.aiostreams.everyone), [everyone]);
-  // Its document: the hub's two, Hero following the selected card and the first version playing at once, answered by the hub; her own
+  // Its document: the hub's four, Hero following the selected card, the first version playing at once, and, as defaults for each
+  // device (`d:`, JSON), trailer sound and card previews off; answered by the hub; her own
   // setup is never asked for it (AIOMetadata keeps preferences by setup, whatever userId names, so it would answer hers). The same id
   // with dashes and capitals is the same document.
-  const before = asked(), doc = await ask('GET', prefs(everyone)), two = {heroMode: 'follow', autoPlayFirst: '1'};
-  assert.equal(doc.status, 200); assert.deepEqual([doc.body.Id, doc.body.Client, doc.body.CustomPrefs], ['aiostreams-web', 'aiostreams-web', two]);
+  const before = asked(), doc = await ask('GET', prefs(everyone)), four = {heroMode: 'follow', autoPlayFirst: '1', 'd:aiostreams-web-interface-trailer-sound': 'false', 'd:aiostreams-web-interface-card-previews': 'false'};
+  assert.equal(doc.status, 200); assert.deepEqual([doc.body.Id, doc.body.Client, doc.body.CustomPrefs], ['aiostreams-web', 'aiostreams-web', four]);
   const dashed = `${everyone.slice(0, 8)}-${everyone.slice(8, 12)}-${everyone.slice(12, 16)}-${everyone.slice(16, 20)}-${everyone.slice(20)}`.toUpperCase();
-  assert.deepEqual((await ask('GET', prefs(dashed))).body.CustomPrefs, two); assert.equal(asked(), before, 'her setup was not asked');
-  // Her own settings are hers, on her setup, as she saved them: the hub's two are not put in them, and her own choice stays.
+  assert.deepEqual((await ask('GET', prefs(dashed))).body.CustomPrefs, four); assert.equal(asked(), before, 'her setup was not asked');
+  // Her own settings are hers, on her setup, as she saved them: the hub's four are not put in them, and her own choice stays.
   const mine = {heroMode: 'rotate', saved: '1'};
   assert.equal((await ask('POST', prefs(me), {Id: 'aiostreams-web', Client: 'aiostreams-web', CustomPrefs: mine})).status, 204);
   assert.deepEqual((await ask('GET', prefs(me))).body.CustomPrefs, mine); assert.equal(asked(), before + 2);
   // A write to everyone's is refused (as AIOStreams refuses anyone but its owner; the app's save lets a failure go) and kept nowhere:
-  // not on her setup, where it would have taken the place of her own, and everyone's still reads the hub's two.
+  // not on her setup, where it would have taken the place of her own, and everyone's still reads the hub's four.
   const wrote = await ask('POST', prefs(everyone), {Id: 'aiostreams-web', Client: 'aiostreams-web', CustomPrefs: {heroMode: 'corner', autoPlayFirst: '0', saved: '1'}});
   assert.equal(wrote.status, 403); assert.equal(asked(), before + 2, 'nothing reached her setup');
-  assert.deepEqual((await ask('GET', prefs(everyone))).body.CustomPrefs, two); assert.deepEqual((await ask('GET', prefs(me))).body.CustomPrefs, mine);
+  assert.deepEqual((await ask('GET', prefs(everyone))).body.CustomPrefs, four); assert.deepEqual((await ask('GET', prefs(me))).body.CustomPrefs, mine);
   sql("DELETE FROM devices WHERE person = 'ada' AND device = 'defaults-1'"); home.prefs?.clear();
 });
 test('audio, per person and inherited: each version starts on the title’s original language (the default), on theirs when the file has it, or on the file’s own; the subtitle follows the audio chosen; versions stay in their order', async () => {

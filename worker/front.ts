@@ -669,7 +669,7 @@ function merge(parts: [number, number][]) {
 }
 const asPerson = (seat: Seat) => `MediaBrowser Client="AIOHub", Device="AIOHub", DeviceId="hub-${seat.jf}", Version="1", Token="${seat.up}"`;
 /* AIOStreams' own everyone document of an app's settings (appdefaults.ts), for someone on its server: read as them, within
-   EVERYONE_WAIT; null with none (their own setup keeps no such document), or when it does not answer in time, so the hub's two answer
+   EVERYONE_WAIT; null with none (their own setup keeps no such document), or when it does not answer in time, so the hub's four answer
    alone. */
 const EVERYONE_WAIT = 2500;
 async function keptEveryone(seat: Seat, prefsId: string, client: string): Promise<unknown> {
