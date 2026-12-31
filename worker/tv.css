@@ -1,4 +1,4 @@
-/* aio-tv v1.0.2: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
+/* aio-tv v1.0.3-rc.1: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
 /* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
    An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
    server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
@@ -1413,4 +1413,20 @@ html[data-tv]:not([data-pointer-focus]) [data-ui="server"] > button:focus-visibl
   outline: none !important;
   border-color: transparent !important;
   box-shadow: var(--tv-ring) !important;
+}
+
+/* ---------- Progress on cards ---------- */
+
+/* How far you got (Continue watching, posters, episodes, playlists): the app runs the bar along the picture's bottom edge,
+   where the focus ring sits, so the card you're on lost its bar. It sits a little inside the edge now, with round ends,
+   on every card all the time, so the ring goes round it and nothing moves when focus arrives. */
+html[data-tv] [data-ui="progress-bar"] {
+  left: 0.75rem;
+  right: 0.75rem;
+  bottom: 0.625rem;
+  border-radius: 999px;
+  overflow: hidden;
+}
+html[data-tv] [data-ui="progress-bar-fill"] {
+  border-radius: inherit;
 }
