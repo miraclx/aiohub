@@ -92,6 +92,11 @@ always know where you are, and nothing jumps or grows. Words are bigger, there�
 when you’re on it, and Subtitles sits right after the Pause button. Search puts the field on the left and the results on the right, so the
 results stay in view while the TV’s keyboard is open. Nothing sits in the edge of the screen, where some TVs cut it off. The hub hands it to every app by itself: nobody installs anything. Phones, tablets and computers keep the look they had.
 
+The look has a home of its own, [AIO TV](https://github.com/miraclx/aio-tv), so anyone with the AIOStreams app can use it, on a
+hub or off one. [Why each choice was made](https://github.com/miraclx/aio-tv/blob/main/DESIGN.md) goes through it screen by
+screen, beside the TV apps it was compared with. Your hub builds in one release of it, and a new one reaches your TV with the
+hub’s next update.
+
 It shows whenever the app’s TV layout is on. On Android TV the app turns it on by itself. On a TV that opens the app in its web
 browser, a VIDAA TV for one, turn it on once on that TV: in the app, Settings → Interface → TV layout → On. The app reloads in the
 TV look.

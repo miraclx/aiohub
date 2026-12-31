@@ -45,8 +45,9 @@ Each says what happens when it’s left unset.
   Unset, copies are kept.
 - `TV_LOOK`: `off` stops handing the TV look to the AIOStreams apps ([On a TV](apps.md#on-a-tv)). Each app drops it the next
   time it checks in with the hub, within about five minutes. Set as a secret, it takes effect without a deploy, so that’s the quick
-  way to pull it. Unset, every hub on the site hands it out. The look itself is one file, `worker/tv.css`: change it and deploy,
-  and every app gets the new one within the same five minutes.
+  way to pull it. Unset, every hub on the site hands it out. The look itself comes from [AIO TV](https://github.com/miraclx/aio-tv),
+  one release built in as `worker/tv.css`. To take a newer one, run `npm run tv:pull <its tag>` and deploy, and every app gets it
+  within the same five minutes.
 - `KEPT_MB`: the most space all saved copies of Homes may take on this site, in MB, `300` unset. The database holds 500 MB on
   the Free plan.
 - `HISTORY_KB`: the most space the saved copy of one person’s history may take, in KB, `1800` unset. A bigger history isn’t

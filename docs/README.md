@@ -58,6 +58,7 @@ Running one:
 - [Everything it does](features.md): every feature in a line, with where to read more.
 - [Good to know](good-to-know.md): quick answers, and what each message means.
 - [The words](words.md): every word these pages use, A to Z.
+- [AIO TV](https://github.com/miraclx/aio-tv): the TV look the hub gives the AIOStreams apps, and why each choice was made.
 - [Privacy](../PRIVACY.md): everything a hub keeps, why, and for how long.
 - [What’s new](https://github.com/miraclx/aiohub/releases): each release, and what changed.
 

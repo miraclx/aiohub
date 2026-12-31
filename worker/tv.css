@@ -1,7 +1,9 @@
-/* AIOHub TV look for the AIOStreams app. One file, swappable as a whole.
-   A server stylesheet: the hub hands it out as `aiostreams.css` in /System/Info/Public, and every app that keeps
-   "Use this server's CSS" on (the default) wears it. (Settings > Theme > Custom CSS holds 20,000 characters: pasted
-   there, it would need its comments stripped first.)
+/* aio-tv v1.0.0: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
+/* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
+   An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
+   server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
+   "Use this server's CSS" is on (the default). (Settings > Theme > Custom CSS holds 20,000 characters, too few for this
+   sheet even with its comments stripped.)
    Phones, tablets and computers are untouched: every rule starts with html[data-tv], which the app sets on every page,
    sign-in included, while its TV layout is on (Settings > Interface > TV layout: On; a TV browser on Auto stays off).
    Rules lean on the app's documented hooks (data-ui parts, data-name, data-selected, data-state, aria-* states, variables,

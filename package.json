@@ -18,7 +18,8 @@
     "setup": "node setup.mjs",
     "test": "sh tests/run.sh",
     "sample:record": "sh tests/run.sh sample",
-    "sample:check": "sh tests/run.sh sample --check"
+    "sample:check": "sh tests/run.sh sample --check",
+    "tv:pull": "node scripts/tv-pull.mjs"
   },
   "dependencies": {
     "@dnd-kit/react": "0.5.3",

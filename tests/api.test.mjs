@@ -4089,16 +4089,18 @@ test('the TV look (learned:D-TV-1): every server info answer carries the stylesh
   const pass = (await owner('GET', '/api/people/ben/signin')).body.password, {name} = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
   const signed = await fetch(BASE + at + '/Users/AuthenticateByName', {method: 'POST', headers: {'content-type': 'application/json', ...app()}, body: JSON.stringify({Username: name, Pw: pass})});
   assert.equal(signed.status, 200); const token = (await signed.json()).AccessToken;
-  const TAGGED = /^\/\*aiohub-tv ([0-9a-f]{8})\*\//;
+  const TAGGED = /^\/\*aio-tv (v\d+\.\d+\.\d+\S*) ([0-9a-f]{8})\*\//;
   fake.theirCss = `.theirs{color:red}`;
   try {
     // Before sign-in and signed in: the sheet, tagged by the header's tag, minified (no comments, no line ends), after theirs.
     const open = await raw('/System/Info/Public'), mine = await raw('/System/Info', token);
     for (const [label, got] of [['public', open], ['signed in', mine]]) {
       assert.equal(got.status, 200, label); const css = got.body.aiostreams.css;
-      if (label === 'public') {assert.ok(css.startsWith('.theirs{color:red}\n'), css.slice(0, 40)); assert.equal(TAGGED.exec(css.slice(css.indexOf('\n') + 1))?.[1], got.tag);}
-      else assert.equal(TAGGED.exec(css)?.[1], got.tag, label);
-      assert.ok(css.includes('html[data-tv]{') && css.includes('[data-name="subtitles"]'), label); assert.ok(!css.includes('Frosted glass') && !css.slice(css.indexOf('*/') + 2).includes('/*') && !/\n/.test(css.slice(css.indexOf('aiohub-tv'))), label);
+      if (label === 'public') {assert.ok(css.startsWith('.theirs{color:red}\n'), css.slice(0, 40)); assert.equal(TAGGED.exec(css.slice(css.indexOf('\n') + 1))?.[2], got.tag);}
+      else assert.equal(TAGGED.exec(css)?.[2], got.tag, label);
+      // The aio-tv version the pinned copy's first line names (learned:D-TV-3).
+      assert.equal(TAGGED.exec(css.slice(css.indexOf('/*aio-tv')))?.[1], /^\/\* aio-tv (v\S+):/.exec(readFileSync(new URL('../worker/tv.css', import.meta.url), 'utf8'))?.[1], label);
+      assert.ok(css.includes('html[data-tv]{') && css.includes('[data-name="subtitles"]'), label); assert.ok(!css.includes('Frosted glass') && !css.slice(css.indexOf('*/') + 2).includes('/*') && !/\n/.test(css.slice(css.indexOf('aio-tv'))), label);
       // The step that drops strings naming their server ran on the same answer (their logo is gone), and left the sheet whole.
       assert.equal(got.body.aiostreams.logo, undefined, label); assert.ok(!got.text.includes(`127.0.0.1:${STANDIN}`), label);
       assert.equal(got.body.aiostreams.features.configSignIn, undefined, label); assert.equal(got.etag, null, label);
@@ -4109,9 +4111,9 @@ test('the TV look (learned:D-TV-1): every server info answer carries the stylesh
     // The copy kept to stand in for a silent server holds no sheet; it gets one as it goes out.
     await idle();
     const kept = sql("SELECT items FROM rows_cache WHERE person = '#hub' AND kind = 'public:/system/info/public'");
-    assert.equal(kept.length, 1); assert.ok(!kept[0].items.includes('aiohub-tv'));
+    assert.equal(kept.length, 1); assert.ok(!kept[0].items.includes('aio-tv'));
     fake.infoDown = true;
-    const standIn = await raw('/System/Info/Public'); assert.equal(standIn.kept, 'down'); assert.match(standIn.body.aiostreams.css, TAGGED); assert.equal(TAGGED.exec(standIn.body.aiostreams.css)[1], standIn.tag);
+    const standIn = await raw('/System/Info/Public'); assert.equal(standIn.kept, 'down'); assert.match(standIn.body.aiostreams.css, TAGGED); assert.equal(TAGGED.exec(standIn.body.aiostreams.css)[2], standIn.tag);
     fake.infoDown = false;
     // A stock Jellyfin answer (no `aiostreams`) stays one: the app plays such a server's files another way.
     fake.stockInfo = true;
@@ -4121,8 +4123,18 @@ test('the TV look (learned:D-TV-1): every server info answer carries the stylesh
     await vars({TV_LOOK: 'off'});
     const offOpen = await raw('/System/Info/Public'), offMine = await raw('/System/Info', token);
     assert.equal(offOpen.body.aiostreams.css, '.theirs{color:red}'); assert.equal(offOpen.tag, null);
-    assert.ok(!offMine.text.includes('aiohub-tv')); assert.equal(offMine.tag, null);
+    assert.ok(!offMine.text.includes('aio-tv')); assert.equal(offMine.tag, null);
   } finally {fake.theirCss = undefined; fake.infoDown = false; fake.stockInfo = false; await vars({});}
+});
+/* The pinned copy of aio-tv's sheet (scripts/tv-pull.mjs, learned:D-TV-3): worker/tv.css is a released version's tv.css under one first
+   line naming it, as the pull script writes it; a bad tag, or a page in place of a sheet, is refused. Read offline: nothing is fetched. */
+test('the TV look is a pinned aio-tv release, as the pull script writes it, and the pull refuses a bad tag or a file that is no TV look', async () => {
+  const {pinned, header, TAG} = await import('../scripts/tv-pull.mjs');
+  const copy = readFileSync(new URL('../worker/tv.css', import.meta.url), 'utf8'), version = /^\/\* aio-tv (v\S+):/.exec(copy)?.[1];
+  assert.ok(version && TAG.test(version), copy.slice(0, 120));
+  assert.equal(pinned(version, copy.slice(header(version).length)).text, copy);
+  for (const tag of ['main', '1.0.0', 'v1.0', 'v1.0.0/../x']) assert.match(pinned(tag, copy).error, /no release tag/, tag);
+  for (const text of ['<!DOCTYPE html><p>404', '.theirs { color: red; }']) assert.match(pinned('v1.0.1', text).error, /holds no TV look/);
 });
 test('a device id two people sign in from (Nuvio sends one from every install): each sign-in is a line of its own, the earlier ones stay signed in with their names and each is removed alone; an app with an id of its own replaces its line (learned:D-PE-4)', async () => {
   const at = `/h/${hub.code}`, as = (app, name, id) => token => ({authorization: `MediaBrowser Client="${app}", Device="${name}", DeviceId="${id}"${token ? `, Token="${token}"` : ''}`});
@@ -5216,7 +5228,7 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     for (const path of ['/System/Info/Public', '/System/Info']) {
       fake.infoAuth = 'unasked'; const info = await call('GET', path, undefined, gateToken);
       assert.equal(info.status, 200, path); assert.equal(info.body.Id, openInfo.Id, path); assert.equal(info.body.ServerName, openInfo.ServerName, path);
-      assert.match(info.body.aiostreams.css, /^\/\*aiohub-tv [0-9a-f]{8}\*\//, path); assert.ok(fake.infoAuth === undefined || fake.infoAuth === 'unasked', path);
+      assert.match(info.body.aiostreams.css, /^\/\*aio-tv v\S+ [0-9a-f]{8}\*\//, path); assert.ok(fake.infoAuth === undefined || fake.infoAuth === 'unasked', path);
     }
     assert.equal((await call('GET', '/Users/Public')).status, 200); assert.deepEqual((await call('GET', '/Users/Public')).body, []);
     const roster = await call('GET', '/AIOStreams/Users', undefined, gateToken); assert.equal(roster.status, 200);
@@ -8175,60 +8187,6 @@ test('the learned corpus holds: every learned id cited has an entry, every file 
     assert.deepEqual(check(root), ['docs/dev/learned.md: L-ZZ-01 names worker/gone.ts, which is not there', 'docs/dev/learned.md: L-ZZ-01 points at L-ZZ-03, which has no entry']);
     writeFileSync(join(root, 'docs', 'dev', 'learned.md'), `# Learned\n\n${entry('L-ZZ-01', '`worker/here.ts`')}${entry('L-ZZ-02', '`worker/here.ts`')}`);
     assert.deepEqual(check(root), []);
-  } finally {rmSync(root, {recursive: true, force: true});}
-});
-/* The daily TV look check (scripts/tv-look-check.mjs): every hook a sheet aims at is listed and looked for in a release's source, read as
-   text. On a made-up sheet and release: each kind found its own way, the sheet's own variables skipped, a library's hooks found through
-   its package.json, and what is gone named with its rules' lines and what they do, in the issue's title and body. */
-test('the TV look check: every hook the sheet aims at is found in the release or named in the issue, with its rules and what TV viewers lose', async () => {
-  const {hooks, source, check, issue} = await import('../scripts/tv-look-check.mjs'), {mkdtempSync, mkdirSync, writeFileSync, rmSync} = await import('node:fs'), {tmpdir} = await import('node:os'), {join} = await import('node:path');
-  const sheet = `/* The whole sheet. */
-html[data-tv] {
-  /* The app's focus colour. */
-  --ring: white;
-  --tv-fill: white;
-}
-
-/* ---------- Cards ---------- */
-
-/* Cards in focus: a ring inside the edge. */
-html[data-tv] [data-ui="poster-card"]:focus-visible [data-focus-frame] {
-  box-shadow: inset 0 0 0 2px var(--tv-fill);
-}
-html[data-tv] [data-name='play'].UI-Button__root:not(.bg-white) {
-  color: var(--muted);
-}
-@media (min-width: 1600px) {
-  /* The shelf's words a size up. */
-  html[data-tv] [data-page="shelf"] .UI-Shelf__root { font-size: 150%; }
-}
-
-html[data-tv] [data-sonner-toaster] .UI-Switch__root[data-state="checked"] { --offset-top: 2rem; }
-`;
-  const root = mkdtempSync(join(tmpdir(), 'tvlook-')), at = (...path) => join(root, ...path);
-  try {
-    mkdirSync(at('packages', 'web', 'src'), {recursive: true}); mkdirSync(at('packages', 'ui', 'src'), {recursive: true});
-    writeFileSync(at('packages', 'web', 'src', 'tv.ts'), "document.documentElement.dataset.tv = '';\nconst card = <div data-ui=\"poster-card\"><i data-focus-frame /></div>;\nconst name = 'play';\n");
-    writeFileSync(at('packages', 'web', 'src', 'styles.css'), ':root { --muted: grey; --ring: blue; }\n.x { @apply bg-white; }\n');
-    writeFileSync(at('packages', 'ui', 'src', 'button.tsx'), "const root = cva('UI-Button__root flex');\n");
-    writeFileSync(at('packages', 'web', 'package.json'), JSON.stringify({dependencies: {sonner: '2.0.5'}}));
-    assert.deepEqual([...hooks(sheet).keys()].sort(), ['--muted', '--offset-top', '--ring', '.UI-Button__root', '.UI-Shelf__root', '.UI-Switch__root', '.bg-white',
-      'data-focus-frame', 'data-name="play"', 'data-page="shelf"', 'data-sonner-toaster', 'data-state', 'data-tv', 'data-ui="poster-card"']);
-    const missing = check(sheet, source(root));
-    // Gone: the page and the shelf's class, data-state (no Radix listed) and the switch class; sonner's two are there through package.json.
-    // A comment explains the rules under it up to a blank line, or the end of its block; past that, a rule says its section.
-    assert.deepEqual(missing.map(({hook, used}) => [hook, used.map(use => [use.line, use.note])]), [
-      ['data-page="shelf"', [[19, "The shelf's words a size up."]]], ['.UI-Shelf__root', [[19, "The shelf's words a size up."]]],
-      ['data-state', [[22, 'Part of the look’s cards.']]], ['.UI-Switch__root', [[22, 'Part of the look’s cards.']]]]);
-    const {title, body} = issue(missing, 'v9.9.9');
-    assert.equal(title, 'AIOStreams v9.9.9: the TV look lost 4 part(s)');
-    assert.ok(body.includes('### `data-page="shelf"`\n\n- Line 19: `html[data-tv] [data-page="shelf"] .UI-Shelf__root`  \n  On a TV, people lose this: The shelf\'s words a size up.'), body);
-    // A hook most rules start with loses the whole look; the variable's own comment explains it.
-    writeFileSync(at('packages', 'web', 'src', 'tv.ts'), '');
-    writeFileSync(at('packages', 'web', 'src', 'styles.css'), '');
-    const all = check(sheet, source(root)), tv = all.find(({hook}) => hook === 'data-tv'), ring = all.find(({hook}) => hook === '--ring');
-    assert.ok(tv.everywhere && issue(all, 'v9.9.9').body.includes('On a TV, people lose the whole look: 5 of its rules start with it.'));
-    assert.deepEqual(ring.used.map(use => [use.line, use.note]), [[2, "The app's focus colour."]]);
   } finally {rmSync(root, {recursive: true, force: true});}
 });
 /* The docs (tests/docs.mjs): links, anchors and pictures resolve, the product pages keep the house style, the hosting company is named

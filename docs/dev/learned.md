@@ -5425,7 +5425,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Rule:
   - One stylesheet, `worker/tv.css`, the whole of the look: swapped without touching code. It goes out minified (comments and the
     spaces it does not need taken out), led by a tag made from its content (`/*aiohub-tv <8 hex>*/`, FNV-1a; the answer's
-    `x-hub-tv-look` header says it too), so the tag changes whenever the sheet does.
+    `x-hub-tv-look` header says it too), so the tag changes whenever the sheet does. Since D-TV-3 the lead also names the aio-tv
+    version (`/*aio-tv v1.0.0 <8 hex>*/`), and the sheet is a pinned copy from aio-tv.
   - Every server info answer carries it as `aiostreams.css`: `/System/Info/Public` before sign-in and signed in, the copy that
     stands in for a silent server, and `/System/Info`. A circle's gate token is answered server info as an app with no sign-in is,
     by the hub's one server id, its token sent nowhere.
@@ -5460,5 +5461,25 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     size limit: past it, hooks are named only.
 - Seen: v2.39.4 (28 Dec) holds all 146 hooks the sheet of 31 Dec uses, in 158 rules; a copy of the sheet with a made-up part, and one
   with three real hooks renamed, had each reported with its line.
-- Code: `scripts/tv-look-check.mjs`, `.github/workflows/tv-look-check.yml`, `worker/tv.css`, `tests/api.test.mjs`
-- Home: [dev/README.md](README.md#the-tv-look-check).
+- Moved: 31 Dec, with the look, to aio-tv (D-TV-3): the check is its `scripts/check.mjs`, run daily by its
+  `.github/workflows/check.yml`, and opens its issues there. The rule above is unchanged.
+- Code: in aio-tv (github.com/miraclx/aio-tv); here, the pinned `worker/tv.css` it checks.
+- Home: [aio-tv's README](https://github.com/miraclx/aio-tv#how-its-kept-working).
+
+### D-TV-3 The TV look lives in aio-tv, its own repository, and the hub builds in a pinned copy
+- Decided: 31 Dec, by the owner, asked whether the TV look should move to its own repository (its stylesheet, the daily check and
+  the design write-up), with AIOHub building in a pinned copy, or stay inside AIOHub: “do it”.
+- Reason: it is a look for the AIOStreams app, not for the hub; anyone on AIOStreams can use it (by its address in the app, or as
+  a server's App custom CSS); and its check, notes and why belong with it.
+- Rule:
+  - aio-tv (github.com/miraclx/aio-tv) holds `tv.css`, its design write-up, its changelog and the daily check (D-TV-2). A change
+    to the look is made and released there.
+  - The hub's `worker/tv.css` is that sheet as one release tag has it, under a first line naming the version, written only by
+    `npm run tv:pull <tag>`. Nothing is fetched while the hub runs and no package is added: a new version reaches hubs with a
+    deploy, as before.
+  - What goes out is led by `/*aio-tv <version> <8 hex>*/`: the version that first line names, and the content tag as before.
+    Their server's own CSS is cut at that lead, as it was at the old one.
+  - Mine, building it: the pull refuses a tag that is not `v<major>.<minor>.<patch>`, and a file with no rule for the app's TV root
+    (a 404 page, say). A sheet whose first line names no version goes out as `local`.
+- Code: `scripts/tv-pull.mjs`, `worker/tv.css`, `worker/tvlook.ts`, `tests/api.test.mjs`
+- Home: [dev/README.md](README.md#the-tv-look), [apps.md](../apps.md#on-a-tv).

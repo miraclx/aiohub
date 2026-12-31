@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2026-12-31
 
+- **The TV look has a home of its own.** It now lives in [AIO TV](https://github.com/miraclx/aio-tv), with why each choice was
+  made, so anyone with the AIOStreams app can use it, and your hub builds in its first release, 1.0.0. On a TV it looks the same.
+  [On a TV](docs/apps.md#on-a-tv). learned:D-TV-3.
 - **A tidier TV title page.** On TVs, seasons now read as a line of names instead of tall posters, so the episodes sit right
   below them. Trailers is a round button like Mark watched and Favourite, saying its name when you’re on it. The gaps
   between the buttons are even, the IMDb, TMDB and TVDB links are gone from title and person pages (on a TV they open a

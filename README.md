@@ -81,6 +81,8 @@
   history, Trakt and devices. Nothing mixes, and nothing reaches anyone’s Trakt until they turn sync on.
 - **A TV signs in with a code** that you approve from your phone. Nobody types a password with a remote.
 - **Watch together.** Ask someone, they tap Join, and whatever one of you plays counts for everyone in the session.
+- **Made for the sofa.** On a TV, the AIOStreams apps wear [AIO TV](https://github.com/miraclx/aio-tv): white shows where you
+  are, the words are big enough to read from across the room, and every button says its name.
 
 [Your first day](https://aiohub.pages.dev/docs/first-day/) · [A screen you share](https://aiohub.pages.dev/docs/shared-screen/) · [Watch together](https://aiohub.pages.dev/docs/watching-together/) · [Your apps](https://aiohub.pages.dev/docs/apps/)
 
