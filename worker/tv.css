@@ -1,4 +1,4 @@
-/* aio-tv v1.0.5-rc.2: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
+/* aio-tv v1.0.5-rc.3: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
 /* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
    An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
    server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
@@ -21,7 +21,8 @@
    1. One focus language. Artwork and list rows: a thin white ring drawn just inside the edge. Controls (buttons, pills,
       tabs, rail, menu rows, player buttons, the time readout): a solid white fill with dark words. White means focus and
       nothing else. What is chosen but not in focus (the page you are on, the season, the track, the chosen half of a
-      switch) is a quiet grey; its unchosen siblings are words only.
+      switch) is a quiet grey (in the open side menu, the page you are on is its name in white and bold instead); its unchosen
+      siblings are words only.
    2. Nothing grows, moves or glows. The app's arrow keys go by where things sit on screen, so a focused control that
       grows changes where Right and Down lead (it cut the player's Subtitles off). No shadows; only colour animates.
       The player's buttons say their name under themselves when in focus, on a layer of their own.
@@ -212,21 +213,23 @@ html[data-tv][dir="rtl"] [data-ui="hero-shade"][data-name="side"] {
    it, the art's blurred wash, so a bright sky came through both and the details line and the story fell to 2:1. The art
    now starts at a quarter strength under the words and is solid from 60% across, so faces left of centre still show,
    dimmed; the wash is darker on the left, where the words of every page sit; and with the banner in focus the story
-   keeps the same width as in the rows, so its lines end before the art comes up to strength. */
+   keeps the same width as in the rows, so its lines end before the art comes up to strength. The darker left is drawn
+   only while a wash is shown: until the first one arrives (or with the wash off) the page is one flat colour, and
+   darkening it left the side menu a darker strip beside the banner's shade. */
 html[data-tv][data-art-wash] .over-art[data-ui="hero-art"] {
   --fade-side: linear-gradient(to right, rgb(0 0 0 / 0.25), rgb(0 0 0 / 0.3) 30%, rgb(0 0 0 / 0.6) 45%, #000 60%);
 }
 html[data-tv][dir="rtl"][data-art-wash] .over-art[data-ui="hero-art"] {
   --fade-side: linear-gradient(to left, rgb(0 0 0 / 0.25), rgb(0 0 0 / 0.3) 30%, rgb(0 0 0 / 0.6) 45%, #000 60%);
 }
-html[data-tv] [data-ui="art-wash"]::after {
+html[data-tv][data-art-wash] [data-ui="art-wash"]::after {
   content: "";
   position: absolute;
   inset: 0;
   z-index: 2;
   background: linear-gradient(to right, rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.5) 50%, transparent 80%);
 }
-html[data-tv][dir="rtl"] [data-ui="art-wash"]::after {
+html[data-tv][dir="rtl"][data-art-wash] [data-ui="art-wash"]::after {
   background: linear-gradient(to left, rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.5) 50%, transparent 80%);
 }
 html[data-tv] [data-ui="hero"]:focus-within [data-ui="hero-overview"] {
@@ -274,6 +277,11 @@ html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-logo"] img {
   max-height: 3.5rem;
   object-position: left bottom;
 }
+/* The logo's box is the same height before its picture arrives as after, so the words under it don't drop a line when
+   it does (they are laid out from the top here, where the app lays them out from the bottom). */
+html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-logo"] {
+  height: 3.5rem;
+}
 html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-title"] {
   font-size: 2.25rem;
   line-height: 1.2;
@@ -297,6 +305,15 @@ html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-actions"] {
   bottom: 0;
   opacity: 0;
   clip-path: inset(50%); /* a mouse can't click them through the story; the arrows still reach them */
+}
+/* The Mac app (Safari's engine) restyles, when its window comes back to the front, only what a rule naming the
+   focused state reaches; a part styled only by "while focus is not here" kept that look, so Play came back hidden
+   under the remote. Naming each of those parts in the focused state too (a value nothing reads) brings them back. The
+   same holds for every :not(:focus-within) rule below. */
+html[data-tv] [data-ui="hero"]:focus-within :is([data-ui="hero-content"], [data-ui="hero-content"] > *,
+  [data-ui="hero-logo"], [data-ui="hero-logo"] img, [data-ui="hero-title"], [data-ui="hero-meta"], [data-ui="hero-overview"],
+  [data-ui="hero-actions"]) {
+  --tv-restyle: 1;
 }
 /* With the banner that follows focus (Settings: Hero, "Follows the selected card"), the app sizes a row's posters so
    the row in focus ends at the very bottom of the screen: the line under a poster sat on the TV's edge. Row titles and
@@ -619,6 +636,10 @@ html[data-tv] [data-ui="episode-synopsis"] {
 }
 html[data-tv] [data-ui="episode-card"]:not(:focus-within) [data-ui="episode-synopsis"] {
   visibility: hidden;
+}
+/* Named in the focused state too, or the Mac app kept it hidden after coming back to the front (see the banner). */
+html[data-tv] [data-ui="episode-card"]:focus-within [data-ui="episode-synopsis"] {
+  --tv-restyle: 1;
 }
 
 /* ---------- Versions ---------- */
@@ -1181,10 +1202,20 @@ html[data-tv] [data-ui="item-meta"] [data-name="age-rating"] * { border: 0 !impo
 html[data-tv] [data-ui="player-bottom-bar"] [data-ui="player-button"][data-name="subtitles"] { order: -2; }
 html[data-tv] [data-ui="player-bottom-bar"] [data-ui="player-button"][data-name="audio"] { order: -1; }
 
-/* A shorter side menu: You, Home, Discover, Search, Favorites, Calendar and Settings stay; Activity, Playlists and Watch
+/* A shorter side menu: You, Home, Search, Discover, Favorites, Calendar and Settings stay; Activity, Playlists and Watch
    together go (they are still in other apps). */
 html[data-tv] [data-ui="tv-rail"] [data-ui="nav-item"]:is([data-name="activity"], [data-name="playlists"],
   [data-name="party"]) { display: none !important; }
+/* Search right under Home: on the hub, people search about twice as often as they open Discover. It moves on screen
+   only on TVs, and the arrow keys follow it, as they go by where things sit. Discover and everything after it drop
+   below Search (one flex order for the column, so You, the lines and Settings keep their places). */
+html[data-tv] [data-ui="tv-rail"] [data-ui="nav-item"][data-name="discover"],
+html[data-tv] [data-ui="tv-rail"] [data-ui="nav-item"][data-name="discover"] ~ * {
+  order: 1;
+}
+html[data-tv] [data-ui="tv-rail"] [data-ui="nav-item"][data-name="discover"] ~ [data-ui="nav-item"][data-name="search"] {
+  order: 0;
+}
 
 /* The subtitles menu opens on "Off", one press above the languages, not on "Timing". Timing and Style can't be moved
    below the languages from here: the arrow keys follow the menu's own order, so moved rows would only move on screen
@@ -1443,6 +1474,11 @@ html[data-tv] [data-ui="tv-rail"]:not(:focus-within) .h-px {
 html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"]:focus-within .h-px {
   margin-inline: 0.25rem -0.25rem;
 }
+/* The floating menu has no open-state rules of its own, so its places and lines are named open here too, or the Mac
+   app kept them folded inside the open panel after coming back to the front (see the banner). */
+html[data-tv] [data-ui="tv-rail"]:focus-within :is([data-ui="nav-item"], .h-px) {
+  --tv-restyle: 1;
+}
 
 /* ---------- Panels and the servers page ---------- */
 
@@ -1480,4 +1516,16 @@ html[data-tv] [data-ui="progress-bar-fill"] {
   border-radius: inherit;
   /* The app's own colour one step lighter (it follows the theme a person picks), so the bar reads on a dark picture. */
   background-color: rgb(var(--color-brand-400)) !important;
+}
+
+/* ---------- The page you're on, in the open side menu ---------- */
+
+/* Open, the menu marks the page you're on by its name in white and bold, with no pill, so the only pill is the white
+   one that follows the remote (the owner's choice, 1 Jan 2027: a grey pill beside the white one read as a second
+   focus). Folded, it keeps the app's grey circle. */
+html[data-tv] [data-ui="nav-item"][aria-current="page"] {
+  font-weight: 700;
+}
+html[data-tv] [data-ui="tv-rail"]:focus-within [data-ui="nav-item"][aria-current="page"] {
+  background-color: transparent;
 }
