@@ -1,4 +1,4 @@
-/* aio-tv v1.0.6-rc.1: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
+/* aio-tv v1.0.6-rc.2: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
 /* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
    An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
    server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
@@ -1375,9 +1375,12 @@ html[data-tv] input[type="password"][inputmode="numeric"] {
   /* Safari's engine (the Mac app) sizes the field to its dots exactly but keeps a pixel past them for the caret, so
      from the fourth digit the field scrolls that pixel while typing and every dot sits left of its ring. The box the
      digits scroll in is made two pixels longer than the field, past its end where nothing is drawn, so it never needs
-     to scroll. Chromium draws the field exactly as before. */
-  html[data-tv] input[type="password"][inputmode="numeric"]::-webkit-textfield-decoration-container {
-    width: calc(100% + 2px);
+     to scroll. Only in Safari's engine (the one that knows the font -apple-system-body): in an Android TV's web view the
+     same rule left the field with no rings at all (the owner's TV, 1 Jan 2027). */
+  @supports (font: -apple-system-body) {
+    html[data-tv] input[type="password"][inputmode="numeric"]::-webkit-textfield-decoration-container {
+      width: calc(100% + 2px);
+    }
   }
 }
 html[data-tv] input[type="password"][inputmode="numeric"]:focus-visible {
