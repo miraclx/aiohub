@@ -1,4 +1,4 @@
-/* aio-tv v1.0.4: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
+/* aio-tv v1.0.5-rc.1: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
 /* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
    An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
    server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
@@ -60,10 +60,18 @@ html[data-tv] {
   --tv-ring: inset 0 0 0 var(--tv-ring-width) var(--tv-fill), inset 0 0 0 calc(var(--tv-ring-width) + 0.125rem) rgb(0 0 0 / 0.6);
 }
 
-/* A TV browser that lays the page out 1920 wide (some sideloaded web tiles do) would show everything at two-thirds size.
-   The app sizes in rem, so one bigger root size brings it back to a 1280-wide TV page. (Nuvio does the same on VIDAA.) */
+/* A TV browser that lays the page out 1920 wide (some sideloaded web tiles do) would show everything at two-thirds size,
+   and one that lays it out 3840 wide (a 4K panel at its own size) at one-third. The app sizes in rem, so a root size in
+   step with the page's width (16 px for every 1280) brings any of them back to a 1280-wide TV page. (Nuvio does the same
+   on VIDAA.) */
 @media (min-width: 1600px) {
-  html[data-tv] { font-size: 150%; }
+  html[data-tv] { font-size: 1.25vw; }
+}
+
+/* Words in Inter's medium where the app set no weight of its own (the regular weight): a stroke that holds from the sofa,
+   most of all in 70% grey. tvOS sets its body text in medium for the same reason. Bolder words keep their own weight. */
+html[data-tv] body {
+  font-weight: 500;
 }
 
 /* ---------- Heavy effects off ---------- */
@@ -197,6 +205,30 @@ html[data-tv] [data-ui="hero-shade"][data-name="side"] {
 html[data-tv][dir="rtl"] [data-ui="hero-shade"][data-name="side"] {
   -webkit-mask-image: linear-gradient(to left, #000 30%, rgb(0 0 0 / 0.86) 38%, rgb(0 0 0 / 0.56) 46%, rgb(0 0 0 / 0.16) 56%, transparent 66%) !important;
   mask-image: linear-gradient(to left, #000 30%, rgb(0 0 0 / 0.86) 38%, rgb(0 0 0 / 0.56) 46%, rgb(0 0 0 / 0.16) 56%, transparent 66%) !important;
+}
+/* With the art wash on, the words sat on the banner art's own fade (clear at the edge, solid by half-way) and, behind
+   it, the art's blurred wash, so a bright sky came through both and the details line and the story fell to 2:1. The art
+   now starts at a quarter strength under the words and is solid from 60% across, so faces left of centre still show,
+   dimmed; the wash is darker on the left, where the words of every page sit; and with the banner in focus the story
+   keeps the same width as in the rows, so its lines end before the art comes up to strength. */
+html[data-tv][data-art-wash] .over-art[data-ui="hero-art"] {
+  --fade-side: linear-gradient(to right, rgb(0 0 0 / 0.25), rgb(0 0 0 / 0.3) 30%, rgb(0 0 0 / 0.6) 45%, #000 60%);
+}
+html[data-tv][dir="rtl"][data-art-wash] .over-art[data-ui="hero-art"] {
+  --fade-side: linear-gradient(to left, rgb(0 0 0 / 0.25), rgb(0 0 0 / 0.3) 30%, rgb(0 0 0 / 0.6) 45%, #000 60%);
+}
+html[data-tv] [data-ui="art-wash"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(to right, rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.5) 50%, transparent 80%);
+}
+html[data-tv][dir="rtl"] [data-ui="art-wash"]::after {
+  background: linear-gradient(to left, rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.5) 50%, transparent 80%);
+}
+html[data-tv] [data-ui="hero"]:focus-within [data-ui="hero-overview"] {
+  max-width: 39.25rem;
 }
 /* Words clear of the right edge; the overview a size up and at most three lines; the dots gone (a remote can't use them). */
 html[data-tv] [data-ui="hero-content"] {
@@ -809,6 +841,13 @@ html[data-tv]:not([data-pointer-focus]) :is([data-ui="player-menu-item"], [data-
 }
 
 /* ---------- Settings ---------- */
+
+/* The menu column beside the settings is 240 px wide in the app, the only width there in pixels, so on a page laid out
+   wider than 1280 (where the root size grows) its words outgrew it: "Search settings" was cut and the group names broke
+   in two. The same width in rem grows with them. (Structure: the app's utility class for that column.) */
+html[data-tv] .UI-Tabs__root.grid-cols-\[240px\2c 1fr\] {
+  grid-template-columns: 15rem 1fr;
+}
 
 html[data-tv] [data-ui="settings-tab"] {
   font-size: 1.125rem;
