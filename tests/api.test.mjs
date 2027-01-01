@@ -4198,7 +4198,7 @@ test('the TV look is the hub’s to choose (learned:D-TV-3): AIO TV with nothing
   const look = (body, who = owner) => who('PUT', '/api/hub/tv-look', body), shown = async () => (await owner('GET', '/api/state')).body.hub.tvLook;
   const stored = () => JSON.parse(sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data).tvLook;
   const copyOf = id => sql(`SELECT items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'tv-css'`)[0]?.items;
-  const AIO = /^\/\*aio-tv (v\d+\.\d+\.\d+) ([0-9a-f]{8})\*\//, version = /^\/\* aio-tv (v\S+):/.exec(readFileSync(new URL('../worker/tv.css', import.meta.url), 'utf8'))[1];
+  const AIO = /^\/\*aio-tv (v\d+\.\d+\.\d+\S*) ([0-9a-f]{8})\*\//, version = /^\/\* aio-tv (v\S+):/.exec(readFileSync(new URL('../worker/tv.css', import.meta.url), 'utf8'))[1];
   const asked = () => (fake.stylesAsked ?? []).length;
   fake.theirCss = '.theirs{color:red}';
   try {
