@@ -1,4 +1,4 @@
-/* aio-tv v1.0.5-rc.1: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
+/* aio-tv v1.0.5-rc.2: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
 /* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
    An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
    server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
@@ -44,6 +44,8 @@ html[data-tv] {
   --muted: rgb(255 255 255 / 0.7);
   /* The edge kept clear: 5% of a 1280 by 720 TV page. */
   --tv-safe-x: 4rem;
+  /* How far the side menu moves in from the app's place on a TV without a mouse (see The side rail). */
+  --tv-rail-shift: 1.5rem;
   --tv-safe-y: 2.25rem;
   /* The two focus marks, and the quiet "chosen" mark. */
   --tv-ring-width: 0.1875rem;
@@ -296,6 +298,18 @@ html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-actions"] {
   opacity: 0;
   clip-path: inset(50%); /* a mouse can't click them through the story; the arrows still reach them */
 }
+/* With the banner that follows focus (Settings: Hero, "Follows the selected card"), the app sizes a row's posters so
+   the row in focus ends at the very bottom of the screen: the line under a poster sat on the TV's edge. Row titles and
+   the year line here are 10 px taller than the app's, which put the year below the edge, and a TV that cuts its
+   picture's edge cut the title too. The banner gives up that much and the twentieth kept clear at every edge, so the
+   row in focus ends inside it. Posters keep their size, the art behind stays put, and the banner's words sit higher. */
+html[data-tv] [data-ui="hero"][data-follow] {
+  height: calc(var(--hero-h) - 0.625rem - var(--tv-safe-y));
+}
+/* The rows below grow by the same, so the room after the last row grows with them, or it stopped short of its place. */
+html[data-tv] [data-ui="hero-rows"] [data-ui="home-rows"] {
+  padding-bottom: calc(var(--tv-safe-y) * 2 + 0.625rem);
+}
 
 /* ---------- Controls in focus: solid white, dark words ---------- */
 
@@ -415,6 +429,34 @@ html[data-tv] [data-ui="search-input"] {
 
 /* ---------- The side rail ---------- */
 
+/* Many TVs crop the picture's edges unless their picture size is set to Fit or Just Scan, and some remotes can't reach
+   that setting. The app puts the menu's circles 1rem from the edge, where such a crop cuts the Home circle. On a TV driven
+   by a remote (no mouse, so no hover), the menu's column moves 1.5rem further in, enough to clear a light crop, and the
+   page moves along by the same amount so the gap to the first card stays. With a mouse or trackpad the menu and the page
+   sit where the app puts them. (The page's offset is matched on the app's utility class that sets it, so the floating
+   menu, which has no sidebar, is left alone by those two rules.) */
+@media (hover: none) {
+  html[data-tv] .UI-AppLayout__root.sidebar-slim[class*="appLayout]:ps-20"] > [data-ui="sidebar"] {
+    width: calc(5rem + var(--tv-rail-shift));
+  }
+  html[data-tv] .UI-AppLayout__root.sidebar-slim[class*="appLayout]:ps-20"] > .appLayout {
+    padding-inline-start: calc(5rem + var(--tv-rail-shift)) !important;
+  }
+  html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"] > div:not([aria-hidden]) {
+    padding-inline-start: calc(0.75rem + var(--tv-rail-shift));
+  }
+  html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"]:not(:focus-within) > div:not([aria-hidden]) {
+    clip-path: inset(0 calc(100% - 5rem - var(--tv-rail-shift)) 0 0) !important;
+  }
+  html[data-tv] [data-ui="tv-rail"][data-shape="floating"] {
+    padding-inline-start: calc(1.5rem + var(--tv-rail-shift));
+  }
+  html[data-tv] .UI-AppLayoutContent__root[style*="--side-bar"] > * {
+    padding-inline-start: calc(var(--side-bar) + var(--tv-rail-shift)) !important;
+  }
+}
+
+
 /* Closed, each place is a clean circle instead of an oval (app issue #1508); open, a pill with its name. */
 html[data-tv] [data-ui="tv-rail"]:not(:focus-within) [data-ui="nav-item"] {
   width: 3rem;
@@ -427,16 +469,13 @@ html[data-tv] [data-ui="nav-item"] {
   transition: background-color 140ms, color 140ms;
 }
 /* The folded menu: the app draws a second, hidden set of icons for it, which has no names to hide a place by. On TVs the
-   menu's own entries are shown folded instead (their names hidden until the menu opens), so a place hidden below goes
+   menu's own entries are shown folded instead (each folded to its circle's width, which hides its name until the menu opens; a rule hiding the names while the menu is shut stayed hidden in Safari's engine after the app came back to the front), so a place hidden below goes
    from both, whatever other places (Live TV, Downloads) a device shows. */
 html[data-tv] [data-ui="tv-rail"] > [aria-hidden] {
   display: none !important;
 }
 html[data-tv] [data-ui="tv-rail"] > [aria-hidden] + div {
   opacity: 1 !important;
-}
-html[data-tv] [data-ui="tv-rail"]:not(:focus-within) [data-ui="nav-item"] > span + span {
-  visibility: hidden;
 }
 /* No logo at the top of the menu: it is a picture, not a stop, and You sits there instead. */
 html[data-tv] [data-ui="tv-rail"] [data-ui="brand-logo"] {
