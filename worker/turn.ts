@@ -41,11 +41,15 @@ export function turnTime(env: Env, ago: string | null): number | null {
   if (env.TEST_WHERE !== '1') return time;
   return ago !== null && /^-?\d{1,12}$/.test(ago.trim()) ? time - Number(ago) : null;
 }
+/* The hash's bits stirred (murmur3's last step): FNV-1a alone stirs a text's last characters into its low bits only, so
+   ids that differ only at the end (tt9000240, tt9000241) kept their places side by side in a shuffle, about 13 such pairs in 45
+   titles where chance gives 2, and some days came out in the day before's order (1 Jan 2027). */
+const mixed = (hash: number) => {hash ^= hash >>> 16; hash = Math.imul(hash, 0x85ebca6b); hash ^= hash >>> 13; hash = Math.imul(hash, 0xc2b2ae35); return (hash ^ hash >>> 16) >>> 0;};
 /* A row the hub serves, shown shuffled on the Home it is on (learned:D-RW-2; rows.ts, SHUFFLED): the whole row in an order of its own
    for the day (UTC), by hub, person and row, the same at every page and every read that day, so no title moves between pages within
    it; a new order the next day. Each title's place is a number made of the day, the row and its id, so a title added to the row
    falls in among the rest. */
 export function shuffled<T extends {id: string}>(items: T[], key: string, time: number): T[] {
-  const day = Math.floor(time / 86400), place = new Map(items.map(item => [item.id, hashOf(`${day}\n${key}\n${item.id}`)]));
+  const day = Math.floor(time / 86400), place = new Map(items.map(item => [item.id, mixed(hashOf(`${day}\n${key}\n${item.id}`))]));
   return [...items].sort((a, b) => place.get(a.id)! - place.get(b.id)! || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
