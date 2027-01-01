@@ -3171,7 +3171,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   under that; eight hours of playing with the page open on a screen is under half a million, a tenth of the day's limit, at worst.
 - Code: `src/activity.tsx` (LIVE_EVERY, moving), `tests/browser.mjs`
 
-### D-AC-5 Activity opens on the last pick, and counts screens, not devices
+### D-AC-5 Activity opens on the last pick, and counts no one's screens
 - Decided: 19 Dec, by the owner (the pick remembered, as watching together remembers its own); the wording 20 Dec, after the owner
   said two devices there is really two places ("apps?" was floated; screens covers two apps on one device and one app on two).
 - Reason: Show was kept only in the address, so the Activity link opened on Everyone each time and a manager who watches one group
@@ -3182,9 +3182,15 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   so the hub is the scope), written as it changes once the hub's people are known; an address with a pick wins, one without opens on
   the kept pick, tidied as any pick is (someone removed since drops out; none left is Everyone); Clear keeps Everyone. Not on the
   server, unlike watching together's `last`: that one is asked of the people it reaches, this is only where the reader was looking,
-  per browser. Lines say "watching on 2 screens", and a week's summary "Mostly on <screen> · 3 screens"; devices stays the word where
-  a device is meant (sign-ins, notifications, the Connect tab).
-- Code: `src/live.ts` (lastShow), `src/activity.tsx` (opened, atOnce, Week.screens), `tests/browser.mjs`
+  per browser. Watching now's lines say each device and no count of the person's screens, and a week's summary says "Mostly on
+  <screen>" alone (amended 1 Jan, below); devices stays the word where a device is meant (sign-ins, notifications, the Connect tab).
+- Amended 1 Jan 2027, by the owner: both counts are gone ("yeah remove it, if anything it should mean this title is being seen by
+  this person on 2 screens, but yeah drop"). Watching now's lines no longer end "· watching on 2 screens", and a week's summary no
+  longer ends "· 3 screens". The count was added with no question behind it. It was counted per person but sat on each title's
+  line, so it read as being about that title. It counted paused players too, so two titles left paused for 3 h read "watching on 2
+  screens". And the page already shows the same name on two lines, each with its device, so the count told a manager nothing they
+  could act on. Before a count comes back to either line, name what the reader would do with it.
+- Code: `src/live.ts` (lastShow), `src/activity.tsx` (opened, DeviceLine, WeekOf), `tests/browser.mjs`
 
 ### D-AC-6 An AIOStreams app's Activity is the hub's own history of whoever is signed in
 - Decided: 31 Dec, by the owner (the hub answers the app's history itself, from its own: "i dont see why not"). What Played here

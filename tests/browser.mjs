@@ -2181,7 +2181,7 @@ const where = async page => {
   assert.equal(await page.getByText('skipped', {exact: false}).count(), 1, 'no line for a play with nothing to say');
   // A person's own Activity opens with their week; the hub's is only the feed.
   if (page === owner) {assert.equal(await page.getByRole('heading', {name: 'This week', exact: true}).count(), 0); assert.equal(await page.locator('.feed.week').count(), 0);}
-  else {await page.getByRole('heading', {name: 'This week', exact: true}).waitFor(); await page.getByText(/^3 episodes in a row (today|yesterday)$/).waitFor(); assert.match(await page.locator('.feed.week li').textContent(), /6 titles · .* · pressed play 7 times/);}
+  else {await page.getByRole('heading', {name: 'This week', exact: true}).waitFor(); await page.getByText(/^3 episodes in a row (today|yesterday)$/).waitFor(); assert.match(await page.locator('.feed.week li').textContent(), /6 titles · .* · pressed play 7 times/); assert.match(await page.locator('.feed.week .on-device').textContent(), /^Mostly on /); assert.doesNotMatch(await page.locator('.feed.week .on-device').textContent(), /screens/, 'no count of screens (learned:D-AC-5)');}
   assert.equal(await page.locator('.feed li', {hasText: 'Season 1 · Episode 1'}).count(), 2, 'each sitting is its own entry');
   // (What the line shows: its text as drawn, less what is there for a screen reader alone.)
   const line = title => page.locator('.feed li', {hasText: title}).locator('.on-device'), seen = async title => (await line(title).evaluate(el => [...el.querySelectorAll('.unseen')].reduce((text, node) => text.replace(node.textContent, ''), el.innerText))).replace(/\s+/g, ' ').trim();
@@ -2759,6 +2759,8 @@ if (shots) {
     const stub = route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({now, sittings: rows, downloads: [], last: {ada: now - 3000}})});
     await owner.route('**/api/activity', stub); await owner.reload(); await owner.getByText('Fifty Minutes Gone').waitFor();
     assert.deepEqual((await owner.locator('ul.now li .title').allTextContents()).sort(), ['Missed A Wake', 'Woke Twenty Ago']);
+    // Two of hers at once, each line with its own device and nothing more: no count of her screens (learned:D-AC-5).
+    assert.deepEqual((await owner.locator('ul.now li .on-device').allTextContents()).filter(line => /screens/.test(line)), []);
     assert.match(await entry('Woke Twenty Ago').locator('small').first().textContent(), /Movie · paused for 4 h$/); assert.match(await entry('Missed A Wake').locator('small').first().textContent(), /Movie · paused for 4 h$/);
     assert.match(await when('Fifty Minutes Gone'), /, last heard \d/); assert.match(await entry('Fifty Minutes Gone').locator('small').first().textContent(), /paused since/);
     for (const size of SIZES) await looked(owner, '4-activity-paused', ...size);

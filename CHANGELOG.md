@@ -11,6 +11,10 @@ Newest first. Dates are the commit dates on `main`.
 - **AIO TV 1.0.4 on every hub.** The side menu sits where the app puts it, at the screen’s edge; a card’s progress bar is the
   app’s colour a shade lighter, following the theme a person picks; the › after a row’s title is gone on a TV with a remote.
   [What’s new in AIO TV](https://github.com/miraclx/aio-tv/blob/main/CHANGELOG.md).
+- **Activity no longer counts screens.** A line under Watching now no longer ends “watching on 2 screens”, and a week’s summary
+  reads “Mostly on” its screen alone. The count was per person but sat on each title’s line, and it counted paused players too,
+  so two titles left paused read as two screens. The same name on two lines, each with its device, already says it.
+  learned:D-AC-5.
 - **Shuffled rows mix properly.** Titles added together no longer sit together, and a new day always brings a new order.
 
 ## 2026-12-31
