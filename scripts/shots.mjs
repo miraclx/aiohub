@@ -45,13 +45,22 @@ const MOVED_AT_848 = readsAt(recorded.answers.owner['GET /api/state'].hub.failov
 const at = async (page, hash, search = '') => {await page.goto(`${HUB}/?sample${search}#${hash}`); await page.locator('header.top').waitFor();};
 const open = hash => page => at(page, hash);
 // A person's own page, reached as on the site: their link, which asks for their password (the preview takes any), then a tab of theirs.
-// The offers a first visit makes (a passkey, notifications here) are put away, as anyone does once.
+// The offers a first visit makes (a passkey, notifications here) are put away, as anyone does once, and on Home the first-day step
+// Bring what you've watched (src/bring.tsx, BringStep), which comes once their history has been asked for.
 const as = (id, tab = 'home') => async page => {
   await at(page, `/join/sample-${id}`); await page.getByRole('button', {name: 'Continue'}).click(); await page.locator('.person-head h1').waitFor();
   if (tab !== 'home') {await page.goto(`${HUB}/?sample#/me/${tab}`); await page.locator('.tabs').waitFor();}
   for (let left = await page.locator('.notice.offer').count(); left; left--) {await page.locator('.notice.offer').first().getByRole('button', {name: 'Not now'}).click(); await page.waitForFunction(n => document.querySelectorAll('.notice.offer').length < n, left);}
+  if (tab === 'home' && await page.locator('.bring-step').waitFor({timeout: 3000}).then(() => true, () => false)) {
+    await page.locator('.bring-step').getByRole('button', {name: 'Not now'}).click(); await page.locator('.bring-step').waitFor({state: 'detached'});}
 };
 const then = (first, more) => async page => {await first(page); await more(page);};
+// The preview as a site with no hub yet: the account deleted, then Create a hub.
+const fromScratch = async page => {
+  await at(page, '/account'); await page.getByRole('button', {name: 'Delete', exact: true}).click(); await page.getByRole('dialog').getByLabel('Password').fill('anything');
+  await page.getByRole('button', {name: 'Delete everything'}).click(); await page.getByRole('heading', {name: 'Sign in'}).waitFor();
+  await page.getByRole('link', {name: 'Create a hub'}).click(); await page.getByRole('heading', {name: 'Create your hub'}).waitFor();
+};
 const click = (name, where = 'body') => page => page.locator(where).getByRole('button', {name, exact: true}).first().click();
 // A section by its heading.
 const headed = text => page => page.locator('section, .section-head', {has: page.locator('h2', {hasText: text})}).first();
@@ -60,7 +69,7 @@ const headed = text => page => page.locator('section, .section-head', {has: page
    whose sides it has) from its top or `from`'s to its bottom or `to`'s, each a selector or a function of the page giving one; its themes
    (dark, else both) and its size. Desktop pictures are of the page's own column, the top bar included. */
 export const SHOTS = [
-  {name: 'member-home', steps: as('nora', 'home'), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row:nth-child(4)', cut: true, member: true, themes: ['dark', 'light'], size: 'phone'},
+  {name: 'member-home', steps: as('nora', 'home'), ready: '.rows .row .posters span', crop: '.app', from: 'header.top', to: '.rows .row:nth-child(5)', cut: true, member: true, themes: ['dark', 'light'], size: 'phone'},
   // A daily row opened, down to Keep and the first two other options.
   {name: 'daily-row', steps: then(as('nora', 'home'), page => page.locator('.rows .row[data-place]').first().locator('.row-open').click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: notNetflix, above: 0, below: 6, member: true, size: 'tall'},
   {name: 'activity', steps: open('/activity'), ready: 'ul.now li', crop: '.app', from: page => page.locator('main h2', {hasText: 'Watching now'}), to: 'ul.now', size: 'desktop'},
@@ -68,8 +77,9 @@ export const SHOTS = [
   // The Home server's move, read 8:48 PM as in the story's Wednesday (docs/dev/story.md), here and on the landing.
   {name: 'failover', steps: open('/hub/status'), crop: '.card.server-list.home', above: 12, below: 12, later: MOVED_AT_848, themes: ['dark', 'light'], size: 'desktop'},
   {name: 'servers', steps: open('/hub/status'), crop: 'section.servers', above: 16, later: MOVED_AT_848, size: 'desktop'},
-  // The manager's Home editor for one person: the heading down to the fifth row.
-  {name: 'home-editor', steps: open('/person/nora'), ready: '.rows .row .posters span', crop: '.app', from: page => page.locator('main h2', {hasText: /^Home$/}).first(), to: '.rows .row:nth-child(6)', cut: true, size: 'desktop'},
+  // The manager's Home editor for Theo (docs/shape-home.md): the heading down to the fifth row, Top Rated Movies among them, moved up
+  // on Family's Home and switched off on Theo's, with Changed · reset.
+  {name: 'home-editor', steps: open('/person/theo'), ready: '.rows .row .posters span', crop: '.app', from: page => page.locator('main h2', {hasText: /^Home$/}).first(), to: '.rows .row:nth-child(6)', cut: true, size: 'desktop'},
   {name: 'people', steps: open('/'), ready: '.people .dot', crop: '.app', from: '.group', to: '.group:last-of-type', above: 16, size: 'desktop'},
   // One group on a phone, its people and where each stands (docs/people.md's first picture).
   {name: 'people-family', steps: open('/'), ready: '.people .dot', crop: '.group', above: 12, below: 12, size: 'phone'},
@@ -79,17 +89,27 @@ export const SHOTS = [
   {name: 'needs-a-look', steps: open('/'), ready: '.card.needs', crop: '.card.needs', above: 12, below: 12, size: 'phone'},
   {name: 'notifications', steps: then(open('/hub/status'), click('Change', 'section.notifications')), crop: 'section.notifications', to: page => page.locator('section.notifications [role=switch]').last(), above: 12, below: 8, size: 'phone'},
   {name: 'invite', steps: open('/person/priya/settings'), ready: '.qr canvas, .qr svg', crop: page => page.locator('.card', {has: page.locator('.qr')}).first(), from: page => page.locator('main :is(h2, h3)', {hasText: /^Invite$/}).first(), above: 12, size: 'phone'},
-  {name: 'setup', steps: async page => {
-    await at(page, '/account'); await page.getByRole('button', {name: 'Delete', exact: true}).click(); await page.getByRole('dialog').getByLabel('Password').fill('anything');
-    await page.getByRole('button', {name: 'Delete everything'}).click(); await page.getByRole('heading', {name: 'Sign in'}).waitFor();
-    await page.getByRole('link', {name: 'Create a hub'}).click(); await page.getByRole('heading', {name: 'Create your hub'}).waitFor();
-  }, crop: 'main', size: 'desktop'},
+  {name: 'setup', steps: fromScratch, crop: 'main', size: 'desktop'},
+  // Creating a hub, its third step: a debrid account, or Skip for now.
+  {name: 'setup-debrid', steps: then(fromScratch, async page => {
+    await page.getByLabel('Password').fill('sample password'); await page.getByRole('button', {name: 'Continue'}).click(); await page.getByRole('heading', {name: 'Choose your servers'}).waitFor();
+    await page.getByRole('button', {name: 'Pick for me'}).click(); await page.locator('.notice.picked').waitFor(); await page.locator('form.stack button.primary').click();
+    await page.getByRole('heading', {name: 'Which account do your streams come from?'}).waitFor();
+  }), crop: 'form.stack', below: 6, size: 'tall'},
   // Approving a TV's code on a phone.
   {name: 'tv', steps: then(as('nora'), page => at(page, '/quickconnect?code=482913', `&tv=${recorded.answers.owner['GET /api/state'].hub.code}`)), ready: 'main h1', crop: 'main', member: true, size: 'phone'},
   {name: 'accounts', steps: as('nora', 'accounts'), crop: page => page.locator('ul.accounts > li', {has: page.locator('h3', {hasText: /^Trakt/})}).first(), above: 8, below: 8, member: true, size: 'phone'},
   {name: 'quick-connect', steps: then(as('nora', 'connect'), page => page.locator('main form.card.quick').first().getByLabel('Quick Connect code').fill('482913')), crop: 'main form.card.quick', above: 12, below: 12, member: true, size: 'phone'},
   {name: 'circle-access', steps: then(as('nora', 'connect'), page => page.getByRole('button', {name: 'Open Living room'}).click()), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: 'dialog[open] form.card.quick', above: 0, below: 6, member: true, size: 'tall'},
   {name: 'together', steps: as('nora', 'you'), crop: '.together-card', above: 12, below: 12, member: true, size: 'phone'},
+  // Nora's + Add a row sheet, down to the first of the ready-made rows.
+  {name: 'add-row', steps: then(as('nora', 'home'), click('+ Add a row')), ready: 'dialog[open]', crop: 'dialog[open] .sheet-body', to: page => page.locator('dialog[open] li', {hasText: 'Star Wars'}).first(), above: 0, below: 6, member: true, size: 'tall'},
+  // Bring your history, its third step: what will come over from a Letterboxd file (the preview takes any file as a short diary).
+  {name: 'bring', steps: then(as('nora', 'accounts'), async page => {
+    await page.locator('.bring-card').getByRole('link', {name: 'Choose'}).click(); await page.getByRole('button', {name: /^Letterboxd/}).click();
+    await page.locator('.drop input[type=file]').setInputFiles({name: 'letterboxd.zip', mimeType: 'application/zip', buffer: Buffer.from('PK')});
+    await page.getByRole('heading', {name: 'Here’s what will come over'}).waitFor();
+  }), crop: 'main', from: page => page.locator('main h1', {hasText: 'Here’s what will come over'}), member: true, size: 'tall'},
   // docs-people (the people's pages: Your Home, Press play, Your apps).
   // Kinds of pick under Nora's rows: the heading and its line, down to the seventh kind.
   {name: 'kinds-of-pick', steps: as('nora', 'home'), ready: 'ol.kinds li', crop: '.for-you-set', to: 'ol.kinds > li:nth-child(7)', above: 0, cut: true, member: true, size: 'phone'},
@@ -102,6 +122,8 @@ export const SHOTS = [
   // (end docs-people)
   // docs-manager: the manager's pages (people.md, sources.md).
   {name: 'can-change', steps: open('/person/theo/settings'), crop: page => page.locator('main h3.sub', {hasText: 'What they can change'}).locator('xpath=following-sibling::div[1]'), from: page => page.locator('main h3.sub', {hasText: 'What they can change'}), above: 12, size: 'desktop'},
+  // Hub, General's TV look: AIO TV on, at the version this hub hands out (worker/tv.css).
+  {name: 'tv-look', steps: open('/hub/general'), crop: 'section.tv-look', above: 12, size: 'phone'},
   {name: 'sources', steps: open('/hub/sources'), ready: '.plays-bar', crop: page => page.locator('main .card.settings', {has: page.locator('ul.addons')}).first(), from: page => page.locator('main h3.sub', {hasText: 'Stream sources'}), above: 12, size: 'desktop'},
   // (end docs-manager)
   // ---------- landing6: the landing's chapters (site/index.html), each a phone's width ----------
@@ -120,6 +142,11 @@ export const SHOTS = [
   {name: 'landing-watching', steps: open('/activity'), ready: 'ul.now li', crop: '.app', from: page => page.locator('main h2', {hasText: 'Watching now'}), to: 'ul.now', above: 12, size: 'phone'},
   // ---------- end landing6 ----------
 ];
+
+/* Pictures made elsewhere, kept by a whole run: the hub's rows in the AIOStreams app itself (the landing's, from a test hub), and AIO
+   TV's own, copied from public/shots of the release worker/tv.css pins (github.com/miraclx/aio-tv: 0-profiles-with.jpg and
+   1-home-with.jpg), so copy them again with each npm run tv:pull. */
+const ELSEWHERE = ['landing-app-home.png', 'landing-app-picker.png', 'aio-tv-profiles.jpg', 'aio-tv-home.jpg'];
 
 /* ---------- making one ---------- */
 // Drawn by the processor alone, in sRGB, every tile at once: the graphics card's drawing of a gradient (an avatar, a poster) can differ by
@@ -209,8 +236,8 @@ async function main(args) {
   try {
     for (const shot of shots) for (const theme of shot.themes ?? ['dark']) {const file = await shoot(browser, shot, theme); made.push(file); console.log(`${file.slice(ROOT.length)}: ${statSync(file).size} bytes`);}
   } finally {await browser.close();}
-  // Every picture there is one made here: any other goes (a whole run only).
-  const wanted = new Set(SHOTS.flatMap(shot => (shot.themes ?? ['dark']).map(theme => `${shot.name}${theme === 'light' ? '-light' : ''}.png`)));
+  // Every picture there is one made here, or one made elsewhere (ELSEWHERE): any other goes (a whole run only).
+  const wanted = new Set([...ELSEWHERE, ...SHOTS.flatMap(shot => (shot.themes ?? ['dark']).map(theme => `${shot.name}${theme === 'light' ? '-light' : ''}.png`))]);
   if (!only) for (const file of readdirSync(OUT)) if (!wanted.has(file)) {rmSync(join(OUT, file)); console.log(`removed docs/images/${file}`);}
   const sizes = readdirSync(OUT).map(file => [file, statSync(join(OUT, file)).size]), over = sizes.filter(([, bytes]) => bytes > FILE_MOST), all = sizes.reduce((sum, [, bytes]) => sum + bytes, 0);
   if (over.length) throw new Error(`over ${FILE_MOST / 1000} KB: ${over.map(([file, bytes]) => `${file} (${bytes})`).join(', ')}`);

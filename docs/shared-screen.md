@@ -51,6 +51,8 @@ From then on the TV asks who’s watching, and lists the people in the circle.
 
 ## Who’s watching, and switching
 
+<img src="images/aio-tv-profiles.jpg" width="640" alt="A TV asking Who’s watching?, with four profiles: Nora, Theo with a lock for their PIN, Ada, and Family TV">
+
 The TV lists the circle’s people in the order its managers set: drag them on the circle’s **People** side. Whoever is picked gets
 their own Home, and what they watch goes into their own history, with their own limits.
 
@@ -58,11 +60,15 @@ Jonah left the TV on Jonah’s profile and went to bed. Under **Signed in**, the
 (“On Jonah now”, or “At the profile picker”), so Nora presses **Switch profile** beside it. The TV goes back to asking who’s
 watching, still signed in, and nobody is sent a notification.
 
+<img src="images/landing-circles.png" width="300" align="right" alt="Your circles on a phone: Living room, for Nora, Theo and Jonah, its Living room TV on you now with Switch profile beside it and its Bedroom TV not on you yet, then the Profile PIN">
+
 Everyone in a circle sees its TVs on their own **Connect**, under “Devices signed in with its login”: “On you now”, “Last on you 2
 days ago” or “Not on you yet”. One that is on you has **Switch profile** too.
 
 To cut a TV off, a manager presses **Sign out** beside it. **Rotate the password**, under the circle’s login, signs out every
 device that uses it, and each signs in again with the new password.
+
+<br clear="right">
 
 ## Profile PIN
 

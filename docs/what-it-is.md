@@ -8,6 +8,8 @@ evening Nora, Theo, Jonah and Priya each had a Home of their own.
 
 ## Everyone gets their own
 
+<img src="images/landing-app-home.png" width="300" align="right" alt="Home in the AIOStreams app, with the hub’s own rows: Before Dune: Part Three, and Before Avengers: Doomsday">
+
 Each person has their own sign-in, Home, history and Trakt. Nora finishes a film at lunch, and within seconds a new row says
 “Because you watched Arrival”. Theo, who is ten, sees only titles rated for kids, for about two hours a day.
 
@@ -15,6 +17,8 @@ Each person has their own sign-in, Home, history and Trakt. Nora finishes a film
 - Watched means the same everywhere: in every row, in every app, and on your Trakt if you use it:
   [Press play](playing.md#what-counts-as-watched-and-your-history) and [Trakt and MDBList](trakt-and-mdblist.md).
 - Two homes apart, Jonah and Priya watch the same film, and it counts for both: [Watch together](watching-together.md).
+
+<br clear="right">
 
 ## Bring your own app
 
@@ -24,12 +28,16 @@ else to install. A TV signs in with a code you approve from your phone.
 The living-room TV signs in once for the whole house and asks who’s watching. That’s a circle: each person picks their own profile
 and keeps their own Home and history.
 
+<img src="images/aio-tv-profiles.jpg" width="640" alt="A TV asking Who’s watching?, with four profiles: Nora, Theo with a lock for their PIN, Ada, and Family TV">
+
 [Your apps](apps.md) · [Your first day](first-day.md) · [A screen you share](shared-screen.md)
 
 ## It stays up
 
 On Wednesday at 8:45 PM the Home server everyone is on goes quiet. Home keeps opening from its saved copy and films keep playing,
 and within about three minutes the hub has moved everyone to the backup. Nobody signs in again.
+
+<img src="images/failover.png" width="640" alt="The Home server card after the move: Lighthouse in use since 8:48 PM, when Harbor stopped answering, Harbor the backup, and history brought over for 4 people">
 
 If a Stream server fails, the next one is asked on the same request.
 
@@ -59,10 +67,10 @@ Behind the hub stand two servers:
 
 - The Home server (AIOMetadata) gives everyone their Home, posters, title pages and search. The hub keeps a setup there for each
   person and keeps it matching what is chosen on the site.
-- The Stream server (AIOStreams) finds what plays, through your debrid account.
+- The Stream server (AIOStreams) finds what plays, from your debrid account and the sources you add.
 
-Video goes straight from the debrid service to the app, never through the hub. Trakt and MDBList belong to each person, and sync
-only once they turn it on. [Who sees what](who-sees-what.md) says what the manager can see.
+Video goes straight from the debrid service or source to the app, never through the hub. Trakt and MDBList belong to each person,
+and sync only once they turn it on. [Who sees what](who-sees-what.md) says what the manager can see.
 
 ---
 

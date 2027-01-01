@@ -16,7 +16,7 @@ Which app for which screen, as **Connect → Where to watch** has them:
 
 <img alt="Your app login on a phone: Server, Username and Password, each with Copy, and the line under them" src="images/app-login.png" width="300" align="right">
 
-Every app signs in with the three things under **Connect → Your app login**:
+Every app signs in with the three things under **Your app login**, in **Connect → Getting into the apps**:
 
 - **Server**: your hub’s address for apps.
 - **Username**: made from your name in lower case. Nora, a member of the hub, signs in as nora.
@@ -37,7 +37,7 @@ and if a title starts in the wrong language, look for a language setting in the 
 - Subtitles: Odin starts each title with the subtitles that go with its audio.
 - Saving: the heart adds a film or show to your watchlist, and to your Trakt or MDBList watchlist with that sync on.
 - Streams: Odin plays the top stream by itself.
-- When you stop: leave the player. A player left open and paused keeps checking in, and uses up a daily limit if you have one.
+- When you stop: leave the player. An app left paused on it keeps checking in, and uses up a daily limit if you have one.
 
 ## Strand
 
@@ -69,9 +69,8 @@ Your hub sets four things in every AIOStreams app. The big picture at the top of
 starts the top stream straight away. To pick another stream, hold OK on the remote, or open the poster’s menu and pick “Choose a
 version”. You can change either one in the app’s own settings, and your choice stays.
 
-Trailers also start silent, and a poster stays a poster when you rest on it. A trailer plays with its sound off until you press Up
-to watch it whole, and resting on a poster no longer grows it into a wide preview playing its trailer. These two belong to each
-device rather than to you: turn trailer sound or card previews back on in that app’s settings, and that device keeps your choice.
+Trailers also start silent: press Up to watch one whole, with sound. A poster stays a poster when you rest on it. Both belong to
+each device: turn trailer sound or card previews back on in that app’s settings, and that device keeps your choice.
 
 Their **Activity** page is your own history on the hub, the same as **Activity** on the site: each title once, at the last time you
 watched it, and what you’re playing now. Nobody else’s shows there, and a TV in a circle shows nothing until someone picks their
@@ -83,27 +82,19 @@ profile.
 - “Remove from history” works like **Not me** on the site, for every time you watched that title: it’s gone from your history,
   no longer marked watched, and taken off your Trakt if Trakt was told. Clearing a whole history at once isn’t available.
 
-What you watched elsewhere, on Trakt for one, isn’t in it; it’s in **Recently Watched** on your Home.
+What you watched elsewhere, on Trakt for one, is in **Recently Watched** on your Home.
 
 ### On a TV
 
-On a TV, the AIOStreams apps wear your hub’s TV look, made to be read from the sofa. Whatever the remote is on turns white, so you
-always know where you are, and nothing jumps or grows. Words are bigger, there’s less on each screen, every button says its name
-when you’re on it, and Subtitles sits right after the Pause button. Search puts the field on the left and the results on the right, so the
-results stay in view while the TV’s keyboard is open. Nothing sits in the edge of the screen, where some TVs cut it off. The hub hands it to every app by itself: nobody installs anything. Phones, tablets and computers keep the look they had.
+On a TV, the AIOStreams apps wear your hub’s TV look, made to be read from the sofa. The hub hands it to every app by itself, so
+nobody installs anything. Phones, tablets and computers keep the look they had.
+
+<img src="images/aio-tv-home.jpg" width="640" alt="Home in the AIOStreams app on a TV, in the TV look: the title the remote is on, large across the top, a white frame around the first Continue watching card, a slim column of icons on the left, and Movies below">
 
 The look has a home of its own, [AIO TV](https://github.com/miraclx/aio-tv), so anyone with the AIOStreams app can use it, on a
 hub or off one. [Why each choice was made](https://github.com/miraclx/aio-tv/blob/main/DESIGN.md) goes through it screen by
-screen, beside the TV apps it was compared with. Your hub builds in one release of it, and a new one reaches your TV with the
-hub’s next update.
-
-Your hub’s TV look is yours to choose, under **Hub → General → TV look**. Every hub starts with **AIO TV** switched on, and the
-page names the release it has, with **See it** for its own page. Switch it off and the TVs show the app’s own look, or take a
-**stylesheet of your own**: paste the https address of a CSS file, up to 100 KB, and the hub fetches it as you save it, then hands
-that copy to every app. **Remove** goes back to the app’s own look. Everything
-it uses has to be inside it, pictures and fonts as `data:` addresses: the look also dresses the app’s sign-in screen, so a sheet
-that loads anything from another address is turned away, with the line that does it. Changed the file? **Fetch again** brings the change in. If a fetch ever fails, the hub keeps handing out the last copy that worked, and the
-page says so. Whatever you choose, TVs show it within about five minutes.
+screen, beside the TV apps it was compared with. Your hub’s manager chooses the look for every TV, under
+**Hub → General → TV look** ([The TV look](keep-it-running.md#the-tv-look)).
 
 It shows whenever the app’s TV layout is on. On Android TV the app turns it on by itself. On a TV that opens the app in its web
 browser, a VIDAA TV for one, turn it on once on that TV: in the app, Settings → Interface → TV layout → On. The app reloads in the

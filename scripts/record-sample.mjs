@@ -210,14 +210,16 @@ const cron = (time = Date.now()) => fetch(`${BASE}/cdn-cgi/handler/scheduled?cro
 const sql = command => query(command);
 
 /* ---------- the made-up hub ---------- */
+// `home`: their own Home's changes. Theo switched Top Rated Movies off, so it stays off for Theo when Family's moves up (docs/shape-home.md).
 const PEOPLE = [
   {id: 'nora', name: 'Nora', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {}},
-  {id: 'theo', name: 'Theo', groupId: 'family', can: {arrange: true, add: false, playback: false, limit: false}, settings: {limit: 'kids', dailyShare: 5}},
+  {id: 'theo', name: 'Theo', groupId: 'family', can: {arrange: true, add: false, playback: false, limit: false}, settings: {limit: 'kids', dailyShare: 5}, home: [{id: 'top-movies', on: false}]},
   {id: 'jonah', name: 'Jonah', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {languages: ['English', 'Hindi']}},
   {id: 'priya', name: 'Priya', groupId: 'friends', can: {arrange: true, add: true, playback: false, limit: false}, settings: {}},
 ];
-const JOINED = ['nora', 'theo', 'jonah', 'priya'], HOME = {city: 'Lagos', country: 'NG', net: 'SpaceX Services, Inc.'}, ACROSS = {city: 'Lagos', country: 'NG', net: 'MTN Nigeria'};
-// Nora, Theo and Jonah share a house; Priya lives across town (docs/dev/story.md).
+const JOINED = ['nora', 'theo', 'jonah', 'priya'], HOME = {city: 'Lagos', country: 'NG', net: 'SpaceX Services, Inc.'}, ACROSS = {city: 'London', country: 'GB', net: 'British Telecommunications PLC'};
+// Nora, Theo and Jonah share a house (docs/dev/story.md). Priya moved to London in the autumn, so Where you watch reads "Automatic:
+// United Kingdom" for them, as Your Home and Your people tell it (docs/your-home.md, docs/people.md).
 // Player apps as they name themselves (the Client and Device of their sign-in, worker/front.ts).
 const DEVICES = {
   nora: [{key: 'tv', app: 'Strand', name: 'Nora’s Apple TV', where: HOME}, {key: 'phone', app: 'Streamyfin', name: 'Nora’s iPhone', where: HOME}],
@@ -268,11 +270,12 @@ async function build() {
   for (const [name, key] of [['TorBox', 'sample-torbox-key'], ['Real-Debrid', 'sample-realdebrid-key'], ['AllDebrid', 'sample-alldebrid-key']]) await ok(owner, 'PUT', `/api/services/${encodeURIComponent(name)}`, {key});
   await ok(owner, 'PUT', '/api/keys/tmdb', {key: 'sample-tmdb-key'}); await ok(owner, 'PUT', '/api/keys/mdblist', {key: 'hub-mdblist-key'});
   let hub = await stateOf(); code = hub.code;
-  await ok(owner, 'PUT', '/api/groups/family', {name: 'Family', rows: null, settings: {}});
+  // Sam dragged Top Rated Movies up on Family's Home, to just after Watchlist (docs/shape-home.md).
+  await ok(owner, 'PUT', '/api/groups/family', {name: 'Family', rows: null, home: [{id: 'top-movies', after: 'watchlist'}], settings: {}});
   await ok(owner, 'PUT', '/api/groups/friends', {name: 'Friends', rows: hub.rows.map(row => row.id === 'mixed-genre' ? {...row, on: false} : row), settings: {quality: 'saver', maxSizeGb: 10, debrid: 'Real-Debrid'}});
   hub = await stateOf();
   await ok(owner, 'PUT', '/api/hub', {hostUrl: hub.hostUrl, serverName: 'Our place', addons: hub.addons, defaults: hub.defaults, rows: hub.rows, order: ['family', 'friends'], v: hub.v});
-  for (const person of PEOPLE) await ok(owner, 'PUT', `/api/people/${person.id}`, {name: person.name, groupId: person.groupId, rows: null, settings: person.settings, can: person.can, paused: false, trakt: false, lists: false});
+  for (const person of PEOPLE) await ok(owner, 'PUT', `/api/people/${person.id}`, {name: person.name, groupId: person.groupId, rows: null, home: person.home, settings: person.settings, can: person.can, paused: false, trakt: false, lists: false});
   await syncAll();
   // Everyone opens their link and chooses a password.
   const site = {};
@@ -294,10 +297,11 @@ async function build() {
   await ok(site.jonah, 'POST', '/api/people/jonah/scrobble/link', {access: 'sample-access-jonah', refresh: 'sample-refresh-jonah', lasts: 7 * 86400, created: Math.floor(Date.now() / 1000) - 7 * 86400 + 3600, username: 'jonah_tv', slug: 'jonah-tv', redirect: `${BASE}/api/trakt/callback`});
   await ok(site.jonah, 'GET', '/api/people/jonah/lists');
   if (!(await stateOf()).people.find(person => person.id === 'jonah').history?.again) throw new Error('Jonah’s Trakt does not need signing in again');
-  // Nora has a Home of their own: the group's, with a row of their own Trakt lists.
-  const nora = (await stateOf()).people.find(person => person.id === 'nora');
+  // Nora has a Home of their own: the group's (in its order, Top Rated Movies after Watchlist), with a row of their own Trakt lists.
+  const nora = (await stateOf()).people.find(person => person.id === 'nora'), top = hub.rows.find(row => row.id === 'top-movies'), inFamily = hub.rows.filter(row => row !== top);
+  inFamily.splice(inFamily.findIndex(row => row.id === 'watchlist') + 1, 0, top);
   await ok(owner, 'PUT', '/api/people/nora', {name: nora.name, groupId: nora.groupId, picks: nora.picks, settings: nora.settings, can: nora.can, paused: false, trakt: nora.trakt, lists: nora.lists, v: nora.v,
-    rows: hub.rows.map(row => row.id === 'trakt-lists' ? {id: 'trakt-lists', title: 'My lists', kind: 'Collection · 2 lists', source: 'Trakt · your lists', origin: 'own', on: true} : row)});
+    rows: inFamily.map(row => row.id === 'trakt-lists' ? {id: 'trakt-lists', title: 'My lists', kind: 'Collection · 2 lists', source: 'Trakt · your lists', origin: 'own', on: true} : row)});
   await syncAll();
   // The refresher the manager runs as a Worker of their own (docs/configuration.md): its ping address, and its page for people.
   await ok(owner, 'PUT', '/api/notice', {address: REFRESHER_PING}); await ok(owner, 'PUT', '/api/notice/page', {address: REFRESHER});

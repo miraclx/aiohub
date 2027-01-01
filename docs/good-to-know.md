@@ -57,8 +57,8 @@ can’t wait. [When a limit applies](playing.md#when-a-limit-applies)
 - [Do I need a debrid account?](sources.md#debrid-accounts) Only for Your library and the torrent sources. A source that plays on
   its own, added by its link, is enough to start.
 - [Why does Real-Debrid stop when two people watch?](sources.md#debrid-accounts) It allows one IP address at a time.
-- [What if my debrid account fails?](sources.md#debrid-accounts) Every Stream server uses it, so only a second debrid service in
-  your AIOStreams setup covers it.
+- [What if my debrid account fails?](keep-it-running.md#your-debrid-account) A source added by its link plays on. Connect a second
+  account under **Hub → Sources** and move people onto it, or add a second debrid service to your AIOStreams setup.
 - [Does the hub move back to a server by itself?](keep-it-running.md#servers-and-the-backup) No. Drag it back to the top when
   you trust it again.
 - [Why do a newly limited person’s rows look short?](limits.md#content-limits) Their titles’ ratings are still being looked up.

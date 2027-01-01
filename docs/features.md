@@ -49,7 +49,7 @@ Every feature in one line, grouped as the pages are, each linked to where it’s
 - [Skip intros, recaps and credits](playing.md#streams-their-labels-and-skip-buttons): films’ end credits too, where the app has skip buttons.
 - [The last screen wins](playing.md#your-place): stop on the TV and carry on in bed, and the paused TV can’t pull your place back.
 - [One meaning of watched](playing.md#what-counts-as-watched-and-your-history): 80% of the way through or a tick, the same in every row, app and account.
-- [A peek isn’t a watch](playing.md#what-counts-as-watched-and-your-history): close a title within a couple of minutes, and nothing is marked.
+- [A peek stays unmarked](playing.md#what-counts-as-watched-and-your-history): close a title within a couple of minutes, and nothing is marked.
 - [Downloads count as interest](playing.md#downloads): they shape your rows, and are never marked watched.
 - [Limits, said plainly](playing.md#when-a-limit-applies): titles over your limit are left out, and your app says when today’s limit is reached.
 
@@ -83,7 +83,7 @@ Every feature in one line, grouped as the pages are, each linked to where it’s
 
 - [Who sees what, said plainly](who-sees-what.md): one list, the same for you and for your manager.
 - [Nothing to the rest of the hub](who-sees-what.md): others see nothing of yours unless you watch together or share a list.
-- [Searches aren’t kept](../PRIVACY.md#what-a-hub-keeps): your hub never keeps the words you search for.
+- [Your searches stay yours](../PRIVACY.md#what-a-hub-keeps): your hub never keeps the words you search for.
 - [No ads, no analytics](../PRIVACY.md#in-short): nothing is sold or shared.
 
 ## Run your own

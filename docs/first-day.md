@@ -43,8 +43,13 @@ Strand and Nuvio you type your login once.
 2. On your phone, open **Connect**, type the code under **Quick Connect** and press **Approve**.
 3. The TV signs in as you within a few seconds.
 
+<img alt="Sign this device in as Nora? on a phone: the code 482 913, Start in a circle with Just Nora chosen and Living room below it, then Approve as Nora and Someone else" src="images/tv.png" width="240" align="right">
+
 If the app shows a link or a QR code instead, open it on your phone: the page comes up with the code already filled in and asks
-“Sign this device in as Nora?”. **Approve as Nora** signs it in, and nothing happens until you press it.
+“Sign this device in as Nora?”. **Approve as Nora** signs it in, and nothing happens until you press it. In a circle? Pick it under
+**Start in a circle**, and the device signs in through it, so the others in it can switch to their own profiles, with their PINs.
+
+<br clear="right">
 
 In the AIOStreams app on your phone you can also type the TV’s code under **Settings → Account → Quick Connect**.
 

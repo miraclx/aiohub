@@ -19,7 +19,7 @@ and Sam, who runs the hub, reads **Switched Servers** on their phone and puts it
 | “The hub reached today’s budget.” | Nothing new plays for anyone until the day starts again. | **Add 10% today** for the whole hub, or raise the **Daily budget**. [Background work and Today](#background-work-and-today) |
 | A stream source says “Not finding streams since 2:10 AM” | It stopped answering, or stopped finding streams it found before, two checks in a row. | Nothing, if it comes back: the line goes by itself once it works two checks in a row. Or switch it off under **Hub → Sources**. [Needs a look](#needs-a-look) |
 | **Background work** says “Falling behind” | The hub’s jobs are waiting longer than they should to run. | Turn on `RUN_EVERY_MINUTE`. [Background work and Today](#background-work-and-today) |
-| Something on a TV looks wrong in the AIOStreams app | The hub’s TV look no longer fits the app, after an update to the app. | Switch **AIO TV** off under **Hub → General → TV look**: every app drops it within about five minutes. [On a TV](apps.md#on-a-tv) |
+| Something on a TV looks wrong in the AIOStreams app | The hub’s TV look no longer fits the app, after an update to the app. | Switch **AIO TV** off under **Hub → General → TV look**: every app drops it within about five minutes. [The TV look](#the-tv-look) |
 | “No backup downloaded in 7 days.” | The hub has no recent copy of itself. | **Download a backup**. [Backups and the Hub code](#backups-and-the-hub-code) |
 | You can’t sign in to the site | The password is lost. | **Forgot your password?**, with one of your recovery codes. [Backups and the Hub code](#backups-and-the-hub-code) |
 
@@ -73,17 +73,20 @@ nothing for 6 seconds, the next one on the list too. The first good answer wins.
 
 ### Your debrid account
 
-Every Stream server uses your debrid account, so if it fails, they all do. A second debrid service in your AIOStreams setup covers
-it.
+Every Stream server uses your debrid account, so if it fails, Your library and the torrent sources stop on all of them, and a
+source added by its link plays on. To cover the account itself, connect a second one with **+ Connect a debrid account** under
+**Hub → Sources**, and move people onto it under **Debrid account**. A second debrid service in your AIOStreams setup covers it
+too.
 
 ## Needs a look
 
 ![Needs a look with two people: Trakt needs Jonah to sign in again, and Theo reached today’s limit, with Add 10% today beside it](images/needs-a-look.png)
 
 **Needs a look**, at the top of **People** and of **Hub → Status**, shows up only when there is something for you to do, and each
-line comes with its action. It covers someone’s Trakt or MDBList needing them, an app that isn’t sending someone’s progress, a
-player left paused and using up requests, someone at their daily limit or leaving the hub, the hub near or at its daily budget, a stream
-source in trouble, a server that stopped working, and a backup that’s overdue.
+line comes with its action. It covers someone’s Trakt or MDBList needing them, an app that isn’t sending someone’s progress, an
+app left paused or busy and using up requests, someone whose limit runs out at this pace, someone at their daily limit or leaving the
+hub, the hub near or at its daily budget, a stream source in trouble, nothing that can play yet, a server that stopped working, and
+a backup that’s overdue.
 
 What puts itself right, such as Trakt asking the hub to wait, stays off it. **Background work** says those instead.
 
@@ -125,6 +128,24 @@ of the site can start from it, with everyone’s sync off. After 7 days without 
 **Your account** holds your **Hub code**, which you sign in with beside your password, and your **Recovery codes**: ten spare keys
 for the day you lose your password. **Forgot your password?**, on the sign-in page, takes one of them and a new password. It also
 removes your passkeys and signs you out everywhere else.
+
+## The TV look
+
+<img src="images/tv-look.png" width="300" align="right" alt="TV look under Hub, General on a phone: AIO TV switched on, with the release it has, made for remotes, and See it">
+
+Under **Hub → General → TV look**, every hub starts with **AIO TV** switched on: the look the AIOStreams apps wear on a TV
+([On a TV](apps.md#on-a-tv)). The page names the release your hub has, with **See it** for its own page. Your hub carries a copy of
+one release, and a newer one reaches your TVs with the hub’s next update.
+
+Switch it off and the TVs show the app’s own look, or take a **stylesheet of your own**: paste the https address of a CSS file, up
+to 100 KB, and the hub fetches it as you save it, then hands that copy to every app. The look also dresses the app’s sign-in
+screen, so everything it uses has to be inside it, pictures and fonts as `data:` addresses; a sheet that loads anything from
+another address is turned away, with the line that does it. Changed the file? **Fetch again** brings the change in. If a fetch
+fails, the hub keeps handing out the last copy that worked, and the page says so. **Remove** goes back to the app’s own look.
+
+Whatever you choose, TVs show it within about five minutes.
+
+<br clear="right">
 
 ## Updating
 

@@ -114,15 +114,16 @@ It runs comfortably on Cloudflare’s free plan, and one click sets it up.
 ## Start in three steps
 
 1. **[Deploy](https://aiohub.pages.dev/docs/setup/#deploy)** your site with one button, or three commands.
-2. **[Create your hub](https://aiohub.pages.dev/docs/setup/#create-your-hub)** in six short steps, from choosing a password and adding your debrid and
-   TMDB keys to adding the first person.
+2. **[Create your hub](https://aiohub.pages.dev/docs/setup/#create-your-hub)** in six short steps, from choosing a password, your servers and your
+   TMDB key to adding the first person.
 3. **[Send invite links](https://aiohub.pages.dev/docs/setup/#invite-your-first-person).** Each person chooses their own password and signs in their apps.
 
 ## What you need
 
 - A Cloudflare account. A household runs comfortably on its Free plan; [What it costs](https://aiohub.pages.dev/docs/setup/#what-it-costs) has a real
   hub’s numbers.
-- A key for a debrid service: TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid.
+- A debrid account (TorBox, Real-Debrid, AllDebrid, Premiumize, Debrid-Link or EasyDebrid), or a stream source added by its link.
+  The debrid account can wait until after your hub is made.
 - A free [TMDB](https://www.themoviedb.org/settings/api) key. A free [MDBList](https://mdblist.com/preferences/) key is optional,
   and fills the rows by streaming service and by genre.
 - A Stream server (AIOStreams) and a Home server (AIOMetadata). You choose them when you create your hub: public ones that

@@ -9,8 +9,8 @@ apps, in notifications and here.
   the whole hub’s for the manager.
 - [AIOMetadata](what-it-is.md#how-it-fits-together): the open server behind Home, posters, title pages and search. Your hub’s Home
   server is one.
-- [AIOStreams](what-it-is.md#how-it-fits-together): the open server that finds what plays through your debrid account. Your hub’s
-  Stream server is one.
+- [AIOStreams](what-it-is.md#how-it-fits-together): the open server that finds what plays, from your debrid account and the
+  sources you add. Your hub’s Stream server is one.
 - [AIOStreams apps](apps.md#aiostreams-apps): the apps that ask who’s watching, and sign in with a code.
 - [App password](first-day.md#signing-in-your-apps): what your apps sign in with, from **Connect**. It never opens your page.
 - [Avatar packs](first-day.md#your-account): sets of pictures to choose yours from.

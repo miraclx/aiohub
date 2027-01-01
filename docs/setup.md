@@ -60,6 +60,8 @@ To have your own servers filled in when you create your hub, add them:
 
 Open the one-time link. Six short steps follow:
 
+<img src="images/setup-debrid.png" width="300" align="right" alt="The third step on a phone, Which account do your streams come from?: six debrid services to pick from, a box for the API key, and Skip for now under Continue">
+
 1. **Create your hub** asks for a password. The site makes a hub code for you, and you sign in with the two together, so save both.
 2. **Choose your servers** lists the public Home servers and Stream servers. Pick one of each, type your own, or press
    **Pick for me**, which takes two of each kind that are up right now, one to use and one as a backup.
@@ -77,6 +79,8 @@ hub can tell you when it needs you ([Your notifications](keep-it-running.md#your
 - Lost the claim code before the hub was made? From a terminal, it’s in `.instance.json`. With the button, set a new `CLAIM_CODE`
   secret under your Worker’s Settings, Variables and Secrets.
 - Moving from another site? Press **Start from a backup** on the first step. Everyone comes back with their syncs off, and their apps sign in again.
+
+<br clear="right">
 
 ## Invite your first person
 

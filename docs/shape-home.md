@@ -5,7 +5,7 @@ apps, it’s higher on theirs too. Theo had switched that row off on their own H
 
 ## Levels, following and changed
 
-<img src="images/home-editor.png" width="640" alt="Nora’s Home on the site: + Add a row above, then each row in order with its switch, and Everyone beside each row it follows">
+<img src="images/home-editor.png" width="640" alt="Theo’s Home on the site, with Reset to the Family group’s Home at the top: Everyone beside each row that follows the hub, and Top Rated Movies, moved up by Family, greyed with its switch off and Changed · reset beside it">
 
 A Home has three levels: the hub’s, under **Hub → Home**; each group’s; and each person’s. Every part of a row follows the level
 above until it’s changed at its own: its switch, its name, its place, its Shuffle and each of its folders. So Sam shapes the hub’s

@@ -51,7 +51,8 @@ A daily row is picked for you each morning, from what you watch and what’s goi
 watched part of Percy Jackson and the Olympians today”. It has to be about you or about now: a film you finished lately, a series
 you started, your watchlist, a release days away, Christmas week. On a day with nothing good enough, the row stays off Home.
 
-Finish a film or an episode and your daily rows are picked again, and a row from what you just finished can take the top place.
+Finish a film or an episode and your daily rows are picked again, up to three times a day, and a row from what you just finished
+can take the top place.
 
 These are the kinds of row it can be, in the order a hub starts with:
 
@@ -102,9 +103,9 @@ said no to, each with **Allow again**.
 
 ## Your year
 
-From 26 December, the top of your **Activity** tab has **Your 2026**: how long you watched, your top titles, your biggest month and
-binge, your latest night, who you watched with most, and more. It stays until the end of January, and only you and your manager
-can see it.
+From 26 December, the top of your **Activity** tab has your year in review: how long you watched, your top titles, your biggest
+month and binge, your latest night, who you watched with most, and more. It stays until the end of January, and only you and your
+manager can see it.
 
 With Trakt connected, it covers your whole year; without it, the time since you joined.
 
@@ -131,6 +132,8 @@ If your manager lets you, your Home is yours to change: drag rows into another o
 and press **+ Add a row** for more. Whatever you leave alone keeps following your group’s Home, so a row added there still reaches
 you.
 
+<img alt="The Add a row sheet on a phone: Another daily row, + Add a list by link, Your lists from Trakt, then Ready-made rows starting with Star Wars" src="images/add-row.png" width="300" align="right">
+
 **+ Add a row** offers:
 
 - **Another daily row**, which goes in at the top.
@@ -141,6 +144,8 @@ you.
 
 Add as many as you like before you close it: each row you add gets a tick, and a second tap takes it off again. Press **Done** when
 you’re finished.
+
+<br clear="right">
 
 A row you added by a list’s link keeps that link, so you can find the list again or send it to someone: tap the row, then **Open**
 or **Copy link**.

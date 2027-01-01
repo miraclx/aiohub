@@ -55,15 +55,11 @@ never plays.
 If the top stream’s audio isn’t in any of your languages and it has no subtitles in them either, the next stream that starts as
 quickly, and that you can follow, takes its place.
 
-On **Original language**, the top stream also carries the language the title was made in. Anime is where this shows: English dubs
-say “English” in their names and Japanese releases often say nothing, so a dub with only English inside used to come first, and
-there was no Japanese track to switch to. Now a stream with Japanese in it that you can follow goes first, a dual-audio release or
-Japanese with your subtitles, as long as it plays as quickly and as sharply (720p or better).
+On **Original language**, the top stream also carries the language the title was made in. Anime starts in Japanese: a dual-audio
+release, or Japanese with your subtitles, goes first when it plays as quickly and at 720p or better.
 
-A stream named as a dub also comes after every other stream of the same sharpness, in any language, yours included. A Yoruba
-film’s original says no language a stream list knows, and its French dub used to come first because the file was bigger. Now the
-original plays, and the dub is still there in the list. When a dub is all there is, it plays.
-
+A stream named as a dub comes after every other stream of the same sharpness, in any language, yours included, so a Yoruba film
+plays in Yoruba, with its French dub still in the list. When a dub is all there is, it plays.
 
 ## Audio and subtitles
 
@@ -102,7 +98,7 @@ stops instead of trying forever. Press play again and it starts from a fresh str
 A title is watched once you’re 80% of the way through, or when you tick it in an app. That holds everywhere: in your apps,
 Continue Watching, Next Up, your daily rows, Trakt and MDBList.
 
-- Stop with a good part still to go, more than 5 minutes and more than 5% of it, and it counts as watched and keeps your place.
+- Past 80%, with more than 5 minutes and 5% still to go, it counts as watched and keeps your place.
   Leave a film 20 minutes from the end, and your apps pick up right there. Finish it from there, and it’s still one watch, counted
   once everywhere. Stop in the last few minutes, or once a film’s credits roll, and it’s done.
 - Open something and close it within a couple of minutes, and it isn’t marked. Your place stays where it was. The same goes when
@@ -131,12 +127,13 @@ A content limit, **Kids** or **Teens**, means your rows, folders and search show
 folders made for children. If you may change your own limit,
 it’s under **Playback**.
 
-A daily limit is shown under **You**, as hours of watching. With notifications on, you get one at 80% of it. Past it, you can still
+A daily limit is shown under **You**, as hours of watching, with a bar for today. With notifications on, you get one at 80% of it. Past it, you can still
 browse, and each title offers one stream that says “Today’s limit is reached.” and when you can play again, such as “Back in about 2
 hours”. Whatever you’re watching when you reach it plays on to its end, on that device. The next episode, or anything opened later,
 waits. Limits start again at midnight UTC. Only your manager can add to today.
 
-A player left paused, or stuck on one spot, still counts towards a daily limit. Close it, and you pick up where you left off.
+An app left paused, or busy on a screen while nothing plays, still counts towards a daily limit. Leave that screen or close the
+app, and you pick up where you left off.
 
 If every title offers only “Not playing right now. Try again later.”, tell your manager.
 

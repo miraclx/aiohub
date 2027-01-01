@@ -4556,7 +4556,7 @@ await stranger.getByText('It signs in as Ada in a few seconds.', {exact: true}).
   await at('/person/priya/accounts'); assert.equal(await sample.locator('.who', {hasText: 'Not connected'}).count(), 2); assert.equal(await sample.locator('.sync-card').count(), 0);
   // (d) A person's own view, opened through their link (into, above). A row Theo turns off there is off on their manager's
   // view of him, still off after the page is loaded again, and back on after Reset.
-  // Everyone here watches in Nigeria (the sample's plays): Nora's Trending Movies is named for it, from the streaming Top 10s there;
+  // The house watches in Nigeria (the sample's plays; Priya, in London, in the United Kingdom): Nora's Trending Movies is named for it, from the streaming Top 10s there;
   // Theo's, under the Kids limit, stays Trending Movies, picked for it (learned:D-RC-2).
   await at('/person/nora'); await sample.locator('.rows .row', {has: sample.locator('h3', {hasText: /^Most watched movies in Nigeria/})}).getByText(/^Movies · Streaming Top 10s$/).waitFor();
   const THEO_TRENDING = 'Trending Movies';

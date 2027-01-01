@@ -1,7 +1,7 @@
 # Trakt and MDBList
 
 Sunday, Jonah, who has kept Trakt for years, connects it under **Accounts** and turns on **Sync**. By the evening, Jonah’s years of
-watching fill Jonah’s rows, and Jonah’s Activity opens on **Your 2026**.
+watching fill Jonah’s rows, and at the year’s end, Jonah’s year in review counts all of it.
 
 If you keep track of what you watch on Trakt or MDBList, your hub reads it to fill your Home, and with sync on, writes back what
 you watch in your apps.
@@ -74,6 +74,8 @@ Nora watched in Stremio for three years before joining. On the first evening, No
 in to Stremio, and two minutes later Continue Watching picks up where Stremio left off, and Nora’s suggestions skip what Nora has
 already seen.
 
+<img alt="Here’s what will come over on a phone, from a Letterboxd file: a switch each for what was watched, the watchlist and ratings, with their counts, one title it couldn’t match with See why, and Bring it over" src="images/bring.png" width="300" align="right">
+
 1. Under **Bring your history**, press **Choose**, and pick where you’re coming from: Stremio, AIOStreams, AIOMetadata, Trakt,
    Letterboxd, or a list of your own as a spreadsheet (CSV) or JSON.
 2. For Stremio, sign in. Your password goes from your browser to Stremio alone, and Stremio signs you out again as soon as your
@@ -85,10 +87,12 @@ already seen.
 4. Press **Bring it over**. You can close the page; **Accounts** says when it’s done.
 
 It only adds: for each title the newer of the two wins, so nothing you watched here is lost. What you bring shows in your apps’
-Continue Watching and Up Next at once, and your suggestions leave it out. Your Activity and **Your 2026** stay what you watched
-here, and nothing goes to Trakt or MDBList. Brought something by mistake? Mark it unwatched in any app.
+Continue Watching and Next Up at once, and your suggestions leave it out. Your Activity and your year in review stay what you
+watched here, and nothing goes to Trakt or MDBList. Brought something by mistake? Mark it unwatched in any app.
 
 Still using Trakt? **Connect** it instead, and it keeps up by itself.
+
+<br clear="right">
 
 You bring your own, from your page. Before you join, your manager can bring it with you; after that only you can, and your
 manager isn’t told what you brought. If **Bring your history** isn’t on your **Accounts**, your hub needs an update first.
