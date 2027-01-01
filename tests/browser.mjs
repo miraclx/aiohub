@@ -1561,7 +1561,7 @@ await both(guest, '13e-home-own-rows', guest.locator('.rows'));
   // Upcoming: the day it comes out as a chip on the poster, its year as it isn't this one; no "Out".
   const soon = part('Upcoming').locator('.shelf-card');
   assert.match(await soon.locator('.shelf-date').textContent(), new Date().getFullYear() === 2027 ? /^(Jan 8|8 Jan)$/ : /^(Jan 8, 2027|8 Jan 2027)$/); // the year shows only outside this one assert.equal(await soon.locator('small').textContent(), 'S2 · E1');
-  assert.match(await soon.getAttribute('aria-label'), /^Harbour Lights · Season 2 · Episode 1 · Return · Out (January 8, 2027|8 January 2027)$/);
+  assert.match(await soon.getAttribute('aria-label'), new Date().getFullYear() === 2027 ? /^Harbour Lights · Season 2 · Episode 1 · Return · Out (January 8|8 January)$/ : /^Harbour Lights · Season 2 · Episode 1 · Return · Out (January 8, 2027|8 January 2027)$/);
   await sheet.getByRole('button', {name: 'Close'}).click(); await first.locator('.row-art .posters span:not(.blank)').first().waitFor();
   await first.getByRole('button', {name: 'About Continue Watching, Next Up and Upcoming'}).click(); await sheet.getByText('Quiet Film').waitFor(); assert.equal(asked, 3, 'read again each time it is opened');
   await sheet.getByRole('button', {name: 'Close'}).click(); await guest.unroute('**/api/firstrows*');
