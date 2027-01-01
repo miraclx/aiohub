@@ -1,4 +1,4 @@
-/* aio-tv v1.0.6-rc.2: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
+/* aio-tv v1.0.6-rc.3: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
 /* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
    An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
    server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
@@ -1354,23 +1354,25 @@ html[data-tv] input[type="password"][inputmode="numeric"] {
   color: var(--tv-pin);
   caret-color: transparent;
   background-color: transparent;
+  background-image:
+    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
+    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
+    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
+    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch);
+  background-size: var(--tv-pin-pitch) 1.6em;
+  background-position: 0 50%, calc(var(--tv-pin-pitch) * 1) 50%, calc(var(--tv-pin-pitch) * 2) 50%,
+    calc(var(--tv-pin-pitch) * 3) 50%;
+  background-repeat: no-repeat;
+  background-origin: content-box;
 }
-/* The four rings only where the field grows with each digit; without that, a fifth digit would slide the dots off their
-   rings, so older TVs show plain dots. */
+/* The four rings show in every engine, so a field waiting for its PIN always shows where the digits go. Where the field
+   grows with each digit, the dots of a longer PIN stay centred; elsewhere (the AIOStreams apps' own renderer on TVs and
+   Apple devices, older TVs) the field stays four wide, and a fifth digit scrolls the dots along under the rings. Until
+   1.0.6 those engines showed no rings, so an empty PIN field there was a blank gap (the owner's TV, 1 Jan 2027). */
 @supports (field-sizing: content) {
   html[data-tv] input[type="password"][inputmode="numeric"] {
     field-sizing: content;
     width: auto;
-    background-image:
-      radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
-      radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
-      radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
-      radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch);
-    background-size: var(--tv-pin-pitch) 1.6em;
-    background-position: 0 50%, calc(var(--tv-pin-pitch) * 1) 50%, calc(var(--tv-pin-pitch) * 2) 50%,
-      calc(var(--tv-pin-pitch) * 3) 50%;
-    background-repeat: no-repeat;
-    background-origin: content-box;
   }
   /* Safari's engine (the Mac app) sizes the field to its dots exactly but keeps a pixel past them for the caret, so
      from the fourth digit the field scrolls that pixel while typing and every dot sits left of its ring. The box the
