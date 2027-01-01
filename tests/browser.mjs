@@ -2725,7 +2725,13 @@ if (shots) {
   {
     const zero = new Date(); zero.setHours(0, 0, 0, 0); const m = Math.floor(zero.getTime() / 1000), MIN = 60, DAY = 86400;
     const row = (item, title, started, updated, playing) => ({person: 'ada', item, started, title, detail: 'Movie', position: 1200, duration: 6000, device: 'Strand · iPad', playing, paused: 0, since: started, updated, art: '', place: '', net: '', parts: '0-1200', pauses: 0, idle: 0});
-    const rows = [row('m-quiet', 'Midnight Quiet', m - 20 * MIN, m + 10 * MIN, 1), {...row('m-ended', 'Midnight Ended', m - 50 * MIN, m + 5 * MIN, 0), version: '1080p · 12.4 GB', source: 'Library', before: [{version: '1080p · 647 MB', source: 'Comet'}]}, row('m-before', 'Before Midnight', m - 60 * MIN, m - 30 * MIN, 1),
+    // What changed as two of them played, as the Worker says it (worker/sittings.ts, momentsOf; learned:D-AC-8). Midnight Ended: heard from
+    // another network 3:05 in and, five seconds of the film on, on another version, the one left never having moved; the same network
+    // under its longer name 12:40 in, which is no change; a smaller version at 15:00. Midnight Many: six changes of network.
+    const MTN = 'MTN Nigeria Communication limited', CHANGED = [{t: 180, at: 185, net: ['Spectranet', MTN]}, {t: 200, at: 190, was: {version: '1080p · 647 MB', source: 'Comet'}, now: {version: '1080p · 12.4 GB', source: 'Library'}, on: 200, unplayed: 1},
+      {t: 700, at: 760, net: [MTN, 'MTN Nigeria']}, {t: 1000, at: 900, was: {version: '1080p · 12.4 GB', source: 'Library'}, now: {version: '720p · 800 MB', source: 'Library'}, on: 800}];
+    const MANY = [100, 200, 500, 700, 900, 1100].map((at, n) => ({t: at, at, net: n % 2 ? ['Starlink', 'Spectranet'] : ['Spectranet', 'Starlink']}));
+    const rows = [row('m-quiet', 'Midnight Quiet', m - 20 * MIN, m + 10 * MIN, 1), {...row('m-ended', 'Midnight Ended', m - 50 * MIN, m + 5 * MIN, 0), version: '720p · 800 MB', source: 'Library', place: 'Lagos, NG', net: 'MTN Nigeria Communication limited', moments: CHANGED}, {...row('m-many', 'Midnight Many', m - 55 * MIN, m + 4 * MIN, 0), place: 'Lagos, NG', net: 'Spectranet', moments: MANY}, row('m-before', 'Before Midnight', m - 60 * MIN, m - 30 * MIN, 1),
       row('m-older', 'Night Before', m - DAY - 20 * MIN, m - DAY + 10 * MIN, 0), row('m-week', 'Nights Ago', m - 3 * DAY - 20 * MIN, m - 3 * DAY + 10 * MIN, 0)];
     const late = route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({now: m + 40 * MIN, sittings: rows, downloads: []})});
     await owner.route('**/api/activity', late); await owner.reload(); await owner.getByText('Midnight Quiet').waitFor();
@@ -2734,11 +2740,34 @@ if (shots) {
     assert.equal(await when('Midnight Quiet'), `Yesterday ${t['m-quiet'].from}, last heard ${t['m-quiet'].to}`, 'gone quiet after midnight: its start too');
     assert.equal(await when('Midnight Ended'), `Yesterday ${t['m-ended'].from} to ${t['m-ended'].to}`); assert.equal(await when('Before Midnight'), `${t['m-before'].from} to ${t['m-before'].to}`);
     assert.equal(await when('Night Before'), `${t['m-older'].fromDay} ${t['m-older'].from} to ${t['m-older'].toDay} ${t['m-older'].to}`); assert.equal(await when('Nights Ago'), `${t['m-week'].fromDay} ${t['m-week'].from} to ${t['m-week'].toDay} ${t['m-week'].to}`);
-    // Which version a sitting played, behind the line's ⋯ until pressed (or, in a card, hovered); no ⋯ where nothing more is known. One
-    // it switched from comes first, in the order they were started (learned:D-VR-3).
+    // Where a sitting was last heard from and which version it played, behind the line's ⋯ until pressed (or, in a card, hovered); no ⋯
+    // where nothing more is known. The first line is how it is now. Under it, only for a play something changed in, a line for each
+    // moment it did, in the order they happened, each led by where in the title it was and saying only what differed (learned:D-AC-8):
+    // two changes at one place in the title share a line; a network heard again under another form of its name is no line; a version
+    // says what the hub knows of the one left and no more.
     const version = entry('Midnight Ended').getByRole('button', {name: 'Show details'}), held = entry('Midnight Ended').locator('.on-device');
+    const details = line => line.locator('.device-more').evaluate(more => ({now: more.firstChild.textContent, lines: [...more.querySelectorAll('.moment')].map(one => [one.querySelector('.at').textContent, one.querySelector('.what').textContent]), read: [...more.querySelectorAll('.moment .unseen')].map(one => one.textContent)}));
+    const ticks = line => line.locator('.bar .tick').evaluateAll(all => all.map(tick => [Math.round(parseFloat(tick.style.left)), tick.textContent, getComputedStyle(tick).display !== 'none']));
     assert.equal(await version.getAttribute('aria-expanded'), 'false'); assert.equal((await held.innerText()).trim(), 'Strand · iPad⋯', 'folded');
-    await owner.mouse.move(0, 0); await version.click(); await owner.mouse.move(0, 0); assert.equal(await version.getAttribute('aria-expanded'), 'true'); assert.equal((await held.innerText()).trim(), 'Strand · iPad⋯\n1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library', 'unfolded, on a line of its own');
+    // Its bar's dots, one where each moment was, are kept until the details unfold, so a feed of finished plays stays plain.
+    assert.deepEqual(await ticks(entry('Midnight Ended')), [[3, '2', false], [15, '', false]]);
+    await owner.mouse.move(0, 0); await version.click(); await owner.mouse.move(0, 0); assert.equal(await version.getAttribute('aria-expanded'), 'true');
+    assert.deepEqual(await details(held), {now: 'Lagos, NG · MTN Nigeria · 720p · 800 MB · Library', lines: [['3:05', 'Spectranet → MTN Nigeria · Comet → Library, before the Comet one played'], ['15:00', '1080p → 720p, after 13 min on the 1080p']],
+      read: ['At 3:05: Spectranet to MTN Nigeria · Comet to Library, before the Comet one played', 'At 15:00: 1080p to 720p, after 13 min on the 1080p']});
+    assert.deepEqual(await ticks(entry('Midnight Ended')), [[3, '2', true], [15, '', true]], 'unfolded: a dot under the bar where each moment was, two changes in the first');
+    // Below the bar, clear of it, so the mark stays the one place that says where it is now.
+    assert.ok(await entry('Midnight Ended').locator('.bar').evaluate(bar => [...bar.querySelectorAll('.tick')].every(tick => tick.getBoundingClientRect().top >= bar.getBoundingClientRect().bottom)));
+    // The card says the same, on a pointer's hover, with nothing moved.
+    await version.click(); await owner.mouse.move(0, 0); assert.deepEqual(await held.locator('.device-peek .moment .what').allTextContents(), ['Spectranet → MTN Nigeria · Comet → Library, before the Comet one played', '1080p → 720p, after 13 min on the 1080p']);
+    // Many moments: the first, how many more, and the last two. Two dots closer than a dot is wide are one, with how many.
+    {
+      const many = entry('Midnight Many'); await many.getByRole('button', {name: 'Show details'}).click(); await owner.mouse.move(0, 0);
+      assert.deepEqual(await details(many.locator('.on-device')), {now: 'Lagos, NG · Spectranet', lines: [['1:40', 'Spectranet → Starlink'], ['', 'and 3 more'], ['15:00', 'Spectranet → Starlink'], ['18:20', 'Starlink → Spectranet']],
+        read: ['At 1:40: Spectranet to Starlink', 'and 3 more', 'At 15:00: Spectranet to Starlink', 'At 18:20: Starlink to Spectranet']});
+      assert.deepEqual(await ticks(many), [[2, '2', true], [8, '', true], [12, '', true], [15, '', true], [18, '', true]]);
+      if (shots) await owner.screenshot({path: `${shots}/activity-moments.png`});
+      await many.getByRole('button', {name: 'Show details'}).click(); await owner.mouse.move(0, 0);
+    }
     await version.click(); await owner.mouse.move(0, 0); assert.equal(await entry('Midnight Quiet').getByRole('button', {name: 'Show details'}).count(), 0); assert.equal(await entry('Midnight Quiet').locator('.on-device').textContent(), 'Strand · iPad');
     const under = async title => owner.locator('main h2.sub', {hasText: /^(Today|Yesterday|Earlier this week)$/}).evaluateAll((heads, name) => heads.find(head => [...(head.nextElementSibling?.querySelectorAll('.title') ?? [])].some(node => node.textContent === name))?.textContent, title);
     assert.deepEqual([await under('Midnight Quiet'), await under('Midnight Ended'), await under('Before Midnight'), await under('Night Before'), await under('Nights Ago')], ['Today', 'Today', 'Yesterday', 'Yesterday', 'Earlier this week']);
@@ -2746,6 +2775,19 @@ if (shots) {
     await entry('Midnight Ended').getByRole('button', {name: 'Midnight Ended'}).click(); assert.equal(await owner.locator('dialog.sheet time').textContent(), `Yesterday ${t['m-ended'].from} to ${t['m-ended'].to}`); await owner.locator('dialog.sheet').getByRole('button', {name: 'Close'}).click();
     if (shots) await owner.screenshot({path: `${shots}/batch8-activity-after-midnight.png`});
     await owner.unroute('**/api/activity', late); await owner.reload(); await owner.mouse.move(0, 0); await owner.getByText('Tiny Tales').first().waitFor();
+  }
+  // Under Watching now the dots show at once, as that is where someone looks while something is going wrong; the line's ⋯ says what
+  // each was (learned:D-AC-8). A play nothing changed in has none.
+  {
+    const now = Math.floor(Date.now() / 1000), row = (item, title, extra = {}) => ({person: 'ada', item, started: now - 1500, title, detail: 'Movie', position: 1200, duration: 6000, device: 'Strand · iPad', playing: 1, paused: 0, since: now - 1500, updated: now - 20, art: '', place: 'Lagos, NG', net: 'Starlink', parts: '0-1200', pauses: 0, idle: 0, ...extra});
+    const stub = route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({now, sittings: [row('n-moved', 'Moved Mid Play', {moments: [{t: 600, at: 600, net: ['Spectranet', 'Starlink'], place: ['Ikeja, NG', 'Lagos, NG']}]}), row('n-same', 'Nothing Changed', {device: 'Odin · TV'})], downloads: []})});
+    await owner.route('**/api/activity', stub); await owner.reload(); const moved = owner.locator('ul.now li', {hasText: 'Moved Mid Play'}); await moved.waitFor();
+    assert.deepEqual(await moved.locator('.bar .tick').evaluateAll(all => all.map(tick => [Math.round(parseFloat(tick.style.left)), tick.textContent, getComputedStyle(tick).display !== 'none'])), [[10, '2', true]]);
+    assert.equal(await owner.locator('ul.now li', {hasText: 'Nothing Changed'}).locator('.bar .tick').count(), 0);
+    await moved.getByRole('button', {name: 'Show details'}).click(); await owner.mouse.move(0, 0);
+    assert.deepEqual(await moved.locator('.device-more .moment .what').allTextContents(), ['Spectranet → Starlink · Ikeja, NG → Lagos, NG']); assert.equal(await owner.locator('ul.now li', {hasText: 'Nothing Changed'}).locator('.moment').count(), 0);
+    if (shots) await owner.screenshot({path: `${shots}/activity-moments-now.png`});
+    await owner.unroute('**/api/activity', stub); await owner.reload(); await owner.mouse.move(0, 0); await owner.getByText('Tiny Tales').first().waitFor();
   }
   // A player left paused stays under Watching now, "paused for 4 h", while it was heard in the last 45 minutes: one on a sleeping
   // Mac reports as it wakes, every 16 or 17 minutes, and a missed wake is 33. Then it is under its day, with when it was last

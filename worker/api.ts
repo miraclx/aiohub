@@ -64,7 +64,8 @@ import {forgetTallies} from './requests';
 import {DOWN_FOR, downAnswer, isDown} from './down';
 import type {Env} from './util';
 import {keepZone, knownZone, yearOf} from './year';
-import {WEEK, finishedIn, readSittings, shown as shownNow, within, whoseOf} from './sittings';
+import {WEEK, finishedIn, momentsOf, readSittings, shown as shownNow, within, whoseOf} from './sittings';
+import type {Trail} from './sittings';
 import type {Whose} from './sittings';
 import {availableQuery} from './available';
 import {bring, broughtJobs, broughtState} from './brought';
@@ -2798,13 +2799,6 @@ async function ownDoors(env: Env, hub: string, order: string[] | undefined) {
   }
   return doors;
 }
-/* The versions a sitting started and left for another, in order, as Activity says them (`tried`, front.ts note; learned:D-VR-3): none
-   when it played one, or its record can't be read. */
-export function versionsLeft(tried: string | null) {
-  let all: {d?: string | null; w?: string | null}[] = [];
-  try {const read = JSON.parse(tried ?? '[]'); if (Array.isArray(read)) all = read;} catch {all = [];}
-  return all.slice(0, -1).map(one => ({...(one?.d ? {version: one.d} : {}), ...(one?.w ? {source: one.w} : {})}));
-}
 /* Activity's sittings (GET /api/activity), as the page reads them, for the manager (`person` unset: everyone, with `used` on a paused player
    still using up requests) or a person (theirs). Read for Needs a look's notifications too (needs.ts), so its paused players are the
    page's. */
@@ -2868,7 +2862,7 @@ async function sittingsOf(env: Env, hub: string, person: string | undefined, tim
   // For a sitting still on (heard in the last PAUSED_HEARD): every report its app sent in it (`sent`, front.ts, note), and, saying it plays
   // from one spot, since when it has been there (`still`); its lead's rate and whether it is left (src/data.ts, leadOf; learned:D-CO-7).
   const lead = (row: Row) => time - row.updated < PAUSED_HEARD ? {...(row.sent ? {sent: row.sent} : {}), ...(row.playing && !row.paused && row.still && row.still < row.updated ? {still: row.still} : {})} : {};
-  return kept.map(row => {const {over, reached, undone, reports, sent: _sent, pace: _, cut: _cut, still: _still, version, source, subtitles, tried, carried, together: __, lead: ___, lead_started: ____, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; source: string | null; subtitles: string | null; tried: string | null; carried: number} & Shared, before = versionsLeft(tried), whole = {...bare, ...(carried ? {carried: 1} : {}), ...(version ? {version} : {}), ...(source ? {source} : {}), ...(subtitles ? {subtitles} : {}), ...(before.length ? {before} : {}), ...sharedOf(row as Row & Shared), ...askedOf(row as Row & Shared), ...askable(row as Row & Shared & {over: number; reached: number})}, rest = {...whole, ...lead(row), ...(using(row) ? {used: reports} : {}), ...left(row)}; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
+  return kept.map(row => {const {over, reached, undone, reports, sent: _sent, pace: _, cut: _cut, still: _still, version, source, subtitles, trail, carried, together: __, lead: ___, lead_started: ____, ...bare} = row as typeof row & {over: number; reached: number; version: string | null; source: string | null; subtitles: string | null; trail: Trail; carried: number} & Shared, moments = momentsOf(trail), whole = {...bare, ...(carried ? {carried: 1} : {}), ...(version ? {version} : {}), ...(source ? {source} : {}), ...(subtitles ? {subtitles} : {}), ...(moments.length ? {moments} : {}), ...sharedOf(row as Row & Shared), ...askedOf(row as Row & Shared), ...askable(row as Row & Shared & {over: number; reached: number})}, rest = {...whole, ...lead(row), ...(using(row) ? {used: reports} : {}), ...left(row)}; return undone ? {...rest, undone: 1} : over ? {...rest, over, reached} : {...rest, parts: shown(rest.parts, rest.duration)};});
 }
 /* ---------- backups (backup.ts) ---------- */
 /* A backup is begun with the manager's password again, as Advanced is: it holds the hub's keys and everyone's app passwords. It answers

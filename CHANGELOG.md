@@ -4,6 +4,11 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2027-01-01
 
+- **Activity says what changed as something played.** A line’s **⋯** now opens on how the play is now: where, on which network,
+  which stream. Under that, only when something changed, each moment gets a line of its own with where in the title it happened:
+  “3:05 Spectranet → MTN Nigeria”, “12:40 1080p → 720p, after 9 min on the 1080p”. Changes at the same spot share a line, so what
+  led to what sits together. Small dots under the bar mark the same spots, under **Watching now** and on a line whose details are
+  open. The hub now keeps each network a play moved through, where it kept only the last. learned:D-AC-8.
 - **AIO TV 1.0.5 on every hub.** Words a touch heavier and readable over bright pictures; a 4K TV the same size as an HD
   one; on a TV with a remote the side menu sits a little further in, with Search right under Home and the page you’re on
   in bold; Home’s bottom row no longer cut off; in the Mac app, the menu holds still when you come back and a PIN’s dots

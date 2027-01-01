@@ -2403,6 +2403,10 @@ export const emptyHub = (): Hub => ({name: '', code: '', hostUrl: '', services: 
 
 /* One entry on Activity, in the words the screen uses (src/activity.tsx). What a player last reported, not a full play-by-play log. */
 export interface Play {art?: string; id: string; personId: string; title: string; detail: string; when: string; dated?: boolean; live?: boolean; quiet?: boolean; day: 'Today' | 'Yesterday' | 'Earlier this week'; progress?: number; on: string; version?: string; where?: string; parts?: [number, number][]; ranges?: string[]; mark?: number; line?: string; longer?: string; clock?: string; down?: boolean; signin?: boolean; people?: string[]; stamp?: number;
+  /* What changed as it played (src/activity.tsx, changesOf; learned:D-AC-8): `changes`, a line a moment for its details, `at` where in
+     the title it was and `said` what differed (`more`: the line that says how many are left out); `ticks`, where along its bar each
+     was, in percent, and how many changes it holds. */
+  changes?: {at: string; said: string; more?: boolean}[]; ticks?: {left: number; count: number}[];
   /* Watched together (worker/api.ts, sittingsOf): the shared play it was, everyone it counted for (the starter first), and whether it was counted
      for this person rather than played by them (their Not me: `item` and `started` name the sitting). */
   together?: string; with?: string[]; counted?: boolean; item?: string; started?: number;

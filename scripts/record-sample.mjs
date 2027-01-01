@@ -217,7 +217,9 @@ const PEOPLE = [
   {id: 'jonah', name: 'Jonah', groupId: 'family', can: {arrange: true, add: true, playback: true, limit: false}, settings: {languages: ['English', 'Hindi']}},
   {id: 'priya', name: 'Priya', groupId: 'friends', can: {arrange: true, add: true, playback: false, limit: false}, settings: {}},
 ];
-const JOINED = ['nora', 'theo', 'jonah', 'priya'], HOME = {city: 'Lagos', country: 'NG', net: 'SpaceX Services, Inc.'}, ACROSS = {city: 'London', country: 'GB', net: 'British Telecommunications PLC'};
+const JOINED = ['nora', 'theo', 'jonah', 'priya'], HOME = {city: 'Lagos', country: 'NG', net: 'SpaceX Services, Inc.'}, ACROSS = {city: 'London', country: 'GB', net: 'British Telecommunications PLC'},
+  // A phone's own network, shared with a laptop when the internet at home goes.
+  HOTSPOT = {city: 'Lagos', country: 'NG', net: 'MTN Nigeria Communication limited'};
 // Nora, Theo and Jonah share a house (docs/dev/story.md). Priya moved to London in the autumn, so Where you watch reads "Automatic:
 // United Kingdom" for them, as Your Home and Your people tell it (docs/your-home.md, docs/people.md).
 // Player apps as they name themselves (the Client and Device of their sign-in, worker/front.ts).
@@ -242,21 +244,23 @@ const head = (seat, ago = 0) => ({'content-type': 'application/json', authorizat
 const player = async (seat, method, path, body, ago = 0) => {const answer = await fetch(`${BASE}/h/${code}${path}`, {method, headers: head(seat, ago), body: body === undefined ? undefined : JSON.stringify(body), redirect: 'manual'}); await answer.arrayBuffer(); if (answer.status >= 400) throw new Error(`${seat.app} ${method} ${path} answered ${answer.status}`); return answer;};
 const MIN = 60, HOUR = 3600, DAY = 86400;
 /* One sitting, played through in no time. It began `from` seconds ago and went as `script` says: ['play', a, b] plays from minute a
-   of the title to minute b (starting somewhere other than where it was is a jump), ['pause', n] sits paused for n minutes.
+   of the title to minute b (starting somewhere other than where it was is a jump), ['pause', n] sits paused for n minutes,
+   ['where', place] goes on from another place or network, heard from there at once.
    The app reports every five minutes, as apps do every few seconds. `end`: 'stop' (the app says it stopped), or nothing (it is
    still going, or went quiet without a word). Returns where it was left, for a report made later (carryOn). Minutes into the title are
    the same share of it as the script's were of the title it was written for (SCALE). */
-async function sitting(seat, item, from, written, end) {
+async function sitting(sat, item, from, written, end) {
   const k = SCALE[item] ?? 1, script = written.map(([what, a, b]) => what === 'play' ? [what, Math.round(a * k * 2) / 2, Math.round(b * k * 2) / 2] : [what, a, b]);
-  let t = 0, at = script[0][1], paused = false, begun = false;
+  let t = 0, at = script[0][1], paused = false, begun = false, seat = sat;
   const tell = async (kind = '/Progress') => {await player(seat, 'POST', `/Sessions/Playing${kind}`, {ItemId: item, PositionTicks: Math.round(at * 60e7), ...(kind === '/Progress' ? {IsPaused: paused} : {})}, Math.max(0, from - t * MIN)); await pause(260);};
   for (const [what, a, b] of script) {
+    if (what === 'where') {seat = {...seat, where: a}; t += 0.05; await tell(); continue;}
     if (what === 'pause') {paused = true; t += 0.05; await tell(); for (let left = a; left > 0; left -= 9) {t += Math.min(9, left); if (left > 9) await tell();} continue;}
     if (!begun) {begun = true; await tell('');} else if (paused || a !== at) {paused = false; at = a; t += 0.05; await tell();}
     while (at < b) {const step = Math.min(5, b - at); at += step; t += step; await tell();}
   }
   if (end) {t += 0.05; await tell('/Stopped');}
-  return {seat, item, at, from, t};
+  return {seat: sat, item, at, from, t};
 }
 /* The same player, heard from once more just now, still playing: the minutes since count as played. */
 const carryOn = left => player(left.seat, 'POST', '/Sessions/Playing/Progress', {ItemId: left.item, PositionTicks: Math.round((left.at + Math.max(0, left.from / MIN - left.t)) * 60e7), IsPaused: false});
@@ -334,7 +338,8 @@ async function build() {
   // Today.
   await sitting(tv, HARBOR.s2e3, 5 * HOUR, [['play', 0, 49]], 'stop');
   await sitting(tablet, KITES, 2 * HOUR + 40 * MIN, [['play', 0, 91]], 'stop');
-  await sitting(laptop, NORTH.e9, 70 * MIN, [['play', 0, 21]]);                                               // Jonah's laptop went quiet without saying it stopped
+  // Jonah's laptop: the internet at home went, it carried on from a phone's network, then came back; it went quiet without saying it stopped.
+  await sitting(laptop, NORTH.e9, 70 * MIN, [['play', 0, 6.5], ['where', HOTSPOT], ['play', 6.5, 14], ['where', HOME], ['play', 14, 21]]);
   await sitting(odin, ORBIT, 40 * MIN, [['play', 0, 33.5], ['pause', 6]]);                                    // Jonah: paused a few minutes ago
   const now = await sitting(tv, HARBOR.s2e4, 34 * MIN, [['play', 0, 10], ['play', 16, 39.5]]);                // Nora: watching now, having skipped ahead once
   await player(phone, 'DELETE', `/UserPlayedItems/${GLASS}`); await pause(500);                               // Nora marks Home Alone unwatched in an app
@@ -380,6 +385,14 @@ async function build() {
     sql(`INSERT OR REPLACE INTO versions (hub, person, item, at, items) VALUES ('${hubId}', '${person}', '${item.toLowerCase().replace(/-/g, '')}', ${Math.floor(Date.now() / 1000)}, '${JSON.stringify({v, t: item})}')`);
     sql(`UPDATE sittings SET source = '${SAID[by[0]] ?? by[0]}' WHERE hub = '${hubId}' AND person = '${person}' AND item = '${item}' AND played > 0`);
   });
+  // Jonah's laptop started another version as it moved to the phone's network (`tried`, worker/front.ts, note; learned:D-VR-3), made up
+  // as the versions are: the 1080p it began on, then a 720p from where it was heard from the phone's network (`wheres`; learned:D-AC-8).
+  {
+    const [sat] = sql(`SELECT started, source, wheres FROM sittings WHERE hub = '${hubId}' AND person = 'jonah' AND item = '${NORTH.e9}' ORDER BY started DESC LIMIT 1`)[0].results, moved = JSON.parse(sat.wheres ?? '[]')[1];
+    if (!moved) throw new Error('Jonah’s laptop kept no change of network');
+    const tried = [{id: 'made-1080', d: '1080p · 1.2 GB', w: sat.source, t: 0, p: 0, e: moved.p}, {id: 'made-720', d: '720p · 540 MB', w: sat.source, t: moved.t + 20, p: moved.p}];
+    sql(`UPDATE sittings SET version = '720p · 540 MB', version_id = 'made-720', tried = '${JSON.stringify(tried)}' WHERE hub = '${hubId}' AND person = 'jonah' AND item = '${NORTH.e9}' AND started = ${sat.started}`);
+  }
   // And what each did on the lookups of the last three days, as streams.ts counts them (source_counts; learned:D-AD-5): every source on
   // was asked on each, Meteor failed on a few.
   const LOOKED = {library: [21, 0], torrentio: [52, 0], comet: [47, 0], meteor: [30, 3]}, ASKED = [17, 26, 21];

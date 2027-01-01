@@ -965,7 +965,7 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
   await say('/Sessions/Playing/Stopped', {ItemId: 'ep-7', PositionTicks: 1500 * 1e7}, 'Lagos');
   let seen; for (let i = 0; i < 20 && (seen = (await owner('GET', '/api/activity')).body.sittings[0])?.position !== 1500; i++) await new Promise(done => setTimeout(done, 150));
   assert.ok(seen.since >= held.since, 'stopped at, from the stop');
-  assert.ok(seen.started > 0 && seen.started <= held.since); assert.ok(seen.played > 0 && seen.played <= held.since, 'last played when it was paused, not at the stop (learned:D-ON-1)'); assert.equal(seen.sent, 4, 'every report its app sent in the sitting, for its own rate (learned:D-CO-7)'); assert.deepEqual({...(({sent: _, ...rest}) => rest)(seen), started: 0, updated: 0, since: 0, idle: 0, played: 0}, {person: 'ada', item: 'ep-7', started: 0, played: 0, moved: 0, title: 'Harbor Lights', detail: 'Season 2 · Episode 4', position: 1500, duration: 3000, device: 'Test · Living room', playing: 0, paused: 0, since: 0, updated: 0, art: 'show-3', place: 'Lagos, NG', net: 'Example Fibre, Inc.', parts: '0-700', pauses: 0, idle: 0}, 'an episode is pictured by its show, and kept where it was last reported from');
+  assert.ok(seen.started > 0 && seen.started <= held.since); assert.ok(seen.played > 0 && seen.played <= held.since, 'last played when it was paused, not at the stop (learned:D-ON-1)'); assert.equal(seen.sent, 4, 'every report its app sent in the sitting, for its own rate (learned:D-CO-7)'); assert.deepEqual({...(({sent: _, ...rest}) => rest)(seen), started: 0, updated: 0, since: 0, idle: 0, played: 0}, {person: 'ada', item: 'ep-7', started: 0, played: 0, moved: 0, title: 'Harbor Lights', detail: 'Season 2 · Episode 4', position: 1500, duration: 3000, device: 'Test · Living room', playing: 0, paused: 0, since: 0, updated: 0, art: 'show-3', place: 'Lagos, NG', net: 'Example Fibre, Inc.', parts: '0-700', pauses: 0, idle: 0, moments: [{t: 700, at: 1500, place: ['Ibadan, NG', 'Lagos, NG']}]}, 'an episode is pictured by its show, kept where it was last reported from, and says it moved there as it played (learned:D-AC-8)');
   assert.equal((await guest('GET', '/api/activity')).body.sittings.length, 1); assert.equal((await stranger('GET', '/api/activity')).status, 401);
   // A report that names its title as `itemId`, as AIOMetadata takes it too, is noted; one whose title the person's server will not
   // name then is noted all the same, with no name until a later report's look-up gives one; neither is ever lost (learned:L-RP-05:
@@ -1479,19 +1479,75 @@ test('the player address: each person on their own AIOMetadata setup, one kept s
         for (let i = 0; i < 50 && !until(tried()); i++) await new Promise(done => setTimeout(done, 100));
         assert.ok(until(tried()), `${path || 'start'} ${MediaSourceId}`); return tried().tried.map(({t, ...one}) => (assert.ok(t >= 0 && t < 60), one));
       };
-      const shown = async () => {const line = (await owner('GET', '/api/activity')).body.sittings.find(row => row.item === 'film-src'); return [line.before, line.version, line.source];};
+      // (What Activity is told of each switch: the version left and the one started, where in the title, and whether the one left ever moved.)
+      const shown = async () => {const line = (await owner('GET', '/api/activity')).body.sittings.find(row => row.item === 'film-src'); return [line.moments?.map(({t, on, ...one}) => (assert.ok(on >= 0 && on < 60), one)), line.version, line.source];};
+      const brief = ({d, w}) => ({version: d, source: w}), SWITCH = (was, now, more) => JSON.parse(JSON.stringify({was: brief(was), now: brief(now), ...more}));
       sql("DELETE FROM sittings WHERE item = 'film-src'; DELETE FROM plays WHERE item = 'film-src'");
       const LIBRARY = {id: 'srcown1', d: '2160p · 8.2 GB', w: 'Library'}, PITHOS = {id: 'srcown2', d: '1080p · 706 MB', w: 'Pithos'};
       assert.deepEqual(await report('', 'src-own-1', 0, row => row?.tried?.length === 1), [{...LIBRARY, p: 0}]);
-      assert.deepEqual(await shown(), [undefined, '2160p · 8.2 GB', 'Library'], 'one version: no before');
+      assert.deepEqual(await shown(), [undefined, '2160p · 8.2 GB', 'Library'], 'one version: nothing changed');
       assert.deepEqual(await report('/Stopped', 'src-own-1', 40, row => row?.playing === 0), [{...LIBRARY, p: 0}], 'its own stop changes nothing');
       assert.deepEqual(await report('', 'src-own-2', 0, row => row?.tried?.length === 2), [{...LIBRARY, p: 0, e: 40}, {...PITHOS, p: 0}]);
-      assert.deepEqual(await shown(), [[{version: '2160p · 8.2 GB', source: 'Library'}], '1080p · 706 MB', 'Pithos']);
+      assert.deepEqual(await shown(), [[SWITCH(LIBRARY, PITHOS, {at: 0})], '1080p · 706 MB', 'Pithos']);
       assert.deepEqual(await report('/Stopped', 'src-own-1', 41, row => row?.playing === 0), [{...LIBRARY, p: 0, e: 40}, {...PITHOS, p: 0}], 'a late stop of the one left');
       assert.equal(tried().version_id, 'srcown2');
       assert.deepEqual(await report('', 'src-own-1', 30, row => row?.tried?.length === 3), [{...LIBRARY, p: 0, e: 40}, {...PITHOS, p: 0, e: 41}, {...LIBRARY, p: 30}], 'back to the first');
-      assert.deepEqual(await shown(), [[{version: '2160p · 8.2 GB', source: 'Library'}, {version: '1080p · 706 MB', source: 'Pithos'}], '2160p · 8.2 GB', 'Library']);
+      assert.deepEqual(await shown(), [[SWITCH(LIBRARY, PITHOS, {at: 0}), SWITCH(PITHOS, LIBRARY, {at: 30, unplayed: undefined})], '2160p · 8.2 GB', 'Library']);
       assert.equal(sql("SELECT count(*) AS n FROM sittings WHERE item = 'film-src'")[0].n, 1, 'one sitting throughout');
+      // A version is said in brief as the record has it when it is next named, not only as it was when it started: a first report can
+      // come before the record is written, and a size the server gives later is kept on the entry, where a switch leaves it.
+      sql("UPDATE sittings SET version = '2160p', tried = json_set(tried, '$[#-1].d', '2160p') WHERE item = 'film-src'");
+      assert.deepEqual(await report('/Stopped', 'src-own-1', 31, row => row?.tried?.[2]?.d === LIBRARY.d), [{...LIBRARY, p: 0, e: 40}, {...PITHOS, p: 0, e: 41}, {...LIBRARY, p: 30}]);
+    }
+    // Where a sitting was heard from, each time that changed, in order (front.ts, note: `wheres`; learned:D-AC-8). It begins with where it
+    // began; the same place and network heard again adds nothing; another network, or another place, adds an entry with the position
+    // then, and the sitting's own place and network stay the latest. A report placed nowhere changes neither. Twelve at most: past that
+    // the last is replaced, so the list ends where it was last heard. Activity says each change, from and to, in the order it happened.
+    {
+      const kept = () => {const [row] = sql("SELECT wheres, place, net, position FROM sittings WHERE item = 'film-src'"); return row ? {...row, wheres: JSON.parse(row.wheres ?? 'null')} : null;};
+      const FIBRE = {'x-test-city': 'Ibadan', 'x-test-country': 'NG', 'x-test-net': 'Example Fibre, Inc.'}, MOBILE = {'x-test-city': 'Ibadan', 'x-test-country': 'NG', 'x-test-net': 'Example Mobile'}, AWAY = {'x-test-city': 'Lagos', 'x-test-country': 'NG', 'x-test-net': 'Example Mobile'};
+      const from = async (path, seconds, ago, where, until) => {
+        assert.equal((await stranger('POST', `${at}/Sessions/Playing${path}`, {ItemId: 'film-src', MediaSourceId: 'src-own-1', PositionTicks: seconds * 1e7}, {...as.aio, ...where, 'x-test-ago': String(ago)})).status, 204);
+        for (let i = 0; i < 50 && !until(kept()); i++) await new Promise(done => setTimeout(done, 100));
+        assert.ok(until(kept()), `${path || 'start'} at ${seconds}`); return kept().wheres.map(({t, ...one}) => one);
+      };
+      const moments = async () => (await owner('GET', '/api/activity')).body.sittings.find(row => row.item === 'film-src').moments?.map(({t, ...one}) => one);
+      sql("DELETE FROM sittings WHERE item = 'film-src'; DELETE FROM plays WHERE item = 'film-src'");
+      const HOME = {l: 'Ibadan, NG', n: 'Example Fibre, Inc.', p: 0}, OUT = {l: 'Ibadan, NG', n: 'Example Mobile', p: 200}, GONE = {l: 'Lagos, NG', n: 'Example Mobile', p: 270};
+      assert.deepEqual(await from('', 0, 1500, FIBRE, row => row?.wheres?.length === 1), [HOME]);
+      assert.deepEqual(await from('/Progress', 130, 1370, FIBRE, row => row?.position === 130), [HOME], 'the same place and network again');
+      assert.equal(await moments(), undefined, 'nothing changed: nothing said');
+      assert.deepEqual(await from('/Progress', 200, 1300, MOBILE, row => row?.wheres?.length === 2), [HOME, OUT]);
+      assert.deepEqual(await from('/Progress', 270, 1230, AWAY, row => row?.wheres?.length === 3), [HOME, OUT, GONE]);
+      assert.deepEqual(await from('/Progress', 340, 1160, {}, row => row?.position === 340), [HOME, OUT, GONE], 'a report placed nowhere');
+      assert.deepEqual([kept().place, kept().net], ['Lagos, NG', 'Example Mobile'], 'the sitting’s own stay the latest known');
+      assert.deepEqual(await moments(), [{at: 200, net: ['Example Fibre, Inc.', 'Example Mobile']}, {at: 270, place: ['Ibadan, NG', 'Lagos, NG']}]);
+      // Back and forth all evening: twelve kept, the first as it was and the last where it was last heard.
+      let last = [];
+      for (let n = 0; n < 11; n++) last = await from('/Progress', 350 + n * 10, 1090 - n * 70, n % 2 ? AWAY : FIBRE, row => row?.position === 350 + n * 10);
+      assert.equal(last.length, 12); assert.deepEqual([last[0], last[11]], [HOME, {l: 'Ibadan, NG', n: 'Example Fibre, Inc.', p: 450}]);
+      // One from before places were kept: should it move, its first entry is its own place and network.
+      sql("UPDATE sittings SET wheres = NULL WHERE item = 'film-src'");
+      assert.deepEqual(await from('/Progress', 460, 300, AWAY, row => row?.wheres?.length === 2), [{l: 'Ibadan, NG', n: 'Example Fibre, Inc.'}, {l: 'Lagos, NG', n: 'Example Mobile', p: 460}]);
+      assert.deepEqual(await moments(), [{at: 460, net: ['Example Fibre, Inc.', 'Example Mobile'], place: ['Ibadan, NG', 'Lagos, NG']}]);
+      // A version started in it too: both said, in the order they happened. The same version started again (a player opened again on the
+      // file it had) is no change, and neither is a place heard again.
+      sql(`UPDATE sittings SET tried = '${JSON.stringify([{id: 'srcown1', d: '2160p · 8.2 GB', w: 'Library', t: 0, p: 0, e: 0}, {id: 'srcown2', d: '1080p · 706 MB', w: 'Pithos', t: 90, p: 0, e: 400}, {id: 'srcown2', d: '1080p · 706 MB', w: 'Pithos', t: 700, p: 400}])}', wheres = '${JSON.stringify([{l: 'Ibadan, NG', n: 'Example Fibre, Inc.', t: 0, p: 0}, {l: 'Ibadan, NG', n: 'Example Mobile', t: 60, p: 0}, {l: 'Ibadan, NG', n: 'Example Mobile', t: 700, p: 400}])}' WHERE item = 'film-src'`);
+      assert.deepEqual(await moments(), [{at: 0, net: ['Example Fibre, Inc.', 'Example Mobile']}, {at: 0, was: {version: '2160p · 8.2 GB', source: 'Library'}, now: {version: '1080p · 706 MB', source: 'Pithos'}, on: 90, unplayed: 1}]);
+      assert.equal(sql("SELECT count(*) AS n FROM sittings WHERE item = 'film-src'")[0].n, 1, 'one sitting throughout');
+      // A player only opened again where it was left, hours on, is no new viewing: its stretch is folded into the one before it
+      // (sittings.ts, readSittings), and what it changed is that viewing's. Opened again from another place, on another network and
+      // another version: the one line is last heard from there, on that version, and says all three at the place it was left.
+      sql("DELETE FROM sittings WHERE item = 'film-src'; DELETE FROM plays WHERE item = 'film-src'");
+      await from('', 0, 9000, FIBRE, row => row?.wheres?.length === 1); await from('/Progress', 300, 8700, FIBRE, row => row?.position === 300);
+      assert.equal((await stranger('POST', `${at}/Sessions/Playing`, {ItemId: 'film-src', MediaSourceId: 'src-own-2', PositionTicks: 300 * 1e7}, {...as.aio, ...AWAY, 'x-test-ago': '1000'})).status, 204);
+      for (let i = 0; i < 50 && sql("SELECT count(*) AS n FROM sittings WHERE item = 'film-src'")[0].n < 2; i++) await new Promise(done => setTimeout(done, 100));
+      assert.equal(sql("SELECT count(*) AS n FROM sittings WHERE item = 'film-src'")[0].n, 2, 'a stretch of its own in the database');
+      const lines = (await owner('GET', '/api/activity')).body.sittings.filter(row => row.item === 'film-src');
+      assert.equal(lines.length, 1, 'one line'); assert.ok(lines[0].reopened > lines[0].started);
+      assert.deepEqual([lines[0].place, lines[0].net, lines[0].version, lines[0].source], ['Lagos, NG', 'Example Mobile', '1080p · 706 MB', 'Pithos'], 'last heard from where it was opened again, on the version it opened');
+      assert.deepEqual(lines[0].moments.map(({t, on, ...one}) => (assert.ok(t >= 7900 && t <= 8100 && (on === undefined || on >= 7900)), one)),
+        [{at: 300, net: ['Example Fibre, Inc.', 'Example Mobile'], place: ['Ibadan, NG', 'Lagos, NG']}, {at: 300, was: {version: '2160p · 8.2 GB', source: 'Library'}, now: {version: '1080p · 706 MB', source: 'Pithos'}}]);
     }
     // A file asked for by the Id the exchange gave it: the download says the same version.
     assert.ok((await stranger('GET', `${at}/Videos/film-src/stream.mkv?static=true&MediaSourceId=src-own-2`, undefined, {...as.test, range: 'bytes=0-'})).status < 400);

@@ -33,7 +33,8 @@ can see.
 ![Watching now: who is watching what, how far in, and on which device](images/activity.png)
 
 **Activity** shows who is watching what right now, under Watching now, and everything watched before: how far in, on which device,
-roughly where, and which stream, after any they switched from. **Show** narrows it to some groups or people, and pressing a name opens that person’s own.
+roughly where, and which stream. When something changed as it played, another network or another stream, a line’s **⋯** says each
+change and where in the title it happened, and small dots under the bar show the same spots. **Show** narrows it to some groups or people, and pressing a name opens that person’s own.
 [Privacy](../PRIVACY.md#what-a-hub-keeps) lists all it keeps.
 
 ## Groups

@@ -3039,6 +3039,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   - On Activity, a play that switched says its versions in the order it started them, in its details after the place (activity.tsx,
     switchedLine): "1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library", the last the one it ended on; nothing changes for a play
     of one version. Mine: "then" in the order played, the brief's "after" read backwards, and a switch back reads plainly as a third.
+    (Changed 1 Jan 2027, D-AC-8: the details say the version it is on, and each switch on a line of its own under it, with where in
+    the title it was and what differed.)
   - On the sitting, not a table of its own (mine): it is the sitting's, written in the statement that writes the sitting anyway, read
     with it by Activity and Sources, scoped by hub, person, title and start as the sitting is, kept its 180 days and gone with it, the
     person and the hub; in a backup as the sitting is. No new count table: Sources reads the window's sittings already.
@@ -3047,8 +3049,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Cost: no new read or write on the report path: `tried` is set in the sitting's own insert or update (a JSON insert in SQLite), and
   the sitting's `version_id` comes with the read of it that every noted report makes. Sources: one more statement in its batch, the
   window's sittings again by sittings_hub_started, opening only those that switched. Activity: one more column of the rows it reads.
-- Code: `worker/front.ts` (note), `worker/found.ts` (sourcesFound), `worker/api.ts` (versionsLeft), `worker/sittings.ts` (readSittings), `src/data.ts`
-  (SourceCount, failedSaid), `src/activity.tsx` (switchedLine), `src/settings.tsx` (SourcesEditor), `migrations/0128_sittings_tried.sql`,
+- Code: `worker/front.ts` (note), `worker/found.ts` (sourcesFound), `worker/sittings.ts` (readSittings, momentsOf), `src/data.ts`
+  (SourceCount, failedSaid), `src/activity.tsx` (switched), `src/settings.tsx` (SourcesEditor), `migrations/0128_sittings_tried.sql`,
   `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [features.md](features.md), History and tracking; [sources.md](../sources.md).
 ## Picture quality
@@ -3242,6 +3244,76 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   chips, shown when Activity lists more than one person, which the hub never does: the words are for any other app. Up to 100 titles a
   request (each is a few requests to their server and maybe one to Trakt); more is a 400 in words.
 - Code: `worker/front.ts` (forgetTitle, takeOff, notMe, AIOM_PRIVATE), `worker/appactivity.ts` (forgetCounts), `tests/aiom.test.mjs`
+
+### D-AC-8 A play's details say how it is now, then each moment something changed, by where in the title it was
+- Decided: 1 Jan 2027, by the owner. A play's details read as one run-on line ("Lagos, NG · MTN Nigeria · 720p · Pithos, then 720p ·
+  166 MB · Pithos"), and they asked "what if the first row was just latest, and each change of anything earns its own separate row?",
+  then of the first sketch "is this the best way? think", and, after a drawn mock with dots under the bar ("huh interesting.. hm.. mock
+  it out lets see, and i guess worst case, samme moment with a lot changing, say if paused"), "give it to fable", with two questions
+  left open: "should the moments show the film time or the clock time? should it show paused moment? no?". The shape (the latest
+  first, a row a change) is the owner's. The answers to the two questions and everything marked Mine below are not the owner's rule.
+- Reason: the line mixed what is true now with what was true before, so the reader had to work out which part was which, and a play
+  kept only its latest place and network: each report overwrote them, so a laptop that left the home network mid-episode showed the
+  new one with no trace of the move, the one fact that often explains a drop in quality right after it.
+- The two questions (mine, with reasons):
+  - Film time. A moment is led by where in the title it was ("12:40"), as the bar's parts already say their times, so the details read
+    down as the bar reads across and a dot under the bar and its line name the same spot. "Why did it drop to 720p there?" is a
+    question about a place in the episode, and what the person saw (it broke twelve minutes in) is tied to that place. The clock is
+    already on the line once (when it ran, since when it is paused, when it was opened again); a second clock time on every moment
+    would put two kinds of time in one list. Its cost: after a jump back, moments in the order they happened can read 12:40 then
+    3:05. They stay in the order they happened, as that is the order of cause and effect. Both times are kept (`t`, `p`), so showing
+    the clock later needs no new data.
+  - No paused moments. A pause changes nothing about what is played or from where. Whether it is paused now is on the line already,
+    and how often or how long it was paused before has never been said there (the line says only whether it is paused now). The hub
+    keeps pauses as a count, so a row for each would need new data for a fact nobody acts on. What changed while it sat paused (a
+    player opened again three hours on, on another network and another version) is one line at the place it was paused, which is
+    the owner's worst case: many changes, one moment, one line.
+- Rule:
+  - The first line is how it is now: the place, the network in brief, then the version and its source, as before for a play nothing
+    changed in, which is most.
+  - Under it, only when something changed: a line a moment, in the order they happened, led by where in the title it was. A line says
+    only what differed, from and to: "Spectranet → MTN Nigeria", "Ikeja, NG → Lagos, NG", "1080p → 720p", "Torrentio → Comet".
+  - Mine: a moment is a place in the title. Changes within 30 seconds of it, one after another, share a line, in the order they
+    happened, so what led to what sits together. A network or place that changed twice there is said once, first to last, and not at
+    all when it came back to where it was.
+  - Mine: a version says its resolution and its source where they differ; its size only when neither does; both whole when the hub
+    can name no one difference (the owner's own play: "720p · Pithos → 720p · 166 MB · Pithos").
+  - A reason only from what the hub has (D-VR-3: an app's own move and a person's pick look the same, so never "stalled" or "picked
+    by hand"). Mine, the words: "before the 1080p played" when the one left never moved, as Sources says it ("before it played");
+    "the same 1080p · 646 MB" for the same file from another source; else how long the play had been on it, by the clock ("after 9
+    min on the 1080p"), which stays true through a jump or a pause where minutes of film would not.
+  - No change, no line: the same version started again (its own id: a player opened again on the file it had), the same place and
+    network heard again, a network under another form of its name ("MTN Nigeria Communication limited" is MTN Nigeria), and a place
+    or network the hub could not name.
+  - Mine: more than four moments show the first, "and N more", and the last two.
+  - Another device is no moment: a play on another device is a line of its own (D-ON-1). Resolution comes with the version.
+  - Mine, the dots: a small grey dot under the bar where each moment was, a count in it when it holds several changes, and dots
+    closer than 3% of the bar are one. Below the bar, so the white mark stays the one place that says where it is now. Under
+    Watching now they show at once (that is where someone looks while something is going wrong); on a finished play only while its
+    details are unfolded, so the feed stays plain. The hover card covers the bar, so it shows the lines alone.
+  - Kept (mine): each sitting keeps where it was heard from, each time that changed (`wheres`, migrations/0131: `l` the place, `n`
+    the network, `t` the seconds into the sitting, `p` the position then), the first where it began; twelve at most, the last
+    replaced past that, so it always ends where it was last heard. On the sitting, as `tried` is. `place` and `net` stay the latest;
+    a report placed nowhere no longer blanks them. A sitting from before this starts from its own place and network.
+  - Mine: a stretch in which a player was only opened again is folded into the viewing before it, as before, and now what it changed
+    is that viewing's too: it is last heard from where the later stretch was, on the version that one played, with the changes said
+    at the place it was left. Before, such a line kept saying the first stretch's network and version.
+- The size missing from the owner's play: the first version read "720p · Pithos" because their server never gave a size for it (the
+  version record still has none, read 1 Jan, prod, read only: 3 of that title's 9 versions have no size, all from one HTTP source;
+  the 720p came from the file's name as AIOStreams read it). Nothing to fill it from, so it stays as it is, and no one-time work was
+  needed. A gap beside it was real and is closed: an entry of `tried` kept the version in brief as it was on the report that started
+  it, while the sitting's own `version` was brought up to date by every report; a first report can come before the record is written,
+  and a size learned later was lost once the version was left. A report naming the sitting's version now brings its entry up to date.
+- Cost: no new request, read or write. `wheres` is set in the statement that writes the sitting anyway, and compared with the row
+  that statement already has; Activity reads two more columns of rows it reads already. At most about 1 KB a sitting.
+- Checked by: `tests/api.test.mjs` (a place kept as it changes, the same one again and a report placed nowhere adding nothing, twelve
+  at most, one from before, the moments Activity is sent, the same version again skipped, a version's entry brought up to date);
+  `tests/browser.mjs` (the now-line, moments in order, two changes one line, a network's other name skipped, "and 3 more", the dots
+  and when they show).
+- Code: `worker/front.ts` (note, WHERES), `worker/sittings.ts` (trailOf, carriedOn, momentsOf), `worker/api.ts` (sittingsOf),
+  `src/activity.tsx` (changesOf, switched, DeviceLine, Bar), `src/styles.css`, `migrations/0131_sittings_wheres.sql`,
+  `scripts/record-sample.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [features.md](features.md), History and tracking; [people.md](../people.md).
 
 ## Watching together
 

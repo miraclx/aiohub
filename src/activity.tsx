@@ -21,9 +21,8 @@ export interface Noted {art?: string; person: string; item: string; started: num
   /* The version played in this sitting, in brief: its resolution and size ("1080p · 12.4 GB"; worker/front.ts, versionOf), and where it
      came from, in one word: the source that found it, else the service that served it ("Torrentio"; worker/front.ts, sourceWord). */
   version?: string; source?: string;
-  /* The versions it started and left for another, in order, each said as `version` and `source` are (worker/api.ts, versionsLeft;
-     learned:D-VR-3): none when it played one. */
-  before?: {version?: string; source?: string}[];
+  /* What changed as it played, in the order it happened (worker/sittings.ts, momentsOf; learned:D-AC-8): none when nothing did. */
+  moments?: Moment[];
   /* The subtitle it started with as the hub chose it by their Subtitles, said: the track, or none, and why ("English · Full (Always)";
      worker/front.ts, subtitlePick). Kept, not shown (the owner, 9 Dec: it is for finding a fault; learned:L-PL-04). */
   subtitles?: string;
@@ -33,6 +32,11 @@ export interface Noted {art?: string; person: string; item: string; started: num
   /* Watched with (worker/api.ts, sittingsOf; learned:D-WT-2): on the asker's own entry, who is asked and has not answered; and whether this
      entry of the reader's own can say whom it was watched with. */
   asked?: string[]; askable?: number; asking?: string}
+/* One thing that changed as a sitting played (worker/sittings.ts, Moment): `t` seconds into it, `at` the position then; heard from
+   another network (`net`) or place (`place`), from and to; or another version started (`was` and `now`, each in brief with its source;
+   `on`: how long the sitting had been on the one left; `unplayed`: that one's position never moved). */
+interface Version {version?: string; source?: string}
+interface Moment {t: number; at?: number; net?: [string, string]; place?: [string, string]; was?: Version; now?: Version; on?: number; unplayed?: number}
 /* A title whose file runs longer than its listing (`over`: the furthest second any report of it reached; worker/util.ts): its
    listed length says nothing about how far in a sitting is. Its bar is drawn against the furthest point reached, where it is is
    said as a time, never a share, and it is finished only when an app ticked it as watched during the sitting, or the sitting got
@@ -93,7 +97,7 @@ function told(row: Noted, now: number, code: string, old = false): Play | null {
     : ticked(row) && Math.max(0, ...partsOf(row).map(([, b]) => b)) < row.duration * FINISHED_AT ? ' · marked as watched' : finished(row) ? row.carried ? ` · picked up again, to ${share >= 99 ? 'the end' : `${share}%`}` : ' · finished' : share ? ` · stopped at ${Math.min(share, FINISHED_PCT - 1)}%` : '';
   const when = ran(row, days, heard, quiet, now);
   const parts = joined(partsOf(row)), seen = whole && row.parts ? parts.map(([a, b]) => [a / whole * 100, (b - a) / whole * 100] as [number, number]) : undefined;
-  return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && !finished(row)) ? share : undefined, on: row.device || 'An app', version: switchedLine(row), where: row.place ? [row.place, brief(row.net)].filter(Boolean).join(' · ') : undefined,
+  return {art: row.art ? picture(code, row.art) : undefined, id: `${row.person}/${row.item}/${row.started}`, stamp: row.updated, personId: row.person, title: row.title, detail: row.detail + end, parts: seen, mark: whole ? Math.min(100, row.position / whole * 100) : undefined, ranges: parts.map(([a, b], n) => `${parts.length > 1 && row.started >= ORDERED ? `${nth(n + 1)} · ` : ''}${clock(a)}–${clock(b)}`), line: lineOf(row, parts), longer: row.over ? `Runs longer than listed (${span(row.duration, 'min')})` : undefined, clock: row.over ? clock(row.position) : undefined, progress: heard || (share && !finished(row)) ? share : undefined, on: row.device || 'An app', version: versionLine(row), where: placeOf(row), ...changesOf(row, seen ? whole : 0),
     live: heard, quiet: quiet && days === 0, when: when.text, dated: when.dated, day: days === 0 ? 'Today' : days === 1 ? 'Yesterday' : 'Earlier this week',
     ...(row.together && row.with && row.with.length > 1 ? {together: row.together, with: row.with, item: row.item, started: row.started, ...(row.counted ? {counted: true} : {})} : {}),
     ...(row.asked?.length ? {asked: row.asked} : {}), ...(row.askable ? {askable: true, item: row.item, started: row.started, ...(row.asking ? {asking: row.asking} : {})} : {})};
@@ -208,9 +212,53 @@ const placeOf = (row: {place?: string | null; net?: string | null}) => row.place
 /* The version a play or a download had, as its details say it: the version in brief, then where it came from in one word ("1080p ·
    706 MB · Torrentio"; learned:D-VR-2), either alone when only it is known. */
 const versionLine = (row: {version?: string; source?: string}) => [row.version, row.source].filter(Boolean).join(' · ') || undefined;
-/* A play's versions as its details say them, in the order it started them, when it switched (learned:D-VR-3): "1080p · 647 MB · Comet,
-   then 1080p · 397 MB · Library", the last the one it ended on; one version as versionLine says it. */
-const switchedLine = (row: {version?: string; source?: string; before?: {version?: string; source?: string}[]}) => [...(row.before ?? []), row].map(versionLine).filter(Boolean).join(', then ') || undefined;
+/* What changed as a play went, as its details say it under where it is now (learned:D-AC-8): a line a moment, in the order they
+   happened, each led by where in the title it was ("12:40", as the bar's parts say their times), then only what differed, from and to:
+   "Spectranet → MTN Nigeria", "Ikeja, NG → Lagos, NG", "1080p → 720p", "Torrentio → Comet". A moment is a place in the title: changes
+   within NEAR seconds of it, one after another, share a line, in the order they happened, so what led to what sits together; a network
+   or a place that changed twice there is said once, from the first to the last, and not at all when it came back to where it was.
+   A version says its resolution and its source where they differ; its size only when neither does ("647 MB → 397 MB"); both whole when
+   the hub can name no one difference. Then what the hub knows of the one left (learned:D-VR-3), and nothing it can't know, such as why:
+   "before the 1080p played" (its position never moved), "the same 1080p · 646 MB" (the same file from another source), else how long
+   the play had been on it ("after 9 min on the 1080p"). A network said by its everyday name (brief): two names for one are no change.
+   More than SHOWN moments: the first, how many more, and the last two. `ticks`: each moment's place along the bar, in percent, with
+   how many changes it holds; moments closer than TICK_APART percent are one tick. Neither for a play nothing changed in. */
+const SHOWN = 4, TICK_APART = 3;
+const inBrief = (version: string | undefined, size: boolean) => (version ?? '').split(' · ').find(part => /\d [MG]B$/.test(part) === size) ?? '';
+function switched(moment: Moment) {
+  const was = moment.was ?? {}, now = moment.now ?? {}, sharp = [inBrief(was.version, false), inBrief(now.version, false)], size = [inBrief(was.version, true), inBrief(now.version, true)];
+  const differs = ([a, b]: (string | undefined)[]) => !!a && !!b && a !== b, arrow = ([a, b]: (string | undefined)[]) => `${a} → ${b}`;
+  const pairs = [differs(sharp) ? arrow(sharp) : '', differs([was.source, now.source]) ? arrow([was.source, now.source]) : ''].filter(Boolean);
+  if (!pairs.length) pairs.push(differs(size) ? arrow(size) : differs([versionLine(was), versionLine(now)]) ? arrow([versionLine(was), versionLine(now)]) : versionLine(now) ? `another version, also ${versionLine(now)}` : 'another version');
+  const left = differs(sharp) ? `the ${sharp[0]}` : differs([was.source, now.source]) ? `the ${was.source} one` : differs(size) ? `the ${size[0]} one` : 'the one before';
+  const same = !differs(sharp) && differs([was.source, now.source]) && !!now.version && was.version === now.version;
+  const why = moment.unplayed ? `before ${left} played` : same ? `the same ${now.version}` : moment.on === undefined ? '' : `after ${moment.on < 60 ? 'less than a minute' : span(moment.on)} on ${left}`;
+  return `${pairs.join(' · ')}${why ? `, ${why}` : ''}`;
+}
+function changesOf(row: Noted, whole: number): {changes?: Play['changes']; ticks?: Play['ticks']} {
+  type Span = {from: string; to: string};
+  const groups: {at?: number; said: (string | Span)[]; net?: Span; place?: Span}[] = [];
+  for (const moment of row.moments ?? []) {
+    const last = groups[groups.length - 1], group = last && last.at !== undefined && moment.at !== undefined && Math.abs(moment.at - last.at) <= NEAR ? last : groups[groups.push({at: moment.at, said: []}) - 1];
+    const moved = (kind: 'net' | 'place', pair: [string, string] | undefined, name: (value: string) => string) => {
+      if (!pair) return;
+      const had = group[kind];
+      if (had) had.to = name(pair[1]); else group.said.push(group[kind] = {from: name(pair[0]), to: name(pair[1])});
+    };
+    moved('net', moment.net, brief); moved('place', moment.place, value => value);
+    if (moment.was || moment.now) group.said.push(switched(moment));
+  }
+  const told = groups.map(group => ({at: group.at, said: group.said.map(one => typeof one === 'string' ? one : one.from && one.to && one.from !== one.to ? `${one.from} → ${one.to}` : '').filter(Boolean)})).filter(group => group.said.length);
+  if (!told.length) return {};
+  const line = (group: typeof told[number]) => ({at: group.at === undefined ? '' : clock(group.at), said: group.said.join(' · ')});
+  const changes = told.length > SHOWN ? [line(told[0]), {at: '', said: `and ${told.length - 3} more`, more: true}, ...told.slice(-2).map(line)] : told.map(line);
+  const ticks: NonNullable<Play['ticks']> = [];
+  if (whole) for (const group of [...told].filter(group => group.at !== undefined).sort((a, b) => a.at! - b.at!)) {
+    const left = Math.min(100, group.at! / whole * 100), last = ticks[ticks.length - 1];
+    if (last && left - last.left < TICK_APART) last.count += group.said.length; else ticks.push({left, count: group.said.length});
+  }
+  return {changes, ...(ticks.length ? {ticks} : {})};
+}
 function brief(net?: string | null) {
   let name = (net ?? '').split(',')[0].trim();
   for (let shorter = name.replace(ENDINGS, ''); shorter && shorter !== name; shorter = name.replace(ENDINGS, '')) name = shorter;
@@ -235,7 +283,8 @@ function DeviceName({on, short}: {on: string; short: string}) {
   return <span className="device-name" tabIndex={0} data-full={on}><span aria-hidden="true">{short}</span><span className="unseen">{on}</span></span>;
 }
 /* The device line: the device in short (shortDevice), then one quiet ⋯ when more is known: where it was when it last reported (place ·
-   network), then the version it played or fetched and where that came from ("1080p · 12.4 GB · Torrentio": versionLine). The line itself is always one line (cut with an ellipsis), the ⋯ at its end. Hovered (a pointer) or its ⋯ reached from
+   network), then the version it played or fetched and where that came from ("1080p · 12.4 GB · Torrentio": versionLine); under that,
+   for a play something changed in, a line for each moment it did (changesOf; learned:D-AC-8). The line itself is always one line (cut with an ellipsis), the ⋯ at its end. Hovered (a pointer) or its ⋯ reached from
    the keyboard, the details show in a small card under it, over the page, so nothing moves; the ⋯ pressed (or tapped), they unfold on
    their own line under it, and pressed again they fold (learned:D-AC-3). None known, no ⋯. No count of someone's screens follows it
    (learned:D-AC-5): the same name on two lines, each with its device, says it already. */
@@ -245,13 +294,18 @@ function DeviceName({on, short}: {on: string; short: string}) {
    line itself. */
 /* Watched with (learned:D-WT-2): `waiting`, said after whom it was with on the asker's own line ("waiting on Ben"); `watchedWith`, last
    in the details unfolded, as Not me is, on an entry of their own they finished or marked as watched. */
-function DeviceLine({on, owner, where, version, beside, notMe, waiting, watchedWith}: {on: string; owner?: string; where?: string; version?: string; beside?: ReactNode; notMe?: () => void; waiting?: string; watchedWith?: () => void}) {
+function DeviceLine({on, owner, where, version, changes, beside, notMe, waiting, watchedWith}: {on: string; owner?: string; where?: string; version?: string; changes?: Play['changes']; beside?: ReactNode; notMe?: () => void; waiting?: string; watchedWith?: () => void}) {
   const [open, setOpen] = useState(false), id = useId(), short = shortDevice(on, owner), more = [where, version].filter(Boolean).join(' · ');
+  // What changed as it played, under where it is now: a line a moment (changesOf). What is seen and what is read out are said apart, as a
+  // shortened device name is: an arrow is read as "to", and the time as where in the title it was.
+  const moments = changes?.length ? <span className="moments" role="list">{changes.map((line, at) => <span key={at} className={`moment${line.more ? ' more' : ''}`} role="listitem">
+    <span className="at" aria-hidden="true">{line.at}</span><span className="what" aria-hidden="true">{line.said}</span><span className="unseen">{line.at ? `At ${line.at}: ` : ''}{line.said.replaceAll(' → ', ' to ')}</span></span>)}</span> : null;
+  const acts = (watchedWith || notMe) && <span className="device-acts">{watchedWith && <>{more && !moments ? ' · ' : ''}<button type="button" className="not-me" onClick={watchedWith}>Watched with…</button></>}{notMe && <>{(more && !moments) || watchedWith ? ' · ' : ''}<button type="button" className="not-me" onClick={notMe}>Not me</button></>}</span>;
   const text = <span className="device-text"><DeviceName on={on} short={short}/>{beside ? <> · with {beside}</> : ''}{waiting ? ` · waiting on ${waiting}` : ''}</span>;
-  if (!more && !notMe && !watchedWith) return <small className="on-device"><span className="device-line">{text}</span></small>;
+  if (!more && !moments && !notMe && !watchedWith) return <small className="on-device"><span className="device-line">{text}</span></small>;
   return <small className={`on-device folds${open ? ' open' : ''}`}><span className="device-line">{text}
     <button type="button" className="details" aria-label="Show details" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>⋯</button></span>
-    {more && <span className="device-peek" aria-hidden="true">{more}</span>}<span className="device-more" id={id}>{more}{watchedWith && <>{more ? ' · ' : ''}<button type="button" className="not-me" onClick={watchedWith}>Watched with…</button></>}{notMe && <>{more || watchedWith ? ' · ' : ''}<button type="button" className="not-me" onClick={notMe}>Not me</button></>}</span></small>;
+    {(more || moments) && <span className="device-peek" aria-hidden="true">{more}{moments}</span>}<span className="device-more" id={id}>{more}{moments}{acts}</span></small>;
 }
 /* Who watched a shared play, on everyone's and a group's feed (learned:D-WT-1, owner 10 Dec): "Nora +1" is one button. Hovered, every
    name in the site's tooltip; pressed, a small menu of everyone in it, the starter first, each a link to their Activity. It stays open until
@@ -314,8 +368,11 @@ function WeekOf({week}: {week: Week}) {
 /* How far in, or, once parts are kept, only the parts played, with a mark where it was left. Shown for past plays too. */
 function Bar({play}: {play: Play}) {
   // Each part played names its times in a small tooltip, when pointed at or tapped (a tap focuses it on a phone).
-  return <span className="bar" role="progressbar" aria-valuenow={play.progress} aria-valuemin={0} aria-valuemax={100} aria-label={play.clock ? `Now at ${play.clock}` : play.parts ? `${Math.round(play.parts.reduce((sum, [, width]) => sum + width, 0))}% watched, now at ${play.progress}%` : `${play.progress}% watched`}>
-    {play.parts ? <>{play.parts.map(([left, width], index) => <i key={left} className="part" tabIndex={play.ranges?.[index] ? 0 : undefined} data-time={play.ranges?.[index]} style={{left: `${left}%`, width: `${width}%`}}/>)}{play.mark !== undefined && <b style={{left: `${play.mark}%`}}/>}</> : <i style={{width: `${play.progress}%`}}/>}</span>;
+  // Under it, for a play something changed in (changesOf; learned:D-AC-8): a small dot where each change was, with how many when they
+  // are several, below the bar so the mark stays the one place that says where it is now. Shown under Watching now, and on a line
+  // whose details are unfolded (styles.css): the details say what each was.
+  return <span className={`bar${play.parts && play.ticks ? ' ticked' : ''}`} role="progressbar" aria-valuenow={play.progress} aria-valuemin={0} aria-valuemax={100} aria-label={play.clock ? `Now at ${play.clock}` : play.parts ? `${Math.round(play.parts.reduce((sum, [, width]) => sum + width, 0))}% watched, now at ${play.progress}%` : `${play.progress}% watched`}>
+    {play.parts ? <>{play.parts.map(([left, width], index) => <i key={left} className="part" tabIndex={play.ranges?.[index] ? 0 : undefined} data-time={play.ranges?.[index]} style={{left: `${left}%`, width: `${width}%`}}/>)}{play.mark !== undefined && <b style={{left: `${play.mark}%`}}/>}{play.ticks?.map(tick => <span key={tick.left} className={`tick${tick.count > 1 ? ' many' : ''}`} aria-hidden="true" style={{left: `${tick.left}%`}}>{tick.count > 1 ? tick.count : ''}</span>)}</> : <i style={{width: `${play.progress}%`}}/>}</span>;
 }
 /* The title's own picture, as the player apps show it. */
 const Picture = ({url}: {url: string}) => <div className="posters" aria-hidden="true"><span style={{backgroundImage: `url(${JSON.stringify(url)})`}}/></div>;
@@ -581,7 +638,7 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
   // Watched with (learned:D-WT-2): on their own entries they finished or marked as watched, once there is someone to pick (or it names someone already); who is still asked, on the line itself.
   const [sharing, setSharing] = useState<Play | null>(null);
   const waiting = (play: typeof plays[number]) => alone && play.asked?.length ? listed(play.asked.map(name).filter(Boolean)) || undefined : undefined;
-  const lineOn = (play: typeof plays[number]) => <DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} beside={beside(play)} notMe={mineToUndo(play)}
+  const lineOn = (play: typeof plays[number]) => <DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} changes={play.changes} beside={beside(play)} notMe={mineToUndo(play)}
     waiting={waiting(play)} watchedWith={me && play.askable && play.personId === me && hub.together && (hub.together.people.length || play.with?.length || play.asked?.length) ? () => setSharing(play) : undefined}/>;
   // A sign-in's picture is the person (several people's: nobody's in particular).
   const face = (play: typeof plays[number]) => {const several = !!play.people && play.people.length > 1, tile = <Avatar name={several ? '' : name(play.personId)} avatar={several ? undefined : faceOf(play.personId)} size={30}/>; return alone || several ? tile : <Face id={play.personId}>{tile}</Face>;};
@@ -621,7 +678,7 @@ export function Activity({hub, personId: tabPerson, groupId: tabGroup, pick, toa
     {title && <Sheet title={title} onClose={() => setTitle(null)}>
       <p className="muted sheet-lead">Who watched it</p>
       <ul className="feed plays who">{all.filter(play => play.title === title).map(play => <li key={play.id}><span className="thumb">{personId ? <Avatar name={name(play.personId)} size={30} tile/> : <Face id={play.personId}><Avatar name={name(play.personId)} avatar={faceOf(play.personId)} size={30} tile/></Face>}</span>
-        <div><strong className="title">{personId ? name(play.personId) : <Whose id={play.personId} name={name(play.personId)}/>}</strong><small>{play.live ? `${play.detail} · watching now, ${play.clock ? `at ${play.clock}` : `${play.progress}% in`}` : play.detail}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version}/></div>
+        <div><strong className="title">{personId ? name(play.personId) : <Whose id={play.personId} name={name(play.personId)}/>}</strong><small>{play.live ? `${play.detail} · watching now, ${play.clock ? `at ${play.clock}` : `${play.progress}% in`}` : play.detail}</small>{play.line && <small>{play.line}</small>}{play.longer && <small>{play.longer}</small>}<DeviceLine on={play.on} owner={name(play.personId)} where={play.where} version={play.version} changes={play.changes}/></div>
         <time>{play.live || play.quiet || play.dated || play.day === 'Earlier this week' ? play.when : `${play.day}, ${play.when}`}</time>{(play.live || play.parts) && <Bar play={play}/>}</li>)}</ul>
     </Sheet>}
   </section>;

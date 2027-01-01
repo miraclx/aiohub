@@ -344,8 +344,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 
 - **Activity** shows what was watched: how far in, which parts were played, on which device and roughly where, and which
   version played and where it came from ("1080p · 12.4 GB · Torrentio": the addon that found it, else the service that served it,
-  as AIOStreams names them; learned:D-VR-2), quietly beside the device, where the app said. A play that switched version says each
-  in the order it started them ("1080p · 647 MB · Comet, then 1080p · 12.4 GB · Library"; learned:D-VR-3). Also downloads
+  as AIOStreams names them; learned:D-VR-2), quietly beside the device, where the app said. That line is how it is now. A play something
+  changed in (another network or place, another version: learned:D-VR-3) says each moment it did on a line under it, in the order
+  they happened, led by where in the title it was and saying only what differed ("3:05 Spectranet → MTN Nigeria", "12:40 1080p →
+  720p, after 9 min on the 1080p"), with a small dot under its bar where each was (learned:D-AC-8). Also downloads
   ("download stopped at about 40%"), plays an app never reported ("watched about 37 min", from how long its file was read),
   plays an app went on with after it last sent their progress ("kept playing about 45 min without sending progress", from the first
   read after that to the last; "· marked as watched" too when the app ticked it, which is its finish), watchlist adds, drops and clears
