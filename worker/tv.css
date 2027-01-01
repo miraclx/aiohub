@@ -1,4 +1,4 @@
-/* aio-tv v1.0.5-rc.4: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
+/* aio-tv v1.0.5-rc.5: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
 /* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
    An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
    server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
@@ -462,8 +462,11 @@ html[data-tv] [data-ui="search-input"] {
   html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"] > div:not([aria-hidden]) {
     padding-inline-start: calc(0.75rem + var(--tv-rail-shift));
   }
-  html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"]:not(:focus-within) > div:not([aria-hidden]) {
+  html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"] > div:not([aria-hidden]) {
     clip-path: inset(0 calc(100% - 5rem - var(--tv-rail-shift)) 0 0) !important;
+  }
+  html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"]:focus-within > div:not([aria-hidden]) {
+    clip-path: none !important;
   }
   html[data-tv] [data-ui="tv-rail"][data-shape="floating"] {
     padding-inline-start: calc(1.5rem + var(--tv-rail-shift));
@@ -474,11 +477,19 @@ html[data-tv] [data-ui="search-input"] {
 }
 
 
-/* Closed, each place is a clean circle instead of an oval (app issue #1508); open, a pill with its name. */
-html[data-tv] [data-ui="tv-rail"]:not(:focus-within) [data-ui="nav-item"] {
+/* Closed, each place is a clean circle instead of an oval (app issue #1508); open, a pill with its name, at the app's own
+   width and padding. The menu's rules name the open state and never the shut one, as the app's do. In the background
+   the Mac app matches no focus at all: a rule for the shut menu took hold there and folded the menu, and coming back
+   opened it again, so the whole menu jumped. A rule for the open menu is just left standing, so the menu stays put. */
+html[data-tv] [data-ui="tv-rail"] [data-ui="nav-item"] {
   width: 3rem;
   padding-inline: 0.75rem;
   margin-inline-start: 0.25rem;
+}
+html[data-tv] [data-ui="tv-rail"]:focus-within [data-ui="nav-item"] {
+  width: 100%;
+  padding-inline: 0.875rem;
+  margin-inline-start: 0;
 }
 html[data-tv] [data-ui="nav-item"] {
   font-size: 1.25rem;
@@ -1459,17 +1470,18 @@ html[data-tv]:not([data-pointer-focus]) [data-ui="trailer"]:focus-visible {
 /* Open, each pill starts where its folded circle did and its icon stays put as the names appear. */
 html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"]:focus-within [data-ui="nav-item"] {
   margin-inline-start: 0.25rem;
-  padding-inline-start: 0.75rem;
+  padding-inline: 0.75rem 1rem;
 }
 /* The thin lines between You, the places and Settings follow the entries: folded, as wide as a circle and centred under
    it; open, as wide as the pills. (The app sets them 0.75rem in from each side, which left them off-centre under the
    circles and wider than them.) Both placements of the menu get the same lines. */
 html[data-tv] [data-ui="tv-rail"] .h-px {
-  margin-inline: 0;
-}
-html[data-tv] [data-ui="tv-rail"]:not(:focus-within) .h-px {
   width: 3rem;
-  margin-inline-start: 0.25rem;
+  margin-inline: 0.25rem 0;
+}
+html[data-tv] [data-ui="tv-rail"]:focus-within .h-px {
+  width: auto;
+  margin-inline: 0;
 }
 html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"]:focus-within .h-px {
   margin-inline: 0.25rem -0.25rem;
