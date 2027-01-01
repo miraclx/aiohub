@@ -5578,3 +5578,21 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     leak, so where the two readings differ the stricter wins.
 - Code: `worker/sheetcheck.ts`, `worker/api.ts` (sheetFetched), `tests/api.test.mjs`
 - Home: [apps.md](../apps.md#on-a-tv), [features.md](features.md).
+
+### D-TV-5 A new AIO TV version is tried on the hub first, then released
+- Decided: 31 Dec, by the owner, on how a version reaches the TVs: “just do to cf before gh … so i can test then affirm then you
+  make the proper cut”. 1 Jan, by the owner, on a stylesheet-only pin taking the hub’s whole 25-minute run: “That makes no sense.”
+- Reason: the only place the look reaches the apps’ sign-in screens and real TVs is a hub’s server info (L-TV-01), so a version
+  is judged there, on the owner’s own TVs and Mac, before it is tagged. A pin changes no hub code, so it needs the checks that
+  touch the look, not the whole run.
+- Rule:
+  - A candidate goes on the hub as `v<major>.<minor>.<patch>-rc.<n>`: aio-tv’s working `tv.css`, pinned with `pinned()` from
+    `scripts/tv-pull.mjs`, untagged. Each fix the owner asks for is a new rc.
+  - Once the owner affirms it, the release is cut: aio-tv’s changelog, version, pictures and tag, then `npm run tv:pull <tag>` and a
+    changelog line here.
+  - A change that touches only `worker/tv.css` and `CHANGELOG.md` ships after the checks on the look: every part of the app the
+    sheet aims at is still in the current AIOStreams release (D-TV-2’s check), and the api tests, which hold every TV-look test,
+    pass (about 2 minutes). Anything else in the change takes the whole run.
+  - Mine: the hub does not follow aio-tv releases by itself. The pin is what was tried.
+- Code: `scripts/tv-pull.mjs` (pinned), `worker/tv.css`, `tests/api.test.mjs`
+- Home: [D-TV-3](#d-tv-3-the-tv-look-lives-in-aio-tv-its-own-repository-and-the-hub-builds-in-a-pinned-copy).
