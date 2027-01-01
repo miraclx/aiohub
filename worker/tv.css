@@ -1,4 +1,4 @@
-/* aio-tv v1.0.6-rc.3: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
+/* aio-tv v1.0.6-rc.4: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
 /* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
    An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
    server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
@@ -1315,13 +1315,16 @@ html[data-tv] [data-ui="tv-rail"] [data-ui="nav-item"][data-name="account"] + di
    (364 bytes, inside the sheet, so nothing loads from outside): one filled circle for each digit and for the dots a
    browser draws in a password, the same size as a ring and centred on the line. So a dot fills its ring exactly
    whatever the TV's own fonts are, and a digit a TV shows for a moment as you type (Android's password echo) is a dot
-   too. Each dot lands on a 2ch pitch (1ch dot, 1ch space, half a space before the first), and the rings sit in the
-   field's middle, where the font centres its dots. The
-   field grows with its digits where the engine can (field-sizing) and stays centred even when wider than the card (a
-   12-digit PIN is about 650 px); elsewhere it stays four wide and scrolls. Its box always ends half a space past the
-   last dot, so half a space of padding at the start keeps the dots centred. The PIN carries its own focus, with no
-   line or frame: dots and rings are grey when focus is elsewhere (Continue, Back) and white on the field (owner,
-   31 Dec). The grey is solid, not see-through, so a grey dot hides its grey ring too. */
+   too. Each dot lands on a 2ch pitch (1ch dot, then 1ch of letter spacing), and each ring is drawn in a 2ch tile
+   centred on its dot's place and on the field's middle, where the font centres its dots. The field grows with its
+   digits where the engine can (field-sizing) and stays centred even when wider than the card (a 12-digit PIN is about
+   650 px); elsewhere it stays four wide and scrolls. Its box always ends a space past the last dot (that dot's letter
+   spacing), so a space of padding at the start keeps the dots centred. That space is padding, not text-indent, and a
+   ring's size is a share of its tile, not a length in ch: the AIOStreams apps' own renderer ignores text-indent in a
+   field and draws a ring's lengths at the page's scale, not the screen's, so there the rings came out a third smaller
+   and every dot sat half a space left of its ring (seen in that renderer, 1 Jan 2027). The PIN carries its own focus,
+   with no line or frame: dots and rings are grey when focus is elsewhere (Continue, Back) and white on the field
+   (owner, 31 Dec). The grey is solid, not see-through, so a grey dot hides its grey ring too. */
 @font-face {
   font-family: "AIO TV PIN";
   font-weight: 100 900;
@@ -1331,9 +1334,9 @@ html[data-tv] [data-ui="tv-rail"] [data-ui="nav-item"][data-name="account"] + di
 html[data-tv] input[type="password"][inputmode="numeric"] {
   --tv-pin-pitch: 2ch;
   box-sizing: content-box;
-  width: calc(var(--tv-pin-pitch) * 4 + 0.5ch);
-  min-width: calc(var(--tv-pin-pitch) * 4 + 0.5ch);
-  max-width: calc(var(--tv-pin-pitch) * 12 + 0.5ch);
+  width: calc(var(--tv-pin-pitch) * 4);
+  min-width: calc(var(--tv-pin-pitch) * 4);
+  max-width: calc(var(--tv-pin-pitch) * 12);
   height: 1.6em;
   min-height: 0;
   flex: none;
@@ -1341,7 +1344,7 @@ html[data-tv] input[type="password"][inputmode="numeric"] {
   left: 50%;
   transform: translateX(-50%);
   margin: 0;
-  padding: 0 0 0 0.5ch;
+  padding: 0 0 0 1ch;
   text-align: start;
   border: 0;
   border-radius: 0;
@@ -1350,20 +1353,19 @@ html[data-tv] input[type="password"][inputmode="numeric"] {
   font: 700 2.75rem/1 "AIO TV PIN", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   font-synthesis: none;
   letter-spacing: 1ch;
-  text-indent: 0.5ch;
   color: var(--tv-pin);
   caret-color: transparent;
   background-color: transparent;
   background-image:
-    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
-    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
-    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch),
-    radial-gradient(circle at center, transparent 0.165ch, var(--tv-pin) 0.185ch 0.235ch, transparent 0.255ch);
+    radial-gradient(circle closest-side at center, transparent 16.5%, var(--tv-pin) 18.5% 23.5%, transparent 25.5%),
+    radial-gradient(circle closest-side at center, transparent 16.5%, var(--tv-pin) 18.5% 23.5%, transparent 25.5%),
+    radial-gradient(circle closest-side at center, transparent 16.5%, var(--tv-pin) 18.5% 23.5%, transparent 25.5%),
+    radial-gradient(circle closest-side at center, transparent 16.5%, var(--tv-pin) 18.5% 23.5%, transparent 25.5%);
   background-size: var(--tv-pin-pitch) 1.6em;
-  background-position: 0 50%, calc(var(--tv-pin-pitch) * 1) 50%, calc(var(--tv-pin-pitch) * 2) 50%,
-    calc(var(--tv-pin-pitch) * 3) 50%;
+  background-position: 0.5ch 50%, calc(var(--tv-pin-pitch) * 1 + 0.5ch) 50%, calc(var(--tv-pin-pitch) * 2 + 0.5ch) 50%,
+    calc(var(--tv-pin-pitch) * 3 + 0.5ch) 50%;
   background-repeat: no-repeat;
-  background-origin: content-box;
+  background-origin: padding-box;
 }
 /* The four rings show in every engine, so a field waiting for its PIN always shows where the digits go. Where the field
    grows with each digit, the dots of a longer PIN stay centred; elsewhere (the AIOStreams apps' own renderer on TVs and
