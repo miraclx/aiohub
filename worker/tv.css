@@ -1,4 +1,4 @@
-/* aio-tv v1.0.5-rc.3: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
+/* aio-tv v1.0.5-rc.4: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
 /* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
    An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
    server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
@@ -1528,4 +1528,10 @@ html[data-tv] [data-ui="nav-item"][aria-current="page"] {
 }
 html[data-tv] [data-ui="tv-rail"]:focus-within [data-ui="nav-item"][aria-current="page"] {
   background-color: transparent;
+}
+/* In the open menu the white pill moves at once, with no fade. In the background the Mac app shows the menu as if
+   nothing were in it, with the grey circle on the page you're on; coming back, a fade drew the pill sliding from that
+   page to the place you were on. Folding the menu still fades the grey circle in. */
+html[data-tv] [data-ui="tv-rail"]:focus-within [data-ui="nav-item"] {
+  transition: none;
 }
