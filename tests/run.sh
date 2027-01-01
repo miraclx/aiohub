@@ -123,7 +123,7 @@ start() {
   # SERVERS_VIA: so is each public AIOMetadata server it lists, asked whether player apps are on there (worker/uptime.ts).
   # AVATARS_VIA: so is every avatar pack host the Picture sheet reads a manifest from (worker/api.ts, the avatars route).
   # ADDONS_VIA: so is every addon host a stream source's manifest is read from (worker/api.ts, addon-name).
-  # STYLES_VIA: so is every host a hub's TV look is fetched from (worker/api.ts, setTvLook).
+  # STYLES_VIA: so is every host a hub's sleeve is fetched from (worker/api.ts, setSleeve).
   # LEAVE_AFTER: how long a tick of an episode with nothing playing waits for the next one to open (worker/front.ts, leftTick), shorter.
   # shellcheck disable=SC2046
   (npx wrangler dev tests/entry.ts --local --port "$port" --inspector-port "$inspector" --persist-to "$state" --var TEST_WHERE:1 --var PUSH_AFTER:400 --var LEAVE_AFTER:500 --var "SITE_ORIGIN:http://127.0.0.1:$port" \

@@ -175,7 +175,7 @@ profile circle, Netflix, every source) appear only inside bold or quotes, and ev
 | `scripts/default-home.mjs` | Prints the rows a new hub’s Home starts with. |
 | `scripts/down.mjs` | Turns a hub’s maintenance switch on or off (below). |
 | `scripts/site.mjs` | Makes the public site’s docs, search and host files (see [The public site](#the-public-site)). |
-| `scripts/tv-pull.mjs` | Brings in a released version of the TV look (see [The TV look](#the-tv-look)). |
+| `scripts/sleeve-pull.mjs` | Brings in a released version of AIO Sleeve (see [The sleeve](#the-sleeve)). |
 | `docs/` | The product docs: for the people who run a hub and the people in one. |
 | `docs/dev/` | These pages: for people working on AIOHub. |
 
@@ -196,22 +196,22 @@ the hub answers again, the background work does not start and failover leaves th
 keeps going until it ends: start the work once the script says none is running. The switch comes off by itself ten minutes after it
 was last turned on, so one left on never keeps the hub down for good. How it works: `worker/down.ts`.
 
-## The TV look
+## The sleeve
 
-The TV look in the AIOStreams apps lives in its own repository, [aio-tv](https://github.com/miraclx/aio-tv), with its design
-write-up and the daily check that says when an AIOStreams release breaks part of it. The hub builds in a pinned copy of one
-released version, `worker/tv.css`, whose first line names it. Nothing is fetched while the hub runs.
+AIO Sleeve, the look the AIOStreams apps wear on a hub, lives in its own repository, [aio-sleeve](https://github.com/miraclx/aio-sleeve),
+with its design write-up and the daily check that says when an AIOStreams release breaks part of it. The hub builds in a pinned copy
+of one released version, `worker/sleeve.css`, whose first line names it. Nothing is fetched while the hub runs.
 
-To change the look, change it in aio-tv and release a new version there. Then bring it in here and ship:
+To change the look, change it in aio-sleeve and release a new version there. Then bring it in here and ship:
 
 ```sh
-npm run tv:pull v1.0.1     # writes worker/tv.css from that aio-tv tag, and says which version it replaced
-npm test                   # then commit and deploy, as any change
+npm run sleeve:pull v1.0.1   # writes worker/sleeve.css from that aio-sleeve tag, and says which version it replaced
+npm test                     # then commit and deploy, as any change
 ```
 
-Every app on a hub that uses AIO TV has the new version within about five minutes of the deploy: the sheet goes out with its
-version and a tag made from its content. AIO TV is every hub's default; each hub's manager can turn it off or use a stylesheet from
-an address instead, under Hub, General (`worker/api.ts`, setTvLook). learned:D-TV-3.
+Every app on a hub that uses AIO Sleeve has the new version within about five minutes of the deploy: the sheet goes out with its
+version and a tag made from its content. AIO Sleeve is every hub's default; each hub's manager can turn it off or use a stylesheet
+from an address instead, under Hub, General, Sleeve (`worker/api.ts`, setSleeve). learned:D-TV-3.
 
 ## Tables no longer used
 

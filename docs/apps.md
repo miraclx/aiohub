@@ -86,22 +86,39 @@ What you watched elsewhere, on Trakt for one, is in **Recently Watched** on your
 
 ### On a TV
 
-On a TV, the AIOStreams apps wear your hub’s TV look, made to be read from the sofa. The hub hands it to every app by itself, so
-nobody installs anything. Phones, tablets and computers keep the look they had.
+On a TV, the AIOStreams apps wear your hub’s sleeve, a look made to be read from the sofa. The hub hands it to every app by
+itself, so nobody installs anything. Phones, tablets and computers keep the look they had.
 
-<img src="images/aio-tv-home.jpg" width="640" alt="Home in the AIOStreams app on a TV, in the TV look: the title the remote is on, large across the top, a white frame around the first Continue watching card, a slim column of icons on the left, and Movies below">
+<img src="images/aio-sleeve-home.jpg" width="640" alt="Home in the AIOStreams app on a TV, wearing AIO Sleeve: the title the remote is on, large across the top, a white frame around the first Continue watching card, a slim column of icons on the left, and Movies below">
 
-The look has a home of its own, [AIO TV](https://github.com/miraclx/aio-tv), so anyone with the AIOStreams app can use it, on a
-hub or off one. [Why each choice was made](https://github.com/miraclx/aio-tv/blob/main/DESIGN.md) goes through it screen by
-screen, beside the TV apps it was compared with. Your hub’s manager chooses the look for every TV, under
-**Hub → General → TV look** ([The TV look](keep-it-running.md#the-tv-look)).
+The sleeve has a home of its own, [AIO Sleeve](https://github.com/miraclx/aio-sleeve), so anyone with the AIOStreams app can use
+it, on a hub or off one. [Why each choice was made](https://github.com/miraclx/aio-sleeve/blob/main/DESIGN.md) goes through it
+screen by screen, beside the TV apps it was compared with. Your hub’s manager chooses the sleeve for every TV, under
+**Hub → General → Sleeve** ([The sleeve](keep-it-running.md#the-sleeve)).
 
 It shows whenever the app’s TV layout is on. On Android TV the app turns it on by itself. On a TV that opens the app in its web
-browser, a VIDAA TV for one, turn it on once on that TV: in the app, Settings → Interface → TV layout → On. The app reloads in the
-TV look.
+browser, a VIDAA TV for one, turn it on once on that TV: in the app, Settings → Interface → TV layout → On. The app reloads
+wearing the sleeve.
 
 Rather have the app’s own look on a device? In the app, Settings → Theme, turn off Use this server’s CSS. The sign-in screens keep
 the hub’s look either way, and your own Custom CSS, if you have any, applies either way too.
+
+#### Who does what
+
+Three things make what you see in the app, and each has its own part:
+
+- AIOStreams, the app, owns what the app does: its screens, buttons, menus, settings and the player. We can’t change any of
+  it, only ask.
+- AIO Sleeve owns how the app looks: sizes, colours, what’s white, spacing, what’s hidden. It’s a stylesheet laid over the
+  app, so it can move things and hide them, but it can’t change what anything does or touch a setting.
+- Your hub owns the service: people, sign-ins, sources, rows, limits, and the settings each person’s app starts with, which
+  each person can still change. It also hands every app the sleeve, and each person can turn it off in their app, under
+  Settings → Theme.
+
+So where does a wish go? How it looks: the sleeve. A setting a person could change in the app: the hub’s starting value. What the
+app does: AIOStreams. The box behind subtitles shows all three. It’s an app setting, and the app’s subtitle engine draws it,
+where a stylesheet can’t reach on most devices. So how dark the box starts is the hub’s to set, and rounded corners on subtitles
+can only come from AIOStreams.
 
 ## A browser
 

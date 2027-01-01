@@ -28,7 +28,7 @@ else to install. A TV signs in with a code you approve from your phone.
 The living-room TV signs in once for the whole house and asks who’s watching. That’s a circle: each person picks their own profile
 and keeps their own Home and history.
 
-<img src="images/aio-tv-profiles.jpg" width="640" alt="A TV asking Who’s watching?, with four profiles: Nora, Theo with a lock for their PIN, Ada, and Family TV">
+<img src="images/aio-sleeve-profiles.jpg" width="640" alt="A TV asking Who’s watching?, with four profiles: Nora, Theo with a lock for their PIN, Ada, and Family TV">
 
 [Your apps](apps.md) · [Your first day](first-day.md) · [A screen you share](shared-screen.md)
 

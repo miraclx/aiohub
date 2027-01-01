@@ -11,9 +11,9 @@ import {AVATAR_GALLERY_URL} from '../avatars';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
 const fixture = recorded as Any as {stamp: string; at: number; answers: Record<string, Record<string, Any>>};
-// The AIO TV version this hub serves, from worker/tv.css (vite.config.ts), in place of the one the recording was made with.
-declare const AIO_TV_VERSION: string;
-const withTv = (hub: Any) => ({...hub, ...(hub.tvLook ? {tvLook: {...hub.tvLook, version: AIO_TV_VERSION}} : {})});
+// The AIO Sleeve version this hub serves, from worker/sleeve.css (vite.config.ts), in place of the one the recording was made with.
+declare const SLEEVE_VERSION: string;
+const withSleeve = (hub: Any) => ({...hub, ...(hub.sleeve ? {sleeve: {...hub.sleeve, version: SLEEVE_VERSION}} : {})});
 const KEY = 'aiohub-sample', copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export const hash = (text: string) => {let h = 7; for (const c of text) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h;};
 const site = () => `${location.origin}${location.pathname}${new URLSearchParams(location.search).has('sample') ? '?sample' : ''}`, people = () => Object.keys(fixture.answers).filter(id => id !== 'owner' && id !== 'fresh');
@@ -27,7 +27,7 @@ interface Session {id: string; starter: string; started: number; ended?: boolean
 interface State {stamp: string; out: boolean; brought?: Record<string, Any>; n: number; hub: Any; answers: Record<string, Record<string, Any>>; codesLeft?: number; together: {sessions: Session[]; last: Record<string, string[]>}; pushes: Record<string, Any>; circleKeys?: Record<string, {password: string; token: string; code: string; expires: number}>}
 const fresh = (): State => {
   const {'GET /api/state': whole, ...owner} = fixture.answers.owner, {fresh: _, ...rest} = fixture.answers;
-  return {stamp: fixture.stamp, out: false, n: 0, hub: withTv(copy(whole.hub)), answers: copy({...rest, owner}), together: sessionsOf(), pushes: {}};
+  return {stamp: fixture.stamp, out: false, n: 0, hub: withSleeve(copy(whole.hub)), answers: copy({...rest, owner}), together: sessionsOf(), pushes: {}};
 };
 /* The watch sessions as the recording has them, put together from each person's own view: the one they are in, and those they are asked into. */
 function sessionsOf(): State['together'] {
@@ -343,7 +343,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
   // A passkey on someone's link: the pretend hub takes it as theirs, as it takes any password (join, below).
   if (first === 'passkey' && method === 'POST' && body.token !== undefined && !s.out) {const who = linked(hub, body.token); if (who?.joined) return {ok: true, who: who.id, as: who.id};}
   if (first === 'signin' || first === 'passkey') {if (method === 'POST') s.out = false; return s.answers.owner['GET /api/passkey'] ?? {challenge: 'sample', proof: 'sample'};}
-  if (first === 'signup') {s.out = false; s.hub = withTv(copy(fixture.answers.fresh['GET /api/state'].hub)); return {};}
+  if (first === 'signup') {s.out = false; s.hub = withSleeve(copy(fixture.answers.fresh['GET /api/state'].hub)); return {};}
   if (first === 'quick') return {name: String(body.name ?? '')};
   if (s.out) bad(401, 'Sign in first');
   if (as && !hub.people.some((item: Any) => item.id === as && item.joined)) bad(401, 'Sign in first');
@@ -548,10 +548,10 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       return {...bump(), home, streams};
     }
     case 'PUT host/streams': {const also = hub.streamsAlso ?? []; hub.streamsAlso = (body.list as string[]).map(url => also.find((one: Any) => one.url === url) ?? {url: String(url).trim().replace(/\/+$/, ''), missing: [], ready: true}); return bump();}
-    // The TV look (worker/api.ts, setTvLook): an address is taken as fetched, a made-up size, with nothing read from it.
-    case 'PUT hub/tv-look': {const version = AIO_TV_VERSION;
-      hub.tvLook = body.look === 'off' ? {version, off: true} : body.look === 'url' ? {version, url: String(body.url ?? ''), at: Math.floor(Date.now() / 1000), size: 18_432} : {version};
-      return {...bump(), tvLook: hub.tvLook};}
+    // The sleeve (worker/api.ts, setSleeve): an address is taken as fetched, a made-up size, with nothing read from it.
+    case 'PUT hub/sleeve': {const version = SLEEVE_VERSION;
+      hub.sleeve = body.look === 'off' ? {version, off: true} : body.look === 'url' ? {version, url: String(body.url ?? ''), at: Math.floor(Date.now() / 1000), size: 18_432} : {version};
+      return {...bump(), sleeve: hub.sleeve};}
     // A server's own name (worker/api.ts, setHostName): by its host; empty goes back to the tracker's name, else the address.
     case 'PUT host/name': {const host = (() => {try {return new URL(String(body.url)).host;} catch {return '';}})(), name = String(body.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);
       const names = {...hub.hostNames}; if (name) names[host] = name; else delete names[host]; hub.hostNames = Object.keys(names).length ? names : undefined; return {...bump(), name};}
@@ -573,7 +573,7 @@ function reply(method: string, path: string, body: Any, as: string): Any {
     // The keys to the hub's setups: the recorded ones, for whoever is still in the hub. Any password opens them here.
     case 'POST hub/advanced': {const doors = s.answers.owner['POST /api/hub/advanced']; return {...doors, own: (doors.own ?? []).filter((door: Any) => (door.group ? hub.groups : hub.people).some((item: Any) => item.name === door.name))};}
     // Deleting the hub leaves this browser signed out, with a new hub to make. Reset brings the sample one back.
-    case 'POST hub/delete': s.out = true; s.hub = withTv(copy(fixture.answers.fresh['GET /api/state'].hub)); delete s.codesLeft; return {};
+    case 'POST hub/delete': s.out = true; s.hub = withSleeve(copy(fixture.answers.fresh['GET /api/state'].hub)); delete s.codesLeft; return {};
     case 'POST account/password': return {};
     case 'POST account/recovery': s.codesLeft = 10; return s.answers.owner['POST /api/account/recovery'];
     // (None until made in the preview, as on a new hub.)

@@ -1,4 +1,4 @@
-/* What a TV look may hold (learned:D-TV-4): nothing that loads from outside the sheet. A hub's sheet styles the app's sign-in screen
+/* What a sleeve may hold (learned:D-TV-4): nothing that loads from outside the sheet. A hub's sheet styles the app's sign-in screen
    too, so one that loads from elsewhere could tell another server what people type there (an attribute selector per keystroke, each
    with its own url()), who opens the app, and when, or bring in more CSS than the manager saw. So a sheet may use only what is inside
    it: `data:` addresses. Refused: any @import; a url() to anything but data:, quoted or not; a string in image-set(),
@@ -9,7 +9,7 @@
    url(), `@\69mport` is @import). It is read a second time with every comment taken out as if it were never there, so text a
    comment splits (`u`, a comment, then `rl(`) counts as joined, and a comment can't hide what follows it either way. Either reading
    finding one refuses the sheet. Read by the Worker when a sheet is fetched from an address (worker/api.ts, sheetFetched), and by the tests for
-   the built-in AIO TV sheet (worker/tv.css). */
+   the built-in AIO Sleeve sheet (worker/sleeve.css). */
 
 // Functions that load a quoted string as an address, as url() does.
 const LOADS_STRINGS = new Set(['image-set', '-webkit-image-set', 'image', 'src']);

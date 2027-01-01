@@ -1,9 +1,9 @@
-/* The TV look: the stylesheet a hub hands every AIOStreams app as its server's CSS, so a TV wears it with nobody doing anything
-   (learned:L-TV-01, D-TV-1). Each hub chooses it under Hub, General (learned:D-TV-3): AIO TV, the default and what a hub that never
+/* The sleeve: the stylesheet a hub hands every AIOStreams app as its server's CSS, so a TV wears it with nobody doing anything
+   (learned:L-TV-01, D-TV-1). Each hub chooses it under Hub, General (learned:D-TV-3): AIO Sleeve, the default and what a hub that never
    chose has; Off; or a stylesheet from an address of the manager's.
 
-   AIO TV is aio-tv's sheet (github.com/miraclx/aio-tv), worker/tv.css: a pinned copy of one released version, whose first line names
-   it, brought in by scripts/tv-pull.mjs. It goes out minified, led by that version and a tag made from its content (TAG), so the tag
+   AIO Sleeve is aio-sleeve's sheet (github.com/miraclx/aio-sleeve), worker/sleeve.css: a pinned copy of one released version, whose
+   first line names it, brought in by scripts/sleeve-pull.mjs. It goes out minified, led by that version and a tag made from its content (TAG), so the tag
    changes whenever the sheet does. A sheet from an address is fetched when the manager saves it, or presses Fetch again, and never
    as an app asks (every five minutes, each ask counting toward limits): kept for that hub alone, as it came, led by `hub-css` and its
    own tag (sheetOf). The app reads it from `aiostreams.css` in /System/Info/Public, before and after sign-in, and applies it under
@@ -12,7 +12,9 @@
    It is added as each answer leaves (front.ts), never kept with one: the last good public answer the hub keeps to stand in for a
    silent server (front.ts, keepPublic) holds none, so a change goes out at once, kept answers too, and apps take it up at their
    next look (about 5 minutes). */
-import sheet from './tv.css';
+import sheet from './sleeve.css';
+import type {Env} from './util';
+import {now} from './util';
 
 /* CSS with its comments taken out and its spaces down to the ones it needs: quoted text is left as it is; a run of spaces and
    line ends becomes one space, and none at all beside { } ; , > or after a colon, or at either end. */
@@ -38,26 +40,42 @@ export function minified(css: string) {
 export const tagOf = (text: string) => {let hash = 0x811c9dc5; for (let n = 0; n < text.length; n++) {hash ^= text.charCodeAt(n); hash = Math.imul(hash, 0x01000193);} return (hash >>> 0).toString(16).padStart(8, '0');};
 const SHEET = minified(sheet);
 export const TAG = tagOf(SHEET);
-// The aio-tv version the pinned copy's first line names ("/* aio-tv v1.0.0: ..."); "local" for a sheet that names none.
-export const VERSION = /^\/\*\s*aio-tv (v[\w.+-]+):/.exec(sheet)?.[1] ?? 'local';
+// The aio-sleeve version the pinned copy's first line names ("/* aio-sleeve v1.0.0: ..."); "local" for a sheet that names none.
+export const VERSION = /^\/\*\s*aio-sleeve (v[\w.+-]+):/.exec(sheet)?.[1] ?? 'local';
 // What goes out: the version and tag first, so an answer, an app's copy or a TV's page says which sheet it has.
-export const TV_SHEET = SHEET ? `/*aio-tv ${VERSION} ${TAG}*/${SHEET}` : '';
+export const SLEEVE_SHEET = SHEET ? `/*aio-sleeve ${VERSION} ${TAG}*/${SHEET}` : '';
 
 /* The two answers that carry server info. */
 export const INFO = /^\/system\/info(?:\/public)?$/;
 
-/* A hub's choice as kept in its data (`tvLook`, worker/api.ts, setTvLook); none kept is AIO TV. `off`: none handed out. `url`: a
+/* A hub's choice as kept in its data (`sleeve`, worker/api.ts, setSleeve); none kept is AIO Sleeve. `off`: none handed out. `url`: a
    stylesheet from there, its copy kept for the hub in rows_cache (SHEET_KIND), fetched `at` (unix seconds), `size` bytes, `tag` its
    content's; `failed`: the last Fetch again did not get a new copy, and why, while the copy before it goes on. */
-export interface TvLookKept {off?: true; url?: string; at?: number; size?: number; tag?: string; failed?: {at: number; message: string}}
+export interface SleeveKept {off?: true; url?: string; at?: number; size?: number; tag?: string; failed?: {at: number; message: string}}
 // Where a hub's fetched sheet is kept: rows_cache, by hub, person '#hub'.
-export const SHEET_KIND = 'tv-css';
+export const SHEET_KIND = 'sleeve-css';
+/* Each hub's choice moved to `sleeve` in its data from `tvLook`, and a fetched copy's kind to SHEET_KIND from 'tv-css', once (SLEEVE_KEPT
+   in `runs`, from the hourly look in forget.ts), so no hub loses its choice when AIO TV became AIO Sleeve (owner, 1 Jan 2027:
+   learned:D-TV-6). A hub that chose again in the meantime keeps its new choice, and its new copy. Until this has run (an hour at
+   most) a hub that chose Off or an address hands out AIO Sleeve. In one batch with its marker, so it never runs again; run again, it
+   would find none. Migrations only add, so this is done here and not in one. */
+export const SLEEVE_KEPT = 'once:sleeve';
+export async function keepSleeve(env: Env, at = now()) {
+  const [hubs, copies] = await env.DB.batch([
+    env.DB.prepare("UPDATE hubs SET data = CASE WHEN json_type(data, '$.sleeve') IS NULL THEN json_set(json_remove(data, '$.tvLook'), '$.sleeve', json(json_extract(data, '$.tvLook'))) ELSE json_remove(data, '$.tvLook') END, version = version + 1 WHERE json_type(data, '$.tvLook') IS NOT NULL"),
+    env.DB.prepare("UPDATE OR IGNORE rows_cache SET kind = ?1 WHERE kind = 'tv-css' AND person = '#hub'").bind(SHEET_KIND),
+    // (A copy whose hub fetched a new one in the meantime: the new one stays, and this one goes.)
+    env.DB.prepare("DELETE FROM rows_cache WHERE kind = 'tv-css' AND person = '#hub'"),
+    env.DB.prepare('INSERT INTO runs (job, at, count) VALUES (?1, ?2, 1) ON CONFLICT (job) DO UPDATE SET at = excluded.at, count = runs.count + 1').bind(SLEEVE_KEPT, at)]);
+  console.log(JSON.stringify({sleeve: {hubs: hubs.meta.changes, copies: copies.meta.changes}}));
+  return hubs.meta.changes + copies.meta.changes;
+}
 // The most a sheet from an address may be, in bytes: one goes out in every server info answer, to every app, every five minutes.
 export const SHEET_MAX = 100 * 1024;
-/* What a hub hands out, with its tag (the answer's `x-hub-tv-look` says it), or null for none: AIO TV for a hub that never chose, none
+/* What a hub hands out, with its tag (the answer's `x-hub-sleeve` says it), or null for none: AIO Sleeve for a hub that never chose, none
    when it is off, and its kept copy, led by `hub-css` and its tag, for an address (none while no copy is kept). */
-export function sheetOf(kept: TvLookKept | undefined, copy: string | null): {css: string; tag: string} | null {
-  if (!kept || (!kept.off && !kept.url)) return TV_SHEET ? {css: TV_SHEET, tag: TAG} : null;
+export function sheetOf(kept: SleeveKept | undefined, copy: string | null): {css: string; tag: string} | null {
+  if (!kept || (!kept.off && !kept.url)) return SLEEVE_SHEET ? {css: SLEEVE_SHEET, tag: TAG} : null;
   if (kept.off || !copy) return null;
   const tag = kept.tag ?? tagOf(copy);
   return {css: `/*hub-css ${tag}*/${copy}`, tag};
@@ -75,7 +93,7 @@ export function dressed(sheet: {css: string} | null, text: string): string | nul
   if (!info || typeof info !== 'object' || Array.isArray(info)) return null;
   const own = (info as {aiostreams?: unknown}).aiostreams;
   if (!own || typeof own !== 'object' || Array.isArray(own)) return null;
-  const theirs = (own as {css?: unknown}).css, kept = typeof theirs === 'string' ? theirs.replace(/\/\*(?:aio-tv \S+|hub-css) [0-9a-f]{8}\*\/[\s\S]*$/, '').trim() : '';
+  const theirs = (own as {css?: unknown}).css, kept = typeof theirs === 'string' ? theirs.replace(/\/\*(?:aio-sleeve \S+|hub-css) [0-9a-f]{8}\*\/[\s\S]*$/, '').trim() : '';
   (own as {css?: string}).css = kept ? `${kept}\n${sheet.css}` : sheet.css;
   return JSON.stringify(info);
 }

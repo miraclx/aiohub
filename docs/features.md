@@ -75,7 +75,7 @@ Every feature in one line, grouped as the pages are, each linked to where it’s
 ## Your apps
 
 - [Each app set right](apps.md): what to set in Odin, Strand and Nuvio, so each plays the way the hub expects.
-- [The AIOStreams apps](apps.md#aiostreams-apps): who’s watching on a shared TV, Quick Connect, and a [TV look](apps.md#on-a-tv) made for the sofa.
+- [The AIOStreams apps](apps.md#aiostreams-apps): who’s watching on a shared TV, Quick Connect, and [AIO Sleeve](apps.md#on-a-tv), which tailors the app to your screen.
 - [A browser too](apps.md#a-browser): watch on any computer, one press from **Connect**.
 - [At a glance](apps.md#at-a-glance): what each app can do, side by side.
 

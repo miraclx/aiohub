@@ -49,8 +49,8 @@ import {lastPlay, lastPlayNote, openedNote, pinTriesNote, signedInNote} from './
 import {ZONE, clockIn, knownZone} from './year';
 import {everyoneAsked, everyoneDoc, everyoneOf, withEveryone} from './appdefaults';
 import {APP_ACTIVITY, APP_CLEAR, APP_EXPORT, APP_HISTORY, activity, exported, forgetCounts, nobodys, ownAsked, pages} from './appactivity';
-import {INFO, SHEET_KIND, dressed, sheetOf} from './tvlook';
-import type {TvLookKept} from './tvlook';
+import {INFO, SHEET_KIND, dressed, sheetOf} from './sleeve';
+import type {SleeveKept} from './sleeve';
 // (The most titles one Remove from history takes: each is Not me's work for every play of it.)
 const CLEAR_AT_ONCE = 100;
 
@@ -119,7 +119,7 @@ interface Seat {setup: string; limit: number; cap: number; hub: string; person: 
 // homes: with a Home list (api.ts, setHomes), every Home server of the hub, the one in use first, then the list in order: each person's
 // setup is kept ready on each but the one it is on (readyFor). The one in use too, as what a running copy read may be a switch old.
 // down: the hub's maintenance switch, until when (down.ts), as this copy last read the hub.
-// sheet: the TV look the hub hands out with server info (tvlook.ts, sheetOf), null for none.
+// sheet: the sleeve the hub hands out with server info (sleeve.ts, sheetOf), null for none.
 interface Found {id: string; up: string; at: number; pictures: string; name: string; homes: string[]; down: number; sheet: {css: string; tag: string} | null}
 const hubs = new Map<string, Found>(), seats = new Map<string, Seat>();
 /* A person's top-level libraries on their own server, asked for once and kept ten minutes per running copy. Asked before the app's own
@@ -214,14 +214,14 @@ async function hubOf(env: Env, code: string, ctx: ExecutionContext): Promise<Fou
   return known;
 }
 async function readHub(env: Env, code: string): Promise<Found | null> {
-  // (With the copy of the TV look fetched from an address, if the hub uses one: tvlook.ts, sheetOf.)
+  // (With the copy of the sleeve fetched from an address, if the hub uses one: sleeve.ts, sheetOf.)
   const row = await env.DB.prepare("SELECT h.id, h.data, h.down, s.value, t.items AS sheet FROM hubs h LEFT JOIN secrets s ON s.hub = h.id AND s.owner = '#hub' AND s.kind = 'catalogs' LEFT JOIN rows_cache t ON t.hub = h.id AND t.person = '#hub' AND t.kind = ? WHERE h.code = ?").bind(SHEET_KIND, code).first<{id: string; data: string; down: number; value: string | null; sheet: string | null}>();
   if (!row) return null;
   // Each hub can use its own AIOStreams server; everything below talks to that one.
-  const data = JSON.parse(row.data) as {hostUrl?: string; metaUrl?: string; serverName?: string; homesAlso?: {url?: string}[]; tvLook?: TvLookKept}, home = await unseal<{uuid: string; at?: string}>(env, `${row.id}/#hub/catalogs`, row.value);
+  const data = JSON.parse(row.data) as {hostUrl?: string; metaUrl?: string; serverName?: string; homesAlso?: {url?: string}[]; sleeve?: SleeveKept}, home = await unseal<{uuid: string; at?: string}>(env, `${row.id}/#hub/catalogs`, row.value);
   const pictures = home ? `${home.at ?? data.metaUrl ?? env.AIOM_ORIGIN}/jellyfin/${home.uuid}` : '';
   const also = (data.homesAlso ?? []).map(one => String(one.url ?? '')).filter(Boolean), homes = also.length ? [...new Set([data.metaUrl || env.AIOM_ORIGIN || '', ...also].filter(Boolean))] : [];
-  const found = {id: row.id, up: data.hostUrl || env.UP_ORIGIN, at: Date.now(), pictures, name: data.serverName || DEFAULT_NAME, homes, down: row.down ?? 0, sheet: sheetOf(data.tvLook, row.sheet)};
+  const found = {id: row.id, up: data.hostUrl || env.UP_ORIGIN, at: Date.now(), pictures, name: data.serverName || DEFAULT_NAME, homes, down: row.down ?? 0, sheet: sheetOf(data.sleeve, row.sheet)};
   hubs.set(code, found); return found;
 }
 /* Signs in to AIOStreams as this person and keeps the answer, so it happens once and not on every app sign-in. */
@@ -3150,7 +3150,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       if (lower === '/sessions/logout' && request.method === 'POST') {await env.DB.prepare('DELETE FROM circle_gates WHERE id = ? AND hub = ?').bind(gate.id, hub).run(); return new Response(null, {status: 204, headers: CORS});}
       if (aioUsers && request.method === 'GET') return json(200, await circleRoster(env, hub, gate.circle, found.name, base));
       if (aioToken && request.method === 'POST') return await circleToken(request, env, hub, found, base, {kind: 'gate', gate}, token, work => ctx.waitUntil(logged('opened', work)));
-      // Server info, as the app reads it while it asks who's watching (its name, its features, the TV look: tvlook.ts): answered as to
+      // Server info, as the app reads it while it asks who's watching (its name, its features, the sleeve: sleeve.ts): answered as to
       // an app with no sign-in, which is all a gate is, by the hub's one server id. The gate's token goes nowhere.
       if (reading && INFO.test(lower)) {const plain = unsigned(request, url, '/System/Info/Public'); return await front(plain, site, ctx, new URL(plain.url), code, '/System/Info/Public');}
       if (lower === '/users/me' && request.method === 'GET') {
@@ -3608,11 +3608,11 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     reached = await Promise.race([reachNow().catch(() => null), pause(PUBLIC_WAIT).then(() => null)]);
     if (!reached || reached.upstream.status !== 200) {
       const kept = await publicKept(env, hub, lower);
-      // (Kept without the TV look, which is added as it leaves: tvlook.ts.)
+      // (Kept without the sleeve, which is added as it leaves: sleeve.ts.)
       if (kept) {
         if (reached) ctx.waitUntil(logged('public', Promise.resolve(reached.upstream.body?.cancel())));
         const dress = INFO.test(lower) ? dressed(found.sheet, kept.text) : null;
-        return new Response(dress ?? kept.text, {status: 200, headers: {...CORS, 'content-type': kept.type, 'cache-control': 'no-store', 'x-hub-kept': 'down', ...(dress && found.sheet ? {'x-hub-tv-look': found.sheet.tag} : {})}});
+        return new Response(dress ?? kept.text, {status: 200, headers: {...CORS, 'content-type': kept.type, 'cache-control': 'no-store', 'x-hub-kept': 'down', ...(dress && found.sheet ? {'x-hub-sleeve': found.sheet.tag} : {})}});
       }
     }
   }
@@ -3897,7 +3897,7 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   // Where the app sends someone to set up their account (Settings → Account, Configuration; and its Quick Connect screen, which says a
   // code can be approved there): the hub's own site, which opens on their own page where they are signed in, and asks them to sign in
   // where they are not. Their server's own page was dropped above, as it names their server; the app's guess without one (its server's
-  // address and /stremio/configure) is no page here. Only into an `aiostreams` object their server sent (tvlook.ts, dressed: never made up).
+  // address and /stremio/configure) is no page here. Only into an `aiostreams` object their server sent (sleeve.ts, dressed: never made up).
   if (INFO.test(lower) && type.includes('json') && text.includes('"aiostreams"')) {try {const info = JSON.parse(text) as {aiostreams?: unknown}; if (info.aiostreams && typeof info.aiostreams === 'object' && !Array.isArray(info.aiostreams)) {(info.aiostreams as {configureUrl?: string}).configureUrl = `${url.origin}/`; text = JSON.stringify(info);}} catch {/* leave as is */}}
   // The versions AIOStreams gave through their own setup, counted for the Servers card (servers.ts, countStreams), as they came: a
   // placeholder alone is told for a stream source's by what passed through on its way (streams.ts, noticesNamed). With them, what the
@@ -3937,10 +3937,10 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   if (paged && live && upstream.status === 200 && type.includes('json')) text = ended(paged, text);
   if (live?.kind === VIA && request.method === 'GET' && upstream.status === 200 && type.includes('json') && unwatchedAcross(url, lower)) text = unwatchedOnly(text);
   if (open && upstream.status === 200) ctx.waitUntil(logged('public', keepPublic(env, hub, lower, text, type)));
-  // Server info leaves with the TV look (tvlook.ts), last of all: after the strings naming their server are dropped (above), so that
+  // Server info leaves with the sleeve (sleeve.ts), last of all: after the strings naming their server are dropped (above), so that
   // step never sees it, and after the copy is kept, so a kept copy never holds an old one. Its own etag no longer fits it.
   const dress = upstream.status === 200 && INFO.test(lower) && type.includes('json') ? dressed(found.sheet, text) : null;
-  if (dress !== null && found.sheet) {text = dress; out.delete('etag'); out.delete('last-modified'); out.set('x-hub-tv-look', found.sheet.tag);}
+  if (dress !== null && found.sheet) {text = dress; out.delete('etag'); out.delete('last-modified'); out.set('x-hub-sleeve', found.sheet.tag);}
   out.set('x-hub-total-ms', String(Date.now() - started));
   return new Response(text, {status: upstream.status, headers: out});
 }

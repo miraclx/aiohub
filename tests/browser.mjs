@@ -2859,7 +2859,7 @@ await owner.goto(BASE + '/#/hub/health'); await owner.getByRole('heading', {name
 assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Today', 'Servers', 'Background work', 'Notifications', 'Refresh address']);
 if (shots) {for (const [w, h] of [[1280, 900], [390, 844]]) {await owner.setViewportSize({width: w, height: h}); await owner.waitForTimeout(300); await owner.screenshot({path: `${shots}/tier-health-${w}.png`, fullPage: true}); assert.equal(await owner.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);} await owner.setViewportSize({width: 1280, height: 900});}
 await owner.goto(BASE + '/#/hub/general'); await owner.getByRole('heading', {name: 'Backup', level: 2}).waitFor(); await shot(owner, '16c-general-wide');
-assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Avatar packs', 'TV look', 'Backup', 'Advanced']);
+assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Avatar packs', 'Sleeve', 'Backup', 'Advanced']);
 // The server name: AIOHub until it is changed, then "Changed · reset" beside it, which stores it empty again, as a hub starts.
 {
   const field = owner.getByLabel('Server name'), reset = owner.getByRole('button', {name: 'Reset Server name to default'});
@@ -2870,19 +2870,19 @@ assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Ava
   await owner.waitForFunction(() => document.querySelector('input[aria-label="Server name"]').value === 'AIOHub');
   for (let tries = 0; (await stateOf(owner)).serverName !== ''; tries++) {assert.ok(tries < 100, 'stored empty again'); await owner.waitForTimeout(100);}
 }
-// The TV look (learned:D-TV-3): AIO TV's switch, on with its version named and its page linked, until it is changed; off saves at once,
+// The sleeve (learned:D-TV-3): AIO Sleeve's switch, on with its version named and its page linked, until it is changed; off saves at once,
 // as the app's own look, and shows the address field, where nothing is saved until an address has been fetched; the reset beside the
-// heading goes back to AIO TV.
+// heading goes back to AIO Sleeve.
 {
-  const section = owner.locator('section.tv-look'), reset = section.getByRole('button', {name: 'Reset TV look to default'}), aio = section.getByRole('switch', {name: 'AIO TV', exact: true});
-  const look = async () => (await stateOf(owner)).tvLook;
+  const section = owner.locator('section.sleeve'), reset = section.getByRole('button', {name: 'Reset Sleeve to default'}), aio = section.getByRole('switch', {name: 'AIO Sleeve', exact: true});
+  const look = async () => (await stateOf(owner)).sleeve;
   assert.equal(await aio.getAttribute('aria-checked'), 'true'); await section.getByText(/^v\d+\.\d+\.\d+\S*, made for remotes\./).waitFor(); assert.equal(await reset.count(), 0);
-  assert.equal(await section.getByRole('link', {name: 'See AIO TV, on its own page'}).getAttribute('href'), 'https://aio-tv.miraclx.workers.dev'); assert.equal(await section.getByLabel('Stylesheet address').count(), 0);
-  await aio.click(); await toast(owner).filter({hasText: 'TV look off'}).waitFor(); await reset.waitFor();
+  assert.equal(await section.getByRole('link', {name: 'See AIO Sleeve, on its own page'}).getAttribute('href'), 'https://aio-sleeve.miraclx.workers.dev'); assert.equal(await section.getByLabel('Stylesheet address').count(), 0);
+  await aio.click(); await toast(owner).filter({hasText: 'The sleeve is off'}).waitFor(); await reset.waitFor();
   for (let tries = 0; !(await look()).off; tries++) {assert.ok(tries < 100, 'saved as off'); await owner.waitForTimeout(100);}
   await section.getByLabel('Stylesheet address').waitFor(); await section.getByText('Leave it empty for the app’s own look.').waitFor(); assert.equal(await section.getByRole('button', {name: 'Remove'}).count(), 0, 'nothing to remove before an address is fetched');
   await reset.click(); await toast(owner).filter({hasText: 'the default'}).waitFor(); await reset.waitFor({state: 'detached'});
-  for (let tries = 0; (await look()).off; tries++) {assert.ok(tries < 100, 'back to AIO TV'); await owner.waitForTimeout(100);}
+  for (let tries = 0; (await look()).off; tries++) {assert.ok(tries < 100, 'back to AIO Sleeve'); await owner.waitForTimeout(100);}
   assert.equal(await aio.getAttribute('aria-checked'), 'true'); await section.getByLabel('Stylesheet address').waitFor({state: 'detached'});
 }
 // Avatar packs (learned:D-PX-2, D-PX-3): each source named as the Picture sheet names it, by its manifest's own name, else its host (no

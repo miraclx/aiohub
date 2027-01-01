@@ -572,9 +572,9 @@ button.from.own:hover { text-decoration: underline; }
 /* A member's two docs links (pages.tsx, Guides), under what they read before them. */
 .guides { margin-top: 16px; }
 .warn { color: var(--danger); margin-top: 6px; }
-.tv-failed { display: block; }
-/* The TV look's Fetched row (pages.tsx, TvLook): on a phone, Fetch again and Remove go under the time and size, side by side. */
-@media (max-width: 520px) { .tv-look .setting:has(> .row-actions) { flex-direction: column; align-items: flex-start; gap: 12px; } }
+.sleeve-failed { display: block; }
+/* The sleeve's Fetched row (pages.tsx, Sleeve): on a phone, Fetch again and Remove go under the time and size, side by side. */
+@media (max-width: 520px) { .sleeve .setting:has(> .row-actions) { flex-direction: column; align-items: flex-start; gap: 12px; } }
 .center-text { text-align: center; }
 
 /* devices */
@@ -619,7 +619,7 @@ button.from.own:hover { text-decoration: underline; }
 .avatar-sources h3 { overflow-wrap: anywhere; }
 .avatar-sources .source-address { overflow-wrap: anywhere; font-size: 13px; }
 .avatar-sources li > button { flex: none; }
-.avatar-packs h2 .from, .tv-look h2 .from { margin-left: 8px; vertical-align: 3px; }
+.avatar-packs h2 .from, .sleeve h2 .from { margin-left: 8px; vertical-align: 3px; }
 .avatar-full { margin: 8px 2px 0; }
 .pack-from { margin: 0 0 4px; }
 @media (max-width: 480px) { .circle-join-inline { flex: 1 1 100%; } }

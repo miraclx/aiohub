@@ -3,9 +3,9 @@ import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 
 const here = import.meta.dirname;
-// The AIO TV version the hub hands out, from the first line of its pinned copy (worker/tvlook.ts, VERSION), for the preview's
+// The AIO Sleeve version the hub hands out, from the first line of its pinned copy (worker/sleeve.ts, VERSION), for the preview's
 // Hub, General (src/sample/fake.ts): it shows the version this hub serves, whenever the sample was recorded.
-const define = {AIO_TV_VERSION: JSON.stringify(/^\/\*\s*aio-tv (v[\w.+-]+):/.exec(readFileSync(resolve(here, 'worker/tv.css'), 'utf8'))?.[1] ?? 'local')};
+const define = {SLEEVE_VERSION: JSON.stringify(/^\/\*\s*aio-sleeve (v[\w.+-]+):/.exec(readFileSync(resolve(here, 'worker/sleeve.css'), 'utf8'))?.[1] ?? 'local')};
 export default defineConfig(({mode}) => mode === 'site' ? {
   // The public site (`npm run build:site`, into site/dist): the landing page (site/index.html) and the preview (site/preview/), plain
   // files with no hub behind them, for a static host. The preview is the same site with its pretend hub always on (src/data.ts,

@@ -51,7 +51,7 @@ From then on the TV asks who’s watching, and lists the people in the circle.
 
 ## Who’s watching, and switching
 
-<img src="images/aio-tv-profiles.jpg" width="640" alt="A TV asking Who’s watching?, with four profiles: Nora, Theo with a lock for their PIN, Ada, and Family TV">
+<img src="images/aio-sleeve-profiles.jpg" width="640" alt="A TV asking Who’s watching?, with four profiles: Nora, Theo with a lock for their PIN, Ada, and Family TV">
 
 The TV lists the circle’s people in the order its managers set: drag them on the circle’s **People** side. Whoever is picked gets
 their own Home, and what they watch goes into their own history, with their own limits.

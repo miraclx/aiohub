@@ -19,7 +19,7 @@ and Sam, who runs the hub, reads **Switched Servers** on their phone and puts it
 | “The hub reached today’s budget.” | Nothing new plays for anyone until the day starts again. | **Add 10% today** for the whole hub, or raise the **Daily budget**. [Background work and Today](#background-work-and-today) |
 | A stream source says “Not finding streams since 2:10 AM” | It stopped answering, or stopped finding streams it found before, two checks in a row. | Nothing, if it comes back: the line goes by itself once it works two checks in a row. Or switch it off under **Hub → Sources**. [Needs a look](#needs-a-look) |
 | **Background work** says “Falling behind” | The hub’s jobs are waiting longer than they should to run. | Turn on `RUN_EVERY_MINUTE`. [Background work and Today](#background-work-and-today) |
-| Something on a TV looks wrong in the AIOStreams app | The hub’s TV look no longer fits the app, after an update to the app. | Switch **AIO TV** off under **Hub → General → TV look**: every app drops it within about five minutes. [The TV look](#the-tv-look) |
+| Something on a TV looks wrong in the AIOStreams app | The hub’s sleeve no longer fits the app, after an update to the app. | Switch **AIO Sleeve** off under **Hub → General → Sleeve**: every app drops it within about five minutes. [The sleeve](#the-sleeve) |
 | “No backup downloaded in 7 days.” | The hub has no recent copy of itself. | **Download a backup**. [Backups and the Hub code](#backups-and-the-hub-code) |
 | You can’t sign in to the site | The password is lost. | **Forgot your password?**, with one of your recovery codes. [Backups and the Hub code](#backups-and-the-hub-code) |
 
@@ -129,16 +129,16 @@ of the site can start from it, with everyone’s sync off. After 7 days without 
 for the day you lose your password. **Forgot your password?**, on the sign-in page, takes one of them and a new password. It also
 removes your passkeys and signs you out everywhere else.
 
-## The TV look
+## The sleeve
 
-<img src="images/tv-look.png" width="300" align="right" alt="TV look under Hub, General on a phone: AIO TV switched on, with the release it has, made for remotes, and See it">
+<img src="images/sleeve.png" width="300" align="right" alt="Sleeve under Hub, General on a phone: AIO Sleeve switched on, with the release it has, made for remotes, and See it">
 
-Under **Hub → General → TV look**, every hub starts with **AIO TV** switched on: the look the AIOStreams apps wear on a TV
+Under **Hub → General → Sleeve**, every hub starts with **AIO Sleeve** switched on: the look the AIOStreams apps wear on a TV
 ([On a TV](apps.md#on-a-tv)). The page names the release your hub has, with **See it** for its own page. Your hub carries a copy of
 one release, and a newer one reaches your TVs with the hub’s next update.
 
 Switch it off and the TVs show the app’s own look, or take a **stylesheet of your own**: paste the https address of a CSS file, up
-to 100 KB, and the hub fetches it as you save it, then hands that copy to every app. The look also dresses the app’s sign-in
+to 100 KB, and the hub fetches it as you save it, then hands that copy to every app. The sleeve also dresses the app’s sign-in
 screen, so everything it uses has to be inside it, pictures and fonts as `data:` addresses; a sheet that loads anything from
 another address is turned away, with the line that does it. Changed the file? **Fetch again** brings the change in. If a fetch
 fails, the hub keeps handing out the last copy that worked, and the page says so. **Remove** goes back to the app’s own look.

@@ -111,6 +111,8 @@ apps, in notifications and here.
 - [Saved copy](dev/how-home-is-made.md#saved-copies-instant-and-up-while-a-server-is-down): the last Home your apps were shown,
   which opens at once.
 - [See-now list](trakt-and-mdblist.md#your-see-now-list): the few titles you mean to watch next, at the front of your Watchlist.
+- [Sleeve](apps.md#on-a-tv): how the AIOStreams apps look on a TV signed in to your hub, a stylesheet over the app. AIO Sleeve
+  unless your hub’s manager chooses another.
 - [Setup](what-it-is.md#how-it-fits-together): the settings a server keeps for one person, made by the hub to match the site.
 - [Stand-in](dev/how-home-is-made.md#stand-ins): a second way to make a row, for when its usual source fails.
 - [Stream](playing.md#streams-their-labels-and-skip-buttons): one playable file your app lists for a title.
@@ -128,7 +130,6 @@ apps, in notifications and here.
 - [Today](keep-it-running.md#background-work-and-today): what the hub has used so far today, by app and by person.
 - [Today’s other options](your-home.md#keep-swap-or-less-like-this): the day’s other rows that can take a daily row’s place.
 - [Trakt](trakt-and-mdblist.md): a service that keeps what you watched, if you use it.
-- [TV look](apps.md#on-a-tv): how the AIOStreams apps look on a TV signed in to your hub. AIO TV unless you choose another.
 
 ## W
 

@@ -157,7 +157,7 @@ http.createServer(async (request, answer) => {
     if (host === 'big.example') {answer.writeHead(200, {'content-type': 'application/json'}); answer.write(Buffer.alloc(most, 32)); return answer.end(Buffer.alloc(1, 32));}
     return AVATAR_MANIFESTS[`${host}${path}`] ? send(200, AVATAR_MANIFESTS[`${host}${path}`]) : send(404, {});
   }
-  // Stylesheet hosts a hub's TV look is fetched from (worker/api.ts, setTvLook, by STYLES_VIA), each asked as /styles/<host><path> and
+  // Stylesheet hosts a hub's sleeve is fetched from (worker/api.ts, setSleeve, by STYLES_VIA), each asked as /styles/<host><path> and
   // counted (`stylesAsked`). css.example sends `fake.styleText` (or a small sheet) as text/css, failing while `fake.stylesDown`;
   // plain.example as text/plain; just.example exactly the 100 KB the hub takes, big.example a byte more (saying its length at
   // /sized.css, or not); page.example an HTML page; down.example 500; moved.example a redirect; empty.example nothing.
@@ -4225,13 +4225,13 @@ test('an AIOStreams app’s Activity is the hub’s own history of whoever is si
       DELETE FROM fetches WHERE hub = '${hubId}' AND item IN (${keys}); DELETE FROM sessions WHERE id = '${me.id}'`);
   }
 });
-test('the TV look (learned:D-TV-1): every server info answer carries the stylesheet minified and tagged, after their own CSS, past the step that drops their address, in a stand-in answer too; none for a stock server', async () => {
-  const at = `/h/${hub.code}`, app = token => ({authorization: `MediaBrowser Client="AIOStreams", Device="TV", DeviceId="tv-look"${token ? `, Token="${token}"` : ''}`});
-  const raw = async (path, token) => {const answer = await fetch(BASE + at + path, {headers: app(token)}); const text = await answer.text(); return {status: answer.status, text, body: JSON.parse(text), tag: answer.headers.get('x-hub-tv-look'), etag: answer.headers.get('etag'), kept: answer.headers.get('x-hub-kept')};};
+test('the sleeve (learned:D-TV-1): every server info answer carries the stylesheet minified and tagged, after their own CSS, past the step that drops their address, in a stand-in answer too; none for a stock server', async () => {
+  const at = `/h/${hub.code}`, app = token => ({authorization: `MediaBrowser Client="AIOStreams", Device="TV", DeviceId="sleeve"${token ? `, Token="${token}"` : ''}`});
+  const raw = async (path, token) => {const answer = await fetch(BASE + at + path, {headers: app(token)}); const text = await answer.text(); return {status: answer.status, text, body: JSON.parse(text), tag: answer.headers.get('x-hub-sleeve'), etag: answer.headers.get('etag'), kept: answer.headers.get('x-hub-kept')};};
   const pass = (await owner('GET', '/api/people/ben/signin')).body.password, {name} = (await owner('GET', '/api/state')).body.hub.people.find(person => person.id === 'ben');
   const signed = await fetch(BASE + at + '/Users/AuthenticateByName', {method: 'POST', headers: {'content-type': 'application/json', ...app()}, body: JSON.stringify({Username: name, Pw: pass})});
   assert.equal(signed.status, 200); const token = (await signed.json()).AccessToken;
-  const TAGGED = /^\/\*aio-tv (v\d+\.\d+\.\d+\S*) ([0-9a-f]{8})\*\//;
+  const TAGGED = /^\/\*aio-sleeve (v\d+\.\d+\.\d+\S*) ([0-9a-f]{8})\*\//;
   fake.theirCss = `.theirs{color:red}`;
   try {
     // Before sign-in and signed in: the sheet, tagged by the header's tag, minified (no comments, no line ends), after theirs.
@@ -4240,9 +4240,9 @@ test('the TV look (learned:D-TV-1): every server info answer carries the stylesh
       assert.equal(got.status, 200, label); const css = got.body.aiostreams.css;
       if (label === 'public') {assert.ok(css.startsWith('.theirs{color:red}\n'), css.slice(0, 40)); assert.equal(TAGGED.exec(css.slice(css.indexOf('\n') + 1))?.[2], got.tag);}
       else assert.equal(TAGGED.exec(css)?.[2], got.tag, label);
-      // The aio-tv version the pinned copy's first line names (learned:D-TV-3).
-      assert.equal(TAGGED.exec(css.slice(css.indexOf('/*aio-tv')))?.[1], /^\/\* aio-tv (v\S+):/.exec(readFileSync(new URL('../worker/tv.css', import.meta.url), 'utf8'))?.[1], label);
-      assert.ok(css.includes('html[data-tv]{') && css.includes('[data-name="subtitles"]'), label); assert.ok(!css.includes('Frosted glass') && !css.slice(css.indexOf('*/') + 2).includes('/*') && !/\n/.test(css.slice(css.indexOf('aio-tv'))), label);
+      // The aio-sleeve version the pinned copy's first line names (learned:D-TV-3).
+      assert.equal(TAGGED.exec(css.slice(css.indexOf('/*aio-sleeve')))?.[1], /^\/\* aio-sleeve (v\S+):/.exec(readFileSync(new URL('../worker/sleeve.css', import.meta.url), 'utf8'))?.[1], label);
+      assert.ok(css.includes('html[data-tv]{') && css.includes('[data-name="subtitles"]'), label); assert.ok(!css.includes('Frosted glass') && !css.slice(css.indexOf('*/') + 2).includes('/*') && !/\n/.test(css.slice(css.indexOf('aio-sleeve'))), label);
       // The step that drops strings naming their server ran on the same answer (their logo is gone), and left the sheet whole.
       assert.equal(got.body.aiostreams.logo, undefined, label); assert.ok(!got.text.includes(`127.0.0.1:${STANDIN}`), label);
       assert.equal(got.body.aiostreams.features.configSignIn, undefined, label); assert.equal(got.etag, null, label);
@@ -4253,7 +4253,7 @@ test('the TV look (learned:D-TV-1): every server info answer carries the stylesh
     // The copy kept to stand in for a silent server holds no sheet; it gets one as it goes out.
     await idle();
     const kept = sql("SELECT items FROM rows_cache WHERE person = '#hub' AND kind = 'public:/system/info/public'");
-    assert.equal(kept.length, 1); assert.ok(!kept[0].items.includes('aio-tv'));
+    assert.equal(kept.length, 1); assert.ok(!kept[0].items.includes('aio-sleeve'));
     fake.infoDown = true;
     const standIn = await raw('/System/Info/Public'); assert.equal(standIn.kept, 'down'); assert.match(standIn.body.aiostreams.css, TAGGED); assert.equal(TAGGED.exec(standIn.body.aiostreams.css)[2], standIn.tag);
     fake.infoDown = false;
@@ -4262,17 +4262,17 @@ test('the TV look (learned:D-TV-1): every server info answer carries the stylesh
     const stock = await raw('/System/Info/Public'); assert.equal(stock.body.aiostreams, undefined); assert.equal(stock.tag, null);
   } finally {fake.theirCss = undefined; fake.infoDown = false; fake.stockInfo = false;}
 });
-test('the TV look is the hub’s to choose (learned:D-TV-3): AIO TV with nothing saved, Off, or a stylesheet fetched from an address as it is saved and kept for that hub, each led as it is; a failed fetch again keeps the copy; only the manager changes it', async () => {
-  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, app = {authorization: 'MediaBrowser Client="AIOStreams", Device="TV", DeviceId="tv-look-choice"'};
-  const info = async (code = hub.code) => {const answer = await fetch(`${BASE}/h/${code}/System/Info/Public`, {headers: app}); const body = await answer.json(); return {css: body.aiostreams?.css ?? null, tag: answer.headers.get('x-hub-tv-look'), kept: answer.headers.get('x-hub-kept')};};
-  const look = (body, who = owner) => who('PUT', '/api/hub/tv-look', body), shown = async () => (await owner('GET', '/api/state')).body.hub.tvLook;
-  const stored = () => JSON.parse(sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data).tvLook;
-  const copyOf = id => sql(`SELECT items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'tv-css'`)[0]?.items;
-  const AIO = /^\/\*aio-tv (v\d+\.\d+\.\d+\S*) ([0-9a-f]{8})\*\//, version = /^\/\* aio-tv (v\S+):/.exec(readFileSync(new URL('../worker/tv.css', import.meta.url), 'utf8'))[1];
+test('the sleeve is the hub’s to choose (learned:D-TV-3): AIO Sleeve with nothing saved, Off, or a stylesheet fetched from an address as it is saved and kept for that hub, each led as it is; a failed fetch again keeps the copy; only the manager changes it', async () => {
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, app = {authorization: 'MediaBrowser Client="AIOStreams", Device="TV", DeviceId="sleeve-choice"'};
+  const info = async (code = hub.code) => {const answer = await fetch(`${BASE}/h/${code}/System/Info/Public`, {headers: app}); const body = await answer.json(); return {css: body.aiostreams?.css ?? null, tag: answer.headers.get('x-hub-sleeve'), kept: answer.headers.get('x-hub-kept')};};
+  const look = (body, who = owner) => who('PUT', '/api/hub/sleeve', body), shown = async () => (await owner('GET', '/api/state')).body.hub.sleeve;
+  const stored = () => JSON.parse(sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data).sleeve;
+  const copyOf = id => sql(`SELECT items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' AND kind = 'sleeve-css'`)[0]?.items;
+  const AIO = /^\/\*aio-sleeve (v\d+\.\d+\.\d+\S*) ([0-9a-f]{8})\*\//, version = /^\/\* aio-sleeve (v\S+):/.exec(readFileSync(new URL('../worker/sleeve.css', import.meta.url), 'utf8'))[1];
   const asked = () => (fake.stylesAsked ?? []).length;
   fake.theirCss = '.theirs{color:red}';
   try {
-    // Nothing saved: AIO TV, its version on the page and in the lead.
+    // Nothing saved: AIO Sleeve, its version on the page and in the lead.
     assert.equal(stored(), undefined); assert.deepEqual(await shown(), {version});
     const first = await info(); assert.ok(first.css.startsWith('.theirs{color:red}\n')); assert.equal(AIO.exec(first.css.split('\n')[1])?.[1], version); assert.equal(AIO.exec(first.css.split('\n')[1])[2], first.tag);
     // Only the manager: a member, or nobody signed in, changes nothing.
@@ -4288,7 +4288,7 @@ test('the TV look is the hub’s to choose (learned:D-TV-3): AIO TV with nothing
     const saved = await look({look: 'url', url: 'https://css.example/tv.css'}); assert.equal(saved.status, 200);
     assert.equal(asked(), before + 1); assert.equal(copyOf(hubId), '.mine{color:blue}');
     const kept = stored(); assert.equal(kept.url, 'https://css.example/tv.css'); assert.equal(kept.size, 17); assert.match(kept.tag, /^[0-9a-f]{8}$/); assert.ok(kept.at > 0);
-    assert.deepEqual(saved.body.tvLook, {version, url: 'https://css.example/tv.css', at: kept.at, size: 17});
+    assert.deepEqual(saved.body.sleeve, {version, url: 'https://css.example/tv.css', at: kept.at, size: 17});
     const mine = await info(); assert.equal(mine.css, `.theirs{color:red}\n/*hub-css ${kept.tag}*/.mine{color:blue}`); assert.equal(mine.tag, kept.tag);
     // Apps asking again fetch nothing: the copy goes out as kept.
     for (let n = 0; n < 3; n++) assert.equal((await info()).tag, kept.tag);
@@ -4306,28 +4306,28 @@ test('the TV look is the hub’s to choose (learned:D-TV-3): AIO TV with nothing
     // Fetch again: a new copy goes out at once, with its own tag.
     assert.equal((await look({look: 'url', url: 'https://css.example/tv.css'})).status, 200);
     fake.styleText = '.mine{color:gold}';
-    const again = await look({look: 'url', url: 'https://css.example/tv.css'}); assert.equal(again.status, 200); assert.equal(again.body.tvLook.failed, undefined);
+    const again = await look({look: 'url', url: 'https://css.example/tv.css'}); assert.equal(again.status, 200); assert.equal(again.body.sleeve.failed, undefined);
     const gold = await info(); assert.ok(gold.css.endsWith('*/.mine{color:gold}')); assert.notEqual(gold.tag, kept.tag);
     // It fails later: the last good copy stays, and the page says so; another address that fails is refused outright.
     fake.stylesDown = true;
     const failed = await look({look: 'url', url: 'https://css.example/tv.css'}); assert.equal(failed.status, 200);
-    assert.match(failed.body.tvLook.failed.message, /answered with an error \(503\)/); assert.ok(failed.body.tvLook.failed.at > 0);
-    assert.deepEqual((await shown()).failed, failed.body.tvLook.failed); assert.equal(copyOf(hubId), '.mine{color:gold}'); assert.equal((await info()).tag, gold.tag);
+    assert.match(failed.body.sleeve.failed.message, /answered with an error \(503\)/); assert.ok(failed.body.sleeve.failed.at > 0);
+    assert.deepEqual((await shown()).failed, failed.body.sleeve.failed); assert.equal(copyOf(hubId), '.mine{color:gold}'); assert.equal((await info()).tag, gold.tag);
     assert.equal((await look({look: 'url', url: 'https://css.example/other.css'})).status, 400); assert.equal(stored().url, 'https://css.example/tv.css');
     fake.stylesDown = false;
-    assert.equal((await look({look: 'url', url: 'https://css.example/tv.css'})).body.tvLook.failed, undefined, 'a good fetch clears it');
+    assert.equal((await look({look: 'url', url: 'https://css.example/tv.css'})).body.sleeve.failed, undefined, 'a good fetch clears it');
     // A page save leaves it as it is.
     assert.equal((await owner('PUT', '/api/hub', {...(await owner('GET', '/api/state')).body.hub, serverName: ''})).status, 200); assert.equal(stored().url, 'https://css.example/tv.css');
-    // By hub: another hub on the site with nothing saved has AIO TV, and one with its own address its own copy; neither sees this one's.
+    // By hub: another hub on the site with nothing saved has AIO Sleeve, and one with its own address its own copy; neither sees this one's.
     sql(`INSERT INTO accounts (id, username, name, pass, created) VALUES ('acct-tvone', 'tvonecode', '', 'x', 1), ('acct-tvtwo', 'tvtwocode', '', 'x', 1);
-      INSERT INTO hubs (id, code, owner, data, created) VALUES ('hub-tvone', 'tvonecode', 'acct-tvone', '{}', 1), ('hub-tvtwo', 'tvtwocode', 'acct-tvtwo', '{"tvLook":{"url":"https://css.example/theirs.css","at":1,"size":16,"tag":"0badc0de"}}', 1);
-      INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('hub-tvtwo', '#hub', 'tv-css', 1, '.theirs-own{x:y}')`);
+      INSERT INTO hubs (id, code, owner, data, created) VALUES ('hub-tvone', 'tvonecode', 'acct-tvone', '{}', 1), ('hub-tvtwo', 'tvtwocode', 'acct-tvtwo', '{"sleeve":{"url":"https://css.example/theirs.css","at":1,"size":16,"tag":"0badc0de"}}', 1);
+      INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('hub-tvtwo', '#hub', 'sleeve-css', 1, '.theirs-own{x:y}')`);
     try {
       const one = await info('tvonecode'), two = await info('tvtwocode'), here = await info();
       assert.match(one.css.split('\n')[1], AIO); assert.equal(two.css, '.theirs{color:red}\n/*hub-css 0badc0de*/.theirs-own{x:y}'); assert.equal(two.tag, '0badc0de');
       assert.ok(here.css.endsWith('*/.mine{color:gold}'));
-      // Back to AIO TV here: its copy goes, and the other hub's stays.
-      const back = await look({look: 'aio-tv'}); assert.equal(back.status, 200); assert.deepEqual(back.body.tvLook, {version});
+      // Back to AIO Sleeve here: its copy goes, and the other hub's stays.
+      const back = await look({look: 'aio-sleeve'}); assert.equal(back.status, 200); assert.deepEqual(back.body.sleeve, {version});
       assert.equal(stored(), undefined); assert.equal(copyOf(hubId), undefined); assert.equal(copyOf('hub-tvtwo'), '.theirs-own{x:y}');
       assert.equal(AIO.exec((await info()).css.split('\n')[1])?.[1], version);
     } finally {
@@ -4335,12 +4335,12 @@ test('the TV look is the hub’s to choose (learned:D-TV-3): AIO TV with nothing
     }
   } finally {
     fake.theirCss = undefined; fake.infoDown = false; fake.stylesDown = false; fake.styleText = undefined;
-    sql(`UPDATE hubs SET data = json_remove(data, '$.tvLook') WHERE id = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'tv-css'`);
+    sql(`UPDATE hubs SET data = json_remove(data, '$.sleeve') WHERE id = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'sleeve-css'`);
   }
 });
-/* A TV look loads nothing from outside itself (learned:D-TV-4; worker/sheetcheck.ts): it styles the sign-in screen too. Read as a
+/* A sleeve loads nothing from outside itself (learned:D-TV-4; worker/sheetcheck.ts): it styles the sign-in screen too. Read as a
    browser reads it, and again with its comments taken out; the first line that loads something is named. */
-test('a TV look that loads anything from outside it is refused, naming its line: @import, url() to anything but data:, escaped or split by a comment, image-set and @font-face; data: is taken; the built-in sheet loads nothing', async () => {
+test('a sleeve that loads anything from outside it is refused, naming its line: @import, url() to anything but data:, escaped or split by a comment, image-set and @font-face; data: is taken; the built-in sheet loads nothing', async () => {
   const {outsideLine} = await import('../worker/sheetcheck.ts');
   for (const [sheet, line] of [
     ['.a{color:red}\n@import "https://evil.example/more.css";', 2], ['@IMPORT url(more.css);', 1], ['.a{}\n\n@\\69mport "more.css";', 3], ['.a{}\n@im/**/port "more.css";', 2],
@@ -4357,13 +4357,13 @@ test('a TV look that loads anything from outside it is refused, naming its line:
   for (const sheet of ['.a{background:url(data:image/png;base64,AAAA)}', '.a{background:url( "DATA:image/svg+xml,%3Csvg%3E" )}',
     '@font-face{font-family:Mine;src:url(data:font/woff2;base64,AAAA) format("woff2"), local(Arial)}', '.a{background:image-set("data:x" 1x, url(data:y) type("image/png") 2x)}',
     '.a{content:"url(https://x.example)"}[title="@import"]{color:red}', '/* from https://example.com */ .a{color:red}']) assert.equal(outsideLine(sheet), null, sheet);
-  // The built-in AIO TV sheet is held to the same, so a release that loads anything can't come in through tv:pull.
-  assert.equal(outsideLine(readFileSync(new URL('../worker/tv.css', import.meta.url), 'utf8')), null, 'worker/tv.css loads something from outside it');
+  // The built-in AIO Sleeve sheet is held to the same, so a release that loads anything can't come in through sleeve:pull.
+  assert.equal(outsideLine(readFileSync(new URL('../worker/sleeve.css', import.meta.url), 'utf8')), null, 'worker/sleeve.css loads something from outside it');
 
   // From an address: refused with the line, nothing changed; fetched again, the last good copy goes on and the page says why.
-  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, look = body => owner('PUT', '/api/hub/tv-look', body);
-  const stored = () => JSON.parse(sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data).tvLook;
-  const copy = () => sql(`SELECT items FROM rows_cache WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'tv-css'`)[0]?.items;
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, look = body => owner('PUT', '/api/hub/sleeve', body);
+  const stored = () => JSON.parse(sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data).sleeve;
+  const copy = () => sql(`SELECT items FROM rows_cache WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'sleeve-css'`)[0]?.items;
   const SAID = 'This stylesheet loads something from another address (line 3), so it can’t be used: a look may only use what’s inside it.';
   try {
     fake.styleText = '.mine{background:url(data:image/png;base64,AAAA)}';
@@ -4372,22 +4372,48 @@ test('a TV look that loads anything from outside it is refused, naming its line:
     fake.styleText = '\n.mine{color:blue}\n@import url(https://evil.example/more.css);';
     const refused = await look({look: 'url', url: 'https://css.example/other.css'}); assert.equal(refused.status, 400); assert.equal(refused.body.message, SAID);
     assert.deepEqual(stored(), good); assert.equal(copy(), '.mine{background:url(data:image/png;base64,AAAA)}');
-    const again = await look({look: 'url', url: 'https://css.example/tv.css'}); assert.equal(again.status, 200); assert.equal(again.body.tvLook.failed.message, SAID);
+    const again = await look({look: 'url', url: 'https://css.example/tv.css'}); assert.equal(again.status, 200); assert.equal(again.body.sleeve.failed.message, SAID);
     assert.equal(stored().tag, good.tag); assert.equal(copy(), '.mine{background:url(data:image/png;base64,AAAA)}');
   } finally {
     fake.styleText = undefined;
-    sql(`UPDATE hubs SET data = json_remove(data, '$.tvLook') WHERE id = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'tv-css'`);
+    sql(`UPDATE hubs SET data = json_remove(data, '$.sleeve') WHERE id = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'sleeve-css'`);
   }
 });
-/* The pinned copy of aio-tv's sheet (scripts/tv-pull.mjs, learned:D-TV-3): worker/tv.css is a released version's tv.css under one first
+/* The pinned copy of aio-sleeve's sheet (scripts/sleeve-pull.mjs, learned:D-TV-3): worker/sleeve.css is a released version's tv.css under one first
    line naming it, as the pull script writes it; a bad tag, or a page in place of a sheet, is refused. Read offline: nothing is fetched. */
-test('the TV look is a pinned aio-tv release, as the pull script writes it, and the pull refuses a bad tag or a file that is no TV look', async () => {
-  const {pinned, header, TAG} = await import('../scripts/tv-pull.mjs');
-  const copy = readFileSync(new URL('../worker/tv.css', import.meta.url), 'utf8'), version = /^\/\* aio-tv (v\S+):/.exec(copy)?.[1];
+test('the sleeve is a pinned aio-sleeve release, as the pull script writes it, and the pull refuses a bad tag or a file that is no sleeve', async () => {
+  const {pinned, header, TAG} = await import('../scripts/sleeve-pull.mjs');
+  const copy = readFileSync(new URL('../worker/sleeve.css', import.meta.url), 'utf8'), version = /^\/\* aio-sleeve (v\S+):/.exec(copy)?.[1];
   assert.ok(version && TAG.test(version), copy.slice(0, 120));
   assert.equal(pinned(version, copy.slice(header(version).length)).text, copy);
   for (const tag of ['main', '1.0.0', 'v1.0', 'v1.0.0/../x']) assert.match(pinned(tag, copy).error, /no release tag/, tag);
-  for (const text of ['<!DOCTYPE html><p>404', '.theirs { color: red; }']) assert.match(pinned('v1.0.1', text).error, /holds no TV look/);
+  for (const text of ['<!DOCTYPE html><p>404', '.theirs { color: red; }']) assert.match(pinned('v1.0.1', text).error, /holds no sleeve/);
+});
+/* Each hub's choice kept under its new name, once, when AIO TV became AIO Sleeve (learned:D-TV-6; worker/sleeve.ts, keepSleeve): `tvLook`
+   in the hub's data is `sleeve`, and a fetched copy's kind 'tv-css' is 'sleeve-css', nothing else of the hub changed; a hub that chose
+   again meanwhile keeps its new choice and copy. */
+test('a hub’s sleeve, chosen under the old name, is kept under the new one, once: Off, an address with its copy, and a newer choice that wins', async () => {
+  const step = async () => {const got = await fetch(`${BASE}/api/__test/step?name=sleeve`, {method: 'POST'}); assert.equal(got.status, 200); return (await got.json()).worked;};
+  const ids = ['slv-off', 'slv-url', 'slv-new'], data = id => JSON.parse(sql(`SELECT data FROM hubs WHERE id = '${id}'`)[0].data);
+  const copies = id => sql(`SELECT kind, items FROM rows_cache WHERE hub = '${id}' AND person = '#hub' ORDER BY kind`).map(row => [row.kind, row.items]);
+  const url = {url: 'https://css.example/theirs.css', at: 1, size: 16, tag: '0badc0de'};
+  try {
+    sql(`INSERT INTO hubs (id, code, owner, data, created) VALUES ('slv-off', 'slvoffcode', 'acct-slv-off', '{"serverName":"Den","tvLook":{"off":true}}', 1),
+      ('slv-url', 'slvurlcode', 'acct-slv-url', '${JSON.stringify({tvLook: url})}', 1), ('slv-new', 'slvnewcode', 'acct-slv-new', '${JSON.stringify({tvLook: url, sleeve: {off: true}})}', 1);
+      INSERT INTO rows_cache (hub, person, kind, at, items) VALUES ('slv-url', '#hub', 'tv-css', 1, '.theirs{x:y}'), ('slv-new', '#hub', 'tv-css', 1, '.old{x:y}'), ('slv-new', '#hub', 'sleeve-css', 2, '.new{x:y}')`);
+    sql("DELETE FROM runs WHERE job = 'once:sleeve'");
+    const versions = () => ids.map(id => sql(`SELECT version FROM hubs WHERE id = '${id}'`)[0].version), before = versions();
+    assert.equal(await step(), true);
+    assert.deepEqual(data('slv-off'), {serverName: 'Den', sleeve: {off: true}});
+    assert.deepEqual(data('slv-url'), {sleeve: url}); assert.deepEqual(copies('slv-url'), [['sleeve-css', '.theirs{x:y}']]);
+    assert.deepEqual(data('slv-new'), {sleeve: {off: true}}); assert.deepEqual(copies('slv-new'), [['sleeve-css', '.new{x:y}']]);
+    // Each hub's version goes up, so every running copy reads it again.
+    assert.deepEqual(versions(), before.map(version => version + 1));
+    assert.equal(sql("SELECT count(*) AS n FROM runs WHERE job = 'once:sleeve'")[0].n, 1);
+    assert.equal(await step(), false);
+  } finally {
+    sql(`DELETE FROM rows_cache WHERE hub IN ('slv-off', 'slv-url', 'slv-new'); DELETE FROM hubs WHERE id IN ('slv-off', 'slv-url', 'slv-new')`);
+  }
 });
 test('a device id two people sign in from (Nuvio sends one from every install): each sign-in is a line of its own, the earlier ones stay signed in with their names and each is removed alone; an app with an id of its own replaces its line (learned:D-PE-4)', async () => {
   const at = `/h/${hub.code}`, as = (app, name, id) => token => ({authorization: `MediaBrowser Client="${app}", Device="${name}", DeviceId="${id}"${token ? `, Token="${token}"` : ''}`});
@@ -5479,13 +5505,13 @@ test('profile circles: a gate credential lists only its people, a person PIN is 
     // after (below), however its profiles are protected.
     const waiting = await (await fetch(`${BASE}${at}/QuickConnect/Initiate`, {method: 'POST', headers: auth('', 'quick-tv-2')})).json();
     assert.deepEqual(await call('POST', `/QuickConnect/Authorize?code=${waiting.Code}`, undefined, gateToken).then(got => [got.status, got.body.Message]), [403, 'Approve a device from your own app or your own hub page, signed in as you.']);
-    // Server info, as the app reads it while it asks who's watching: as an app with no sign-in gets it, the TV look with it
+    // Server info, as the app reads it while it asks who's watching: as an app with no sign-in gets it, the sleeve with it
     // (learned:D-TV-1), and the gate's token is sent nowhere.
     const openInfo = (await call('GET', '/System/Info/Public')).body;
     for (const path of ['/System/Info/Public', '/System/Info']) {
       fake.infoAuth = 'unasked'; const info = await call('GET', path, undefined, gateToken);
       assert.equal(info.status, 200, path); assert.equal(info.body.Id, openInfo.Id, path); assert.equal(info.body.ServerName, openInfo.ServerName, path);
-      assert.match(info.body.aiostreams.css, /^\/\*aio-tv v\S+ [0-9a-f]{8}\*\//, path); assert.ok(fake.infoAuth === undefined || fake.infoAuth === 'unasked', path);
+      assert.match(info.body.aiostreams.css, /^\/\*aio-sleeve v\S+ [0-9a-f]{8}\*\//, path); assert.ok(fake.infoAuth === undefined || fake.infoAuth === 'unasked', path);
       // Where the app sends someone to set up their account: the hub's own site, which opens on their own page.
       assert.equal(info.body.aiostreams.configureUrl, `${BASE}/`, path);
     }
@@ -7222,7 +7248,7 @@ test('the background work runs every five minutes, or every minute with RUN_EVER
       const {env, run} = await memoryDb(), said = [], db = {...env, DB: watched(env.DB, said)};
       for (let minute = 0; minute < 60; minute += cron === '* * * * *' ? 1 : 5) await go(db, hour + minute * 60_000, cron, setting);
       const runs = run("SELECT count FROM runs WHERE job = 'cron'", []).results[0]?.count ?? 0, times = start => said.filter(sql => sql.startsWith(start)).length;
-      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT job, at FROM runs WHERE job IN (?, ?, ?, ?, ?)').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
+      return {runs, prune: times('DELETE FROM kept WHERE at < ?1'), forget: said.filter(sql => sql === 'SELECT job, at FROM runs WHERE job IN (?, ?, ?, ?, ?, ?)').length, rateFirst: times(RATE) - runs, levelOut: runs - times(LEVEL)};
     };
     const hourly = {prune: 1, forget: 1, rateFirst: 2, levelOut: 3};
     assert.deepEqual(await anHour('* * * * *'), {runs: 12, ...hourly}, 'unset: every five minutes; the minutes between read one thing');
@@ -7824,7 +7850,7 @@ test('kinds of pick: each kind switched at a level on its own, over the level ab
 /* The Worker's own reading of a Home (worker/native.ts, homeOf) and the site's (src/data.ts), bundled together. */
 // (esbuild's service can stop answering while the rest of the suite runs beside it, seen 7 Dec: a build that has not answered in a minute
 // is given up on, the service stopped, and the build asked once more of a new one.)
-// (A stylesheet the Worker carries is read as text, as wrangler.jsonc's rules have it: worker/tv.css.)
+// (A stylesheet the Worker carries is read as text, as wrangler.jsonc's rules have it: worker/sleeve.css.)
 const bundled = async entry => {
   const esbuild = await import('esbuild'), once = () => Promise.race([esbuild.build({stdin: {contents: entry, resolveDir: process.cwd(), loader: 'ts'}, bundle: true, format: 'esm', write: false, logLevel: 'silent', external: ['cloudflare:*'], loader: {'.css': 'text'}}),
     new Promise((_, fail) => setTimeout(() => fail(new Error('esbuild did not answer')), 60_000).unref())]);

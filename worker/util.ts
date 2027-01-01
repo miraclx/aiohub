@@ -106,7 +106,7 @@ export interface Env {
   // The same for every addon host a source's manifest is read from (api.ts, addon-name): asked as <ADDONS_VIA>/<host><path>. Read only
   // while TEST_WHERE is '1'. Only the local test run sets it.
   ADDONS_VIA?: string;
-  // The same for every host a hub's TV look is fetched from (api.ts, setTvLook): asked as <STYLES_VIA>/<host><path>. Read only while
+  // The same for every host a hub's sleeve is fetched from (api.ts, setSleeve): asked as <STYLES_VIA>/<host><path>. Read only while
   // TEST_WHERE is '1'. Only the local test run sets it.
   STYLES_VIA?: string;
 }

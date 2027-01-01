@@ -18,7 +18,8 @@
    Once, at the first of these hourly looks to find it not done (TRACKS_GONE in `runs`): the Track counts deleted (forgetTracks, below).
    And once the same way (TRACK_COUNTS_GONE): the counts of whether apps play the audio and subtitle the hub picked (forgetTrackCounts).
    And once the same way (LINKS_KEPT): each row added by a list's link before 30 Dec 2026 given its list's page (linkrows.ts, keepLinks).
-   And once the same way (BARE_KEPT): each fetch from before 31 Dec 2026 told whether it was asked for plainly (rows.ts, keepBare). */
+   And once the same way (BARE_KEPT): each fetch from before 31 Dec 2026 told whether it was asked for plainly (rows.ts, keepBare).
+   And once the same way (SLEEVE_KEPT): each hub's choice of sleeve kept under its new name, from 1 Jan 2027 (sleeve.ts, keepSleeve). */
 import type {Env} from './util';
 import {FIVE_MINUTES, firstIn, logged, now} from './util';
 import {pruned} from './source';
@@ -29,6 +30,7 @@ import {HEARD, HEARD_KEEP, WARM, WARM_KEEP} from './streams';
 import {yearsGone} from './year';
 import {NOTES_KEEP} from './push';
 import {LINKS_KEPT, keepLinks} from './linkrows';
+import {SLEEVE_KEPT, keepSleeve} from './sleeve';
 
 export const FORGET = 'forget';
 const KEEP = 180 * 86400, DAY = 86400, EARLY = 600, PICKS_KEEP = 60 * DAY;
@@ -39,12 +41,13 @@ const SHOWN_KEEP = 30 * DAY, CREDITS_KEEP = 180 * DAY, ROW_DAYS_KEEP = 400 * DAY
    to the next hour. */
 export async function forget(env: Env, time: number, every = FIVE_MINUTES) {
   if (!firstIn(time, 3_600_000, every)) return;
-  // (One read for all five: when this last ran, and whether each of the once-only jobs is done.)
-  const at = now(), runs = (await env.DB.prepare('SELECT job, at FROM runs WHERE job IN (?, ?, ?, ?, ?)').bind(FORGET, TRACKS_GONE, TRACK_COUNTS_GONE, LINKS_KEPT, BARE_KEPT).all<{job: string; at: number}>()).results, last = runs.find(row => row.job === FORGET);
+  // (One read for all six: when this last ran, and whether each of the once-only jobs is done.)
+  const at = now(), runs = (await env.DB.prepare('SELECT job, at FROM runs WHERE job IN (?, ?, ?, ?, ?, ?)').bind(FORGET, TRACKS_GONE, TRACK_COUNTS_GONE, LINKS_KEPT, BARE_KEPT, SLEEVE_KEPT).all<{job: string; at: number}>()).results, last = runs.find(row => row.job === FORGET);
   if (!runs.some(row => row.job === TRACKS_GONE)) await logged('tracks', forgetTracks(env, at));
   if (!runs.some(row => row.job === TRACK_COUNTS_GONE)) await logged('track counts', forgetTrackCounts(env, at));
   if (!runs.some(row => row.job === LINKS_KEPT)) await logged('link rows', keepLinks(env, at));
   if (!runs.some(row => row.job === BARE_KEPT)) await logged('bare', keepBare(env, at));
+  if (!runs.some(row => row.job === SLEEVE_KEPT)) await logged('sleeve', keepSleeve(env, at));
   if (last && at - last.at < DAY - EARLY) return;
   await env.DB.batch([...TABLES.map(([table, column]) => env.DB.prepare(`DELETE FROM ${table} WHERE hub IN (SELECT id FROM hubs) AND ${column} < ?`).bind(at - KEEP)),
     pruned(env), env.DB.prepare('DELETE FROM rows_cache WHERE kind >= ? AND kind < ? AND at < ?').bind(STREAM_KIND, `${STREAM_KIND}~`, at - STREAM_KEEP),

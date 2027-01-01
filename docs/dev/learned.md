@@ -26,7 +26,7 @@ Ids: `L-` something learned, `D-` a decision by the owner; then the area (DL dow
 MD MDBList, AM AIOMetadata, CF hosting, CO request and database cost, PL player state, PX pictures, AC Activity, FO failover, PK picks,
 HM Home editing, RW Home rows, SH lists shared with the hub, RF the refresher, SS subtitle sources, PE people in a hub, LM content
 limits, NT notifications, ST the manager's Status page, WT watching together, PB playback across someone's devices, AU audio, UI the words on the site and in
-notifications, GR the source graph, AD stream addons, TS the test suite, VR the right file first, QL picture quality, YR a year in review, RC recommending rows, TV the TV look in the AIOStreams apps) and a number. Confidence: measured
+notifications, GR the source graph, AD stream addons, TS the test suite, VR the right file first, QL picture quality, YR a year in review, RC recommending rows, TV the sleeve, AIO Sleeve, in the AIOStreams apps) and a number. Confidence: measured
 (seen in logs or the database, with how many cases), read from source, told by the owner, or inferred. Times are UTC, 2026.
 
 ## Downloads and file reads
@@ -5574,7 +5574,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Home: [features.md](features.md), Bring your history; [trakt-and-mdblist.md](../trakt-and-mdblist.md#bring-your-history);
   [PRIVACY.md](../../PRIVACY.md), History brought from other apps.
 
-## The TV look
+## The sleeve
 
 ### L-TV-01 The AIOStreams app wears the stylesheet its server info names, under the person's own
 - Tags: players, AIOStreams app, TV
@@ -5597,18 +5597,19 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Confidence: read from the app's bundle and the server's source; the look itself was checked in the app's web build against a
   stand-in server (before and after, 15 screens), not yet on a real TV through a hub.
 - Led to: D-TV-1.
-- Code: `worker/tvlook.ts`, `worker/front.ts`
+- Code: `worker/sleeve.ts`, `worker/front.ts`
 - Re-check: after an AIOStreams app update (the field's name, the toggle, the TV root the sheet's rules start with).
 
-### D-TV-1 Every AIOStreams app on a hub gets the TV look, from the hub, with nobody doing anything
+### D-TV-1 Every AIOStreams app on a hub gets the sleeve, from the hub, with nobody doing anything
 - Decided: 31 Dec, by the owner, after going through the before-and-after page of 15 screens: "it's impressive nice". Handed out by
   the hub to every app on every hub, per the coordinator's brief the same day. The owner also wants the design perfected before it
   goes live, so the sheet's content is to be revised after a design review; how it goes out is this entry.
 - Rule:
-  - One stylesheet, `worker/tv.css`, the whole of the look: swapped without touching code. It goes out minified (comments and the
-    spaces it does not need taken out), led by a tag made from its content (`/*aiohub-tv <8 hex>*/`, FNV-1a; the answer's
-    `x-hub-tv-look` header says it too), so the tag changes whenever the sheet does. Since D-TV-3 the lead also names the aio-tv
-    version (`/*aio-tv v1.0.0 <8 hex>*/`), and the sheet is a pinned copy from aio-tv.
+  - One stylesheet, `worker/sleeve.css`, the whole of the look: swapped without touching code. It goes out minified (comments and
+    the spaces it does not need taken out), led by a tag made from its content (`/*aiohub-tv <8 hex>*/`, FNV-1a; the answer's
+    `x-hub-sleeve` header says it too, `x-hub-tv-look` before D-TV-6), so the tag changes whenever the sheet does. Since D-TV-3
+    the lead also names the version (`/*aio-sleeve v1.0.0 <8 hex>*/`, `/*aio-tv …*/` before D-TV-6), and the sheet is a pinned
+    copy from aio-sleeve.
   - Every server info answer carries it as `aiostreams.css`: `/System/Info/Public` before sign-in and signed in, the copy that
     stands in for a silent server, and `/System/Info`. A circle's gate token is answered server info as an app with no sign-in is,
     by the hub's one server id, its token sent nowhere.
@@ -5620,20 +5621,20 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     flag is added.
   - `TV_LOOK` set to `off` hands out none; the apps drop it at their next look, within about 5 minutes. As a secret it needs no
     deploy. (Gone since 31 Dec: each hub chooses its own TV look under Hub, General, D-TV-3, amended.)
-- Code: `worker/tvlook.ts`, `worker/tv.css`, `worker/front.ts` (unsigned, the gate branch, the kept stand-in, the last step),
+- Code: `worker/sleeve.ts`, `worker/sleeve.css`, `worker/front.ts` (unsigned, the gate branch, the kept stand-in, the last step),
   `worker/util.ts` (Env, TV_LOOK), `wrangler.jsonc` (rules), `tests/api.test.mjs`, `tests/entry.ts`
 - Home: [apps.md](../apps.md#on-a-tv), [configuration.md](../configuration.md), [features.md](features.md), Playing.
-### D-TV-2 A daily check says when an AIOStreams release breaks part of the TV look
+### D-TV-2 A daily check says when an AIOStreams release breaks part of the sleeve
 - Decided: 31 Dec, by the owner, asked whether the repo should check every day for an AIOStreams update that removes a part the TV
   look relies on, and open an issue when one does: “send it”.
 - Rule:
-  - Once a day, and by hand, GitHub fetches the newest AIOStreams release’s source and reads it as text, never building or running
-    it. Every hook `worker/tv.css` aims at is looked for in it: each `data-ui`, `data-name` and `data-page` value, its other `data-*`
-    attributes, each class (the `UI-*` ones and the utility classes it names), and each of the app’s variables the sheet sets or
-    reads.
-  - Something missing opens one issue, “AIOStreams <tag>: the TV look lost <n> part(s)”, naming each hook, the rules that use it with
-    their lines, and what TV viewers lose, from the comment above the rule. An open issue with that title is not opened again.
-    Everything found: nothing happens.
+  - Once a day, and by hand, GitHub fetches the newest AIOStreams release’s source and reads it as text, never building or
+    running it. Every hook `worker/sleeve.css` aims at is looked for in it: each `data-ui`, `data-name` and `data-page` value,
+    its other `data-*` attributes, each class (the `UI-*` ones and the utility classes it names), and each of the app’s variables
+    the sheet sets or reads.
+  - Something missing opens one issue, “AIOStreams <tag>: AIO Sleeve lost <n> part(s)” (“the TV look lost” before D-TV-6), naming
+    each hook, the rules that use it with their lines, and what TV viewers lose, from the comment above the rule. An open issue
+    with that title is not opened again. Everything found: nothing happens.
   - It runs with the repo’s own token, allowed to read the code and write issues, nothing more.
   - Mine, building it: the `UI-*` classes are made in the app’s kit of parts (`packages/ui`), not in `packages/web/src`, so both are
     read (on v2.39.4 the web app alone left 13 of the sheet’s hooks unfound, every one there). Hooks from a library the app bundles
@@ -5643,24 +5644,24 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     size limit: past it, hooks are named only.
 - Seen: v2.39.4 (28 Dec) holds all 146 hooks the sheet of 31 Dec uses, in 158 rules; a copy of the sheet with a made-up part, and one
   with three real hooks renamed, had each reported with its line.
-- Moved: 31 Dec, with the look, to aio-tv (D-TV-3): the check is its `scripts/check.mjs`, run daily by its
+- Moved: 31 Dec, with the look, to aio-tv, now aio-sleeve (D-TV-3): the check is its `scripts/check.mjs`, run daily by its
   `.github/workflows/check.yml`, and opens its issues there. The rule above is unchanged.
-- Code: in aio-tv (github.com/miraclx/aio-tv); here, the pinned `worker/tv.css` it checks.
-- Home: [aio-tv's README](https://github.com/miraclx/aio-tv#how-its-kept-working).
+- Code: in aio-sleeve (github.com/miraclx/aio-sleeve); here, the pinned `worker/sleeve.css` it checks.
+- Home: [aio-sleeve's README](https://github.com/miraclx/aio-sleeve#how-its-kept-working).
 
-### D-TV-3 The TV look lives in aio-tv, its own repository, and the hub builds in a pinned copy
+### D-TV-3 The sleeve lives in its own repository, aio-sleeve, and the hub builds in a pinned copy
 - Decided: 31 Dec, by the owner, asked whether the TV look should move to its own repository (its stylesheet, the daily check and
   the design write-up), with AIOHub building in a pinned copy, or stay inside AIOHub: “do it”.
 - Reason: it is a look for the AIOStreams app, not for the hub; anyone on AIOStreams can use it (by its address in the app, or as
   a server's App custom CSS); and its check, notes and why belong with it.
 - Rule:
-  - aio-tv (github.com/miraclx/aio-tv) holds `tv.css`, its design write-up, its changelog and the daily check (D-TV-2). A change
-    to the look is made and released there.
-  - The hub's `worker/tv.css` is that sheet as one release tag has it, under a first line naming the version, written only by
-    `npm run tv:pull <tag>`. Nothing is fetched while the hub runs and no package is added: a new version reaches hubs with a
+  - aio-sleeve (github.com/miraclx/aio-sleeve, aio-tv before D-TV-6) holds `tv.css`, its design write-up, its changelog and the
+    daily check (D-TV-2). A change to the look is made and released there.
+  - The hub's `worker/sleeve.css` is that sheet as one release tag has it, under a first line naming the version, written only by
+    `npm run sleeve:pull <tag>`. Nothing is fetched while the hub runs and no package is added: a new version reaches hubs with a
     deploy, as before.
-  - What goes out is led by `/*aio-tv <version> <8 hex>*/`: the version that first line names, and the content tag as before.
-    Their server's own CSS is cut at that lead, as it was at the old one.
+  - What goes out is led by `/*aio-sleeve <version> <8 hex>*/` (`aio-tv` before D-TV-6): the version that first line names, and
+    the content tag as before. Their server's own CSS is cut at that lead, as it was at the old one.
   - Mine, building it: the pull refuses a tag that is not `v<major>.<minor>.<patch>`, and a file with no rule for the app's TV root
     (a 404 page, say). A sheet whose first line names no version goes out as `local`.
 - Amended 31 Dec, by the owner ("go for it"): AIO TV is to be "the hub default, overridable of course like the avatars". So the
@@ -5669,26 +5670,26 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     no longer fits. The default has to be right without anyone's help, since most managers never open the setting: a hub that
     never chose has AIO TV. And like avatar packs, it can be overridden: turned off, or replaced by a stylesheet of the manager's.
     Each person can still turn it off on their own device, in the app's Theme settings, as before.
-  - Rule: TV look has three states. AIO TV, the default and what a hub with nothing kept has (the page names its version). Off: the
-    hub hands out no sheet, and their server's own CSS goes out as it came. From an address: an https address of a CSS file,
-    fetched when it is saved, its text kept for that hub and handed out led by `/*hub-css <8 hex>*/`; to 100 KB, text/css or
-    text/plain, else refused with a plain line and nothing changed. Fetch again fetches it anew; one that fails keeps the last good
-    copy going out, and the page says when and why. Handing out never fetches: an app asks every 5 minutes, and every request
+  - Rule: the sleeve has three states. AIO Sleeve, the default and what a hub with nothing kept has (the page names its version).
+    Off: the hub hands out no sheet, and their server's own CSS goes out as it came. From an address: an https address of a CSS
+    file, fetched when it is saved, its text kept for that hub and handed out led by `/*hub-css <8 hex>*/`; to 100 KB, text/css or
+    text/plain, else refused with a plain line and nothing changed. Fetch again fetches it anew; one that fails keeps the last
+    good copy going out, and the page says when and why. Handing out never fetches: an app asks every 5 minutes, and every request
     counts toward limits. Only the manager changes it, as Avatar packs. `TV_LOOK` is removed, with nothing in its place (best
     shape, no compat): a site's operator turns the look off hub by hub, as its manager.
-  - Mine, building it: the choice is kept in the hub's data (`tvLook`, as `avatarSources` is; nothing kept is AIO TV), and the
-    fetched text in `rows_cache` under the hub (person `#hub`, kind `tv-css`), so the hub data every page and job reads stays small;
-    no migration. The sheet is read with the hub (front.ts, readHub, the same one statement) and kept with it per running copy,
-    so a change reaches its copy at once and the others within the minute. Saved on its own route (`PUT /api/hub/tv-look`), never
-    with a page save, which leaves it as it was. No redirects are followed, and a sheet from an address goes out as it came, not
-    minified (a general minifier could change what a selector means). Going back to AIO TV or Off drops the address and its copy; its
-    toast offers Undo, which fetches it again.
-- Code: `scripts/tv-pull.mjs`, `worker/tv.css`, `worker/tvlook.ts` (sheetOf, dressed), `worker/front.ts` (readHub), `worker/api.ts`
-  (setTvLook, sheetFetched), `src/pages.tsx` (TvLook), `src/data.ts`, `src/sample/fake.ts`, `tests/api.test.mjs`, `tests/run.sh`
-  (STYLES_VIA)
-- Home: [dev/README.md](README.md#the-tv-look), [apps.md](../apps.md#on-a-tv).
+  - Mine, building it: the choice is kept in the hub's data (`sleeve`, `tvLook` before D-TV-6, as `avatarSources` is; nothing kept
+    is AIO Sleeve), and the fetched text in `rows_cache` under the hub (person `#hub`, kind `sleeve-css`, `tv-css` before D-TV-6),
+    so the hub data every page and job reads stays small; no migration. The sheet is read with the hub (front.ts, readHub, the
+    same one statement) and kept with it per running copy, so a change reaches its copy at once and the others within the minute.
+    Saved on its own route (`PUT /api/hub/sleeve`), never with a page save, which leaves it as it was. No redirects are followed,
+    and a sheet from an address goes out as it came, not minified (a general minifier could change what a selector means). Going
+    back to AIO Sleeve or Off drops the address and its copy; its toast offers Undo, which fetches it again.
+- Code: `scripts/sleeve-pull.mjs`, `worker/sleeve.css`, `worker/sleeve.ts` (sheetOf, dressed), `worker/front.ts` (readHub),
+  `worker/api.ts` (setSleeve, sheetFetched), `src/pages.tsx` (Sleeve), `src/data.ts`, `src/sample/fake.ts`, `tests/api.test.mjs`,
+  `tests/run.sh` (STYLES_VIA)
+- Home: [dev/README.md](README.md#the-sleeve), [apps.md](../apps.md#on-a-tv).
 
-### D-TV-4 A TV look loads nothing from outside itself
+### D-TV-4 A sleeve loads nothing from outside itself
 - Decided: 31 Dec, by the coordinator's brief, as security hardening of the TV look From an address (D-TV-3, amended), already live.
 - Reason: the hub hands the sheet to every AIOStreams app as its server's CSS, unchanged, and it styles the app's sign-in screen too.
   A sheet that loads from elsewhere could tell another server what people type there (an attribute selector per keystroke, each
@@ -5701,8 +5702,8 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   - The manager is told plainly, naming the first line that does it: "This stylesheet loads something from another address (line
     12), so it can’t be used: a look may only use what’s inside it." A new address is refused with nothing changed; Fetch again
     keeps the last good copy going out, and the page says why, as any failed fetch again.
-  - The built-in AIO TV sheet (`worker/tv.css`) is held to the same rule by a test, so a release that loads anything can't come in
-    through `npm run tv:pull`.
+  - The built-in AIO Sleeve sheet (`worker/sleeve.css`) is held to the same rule by a test, so a release that loads anything
+    can't come in through `npm run sleeve:pull`.
   - Mine, building it: the sheet is read as a browser reads it (comments skipped, quoted text whole, escapes decoded in names and
     addresses, so `u\72l(` is `url(` and `@\69mport` is `@import`), and read again with every comment taken out, so text a comment
     splits counts as joined and a comment can't hide what follows; either reading finding one refuses it. `image()` and `src()`,
@@ -5711,20 +5712,46 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Code: `worker/sheetcheck.ts`, `worker/api.ts` (sheetFetched), `tests/api.test.mjs`
 - Home: [apps.md](../apps.md#on-a-tv), [features.md](features.md).
 
-### D-TV-5 A new AIO TV version is tried on the hub first, then released
+### D-TV-5 A new AIO Sleeve version is tried on the hub first, then released
 - Decided: 31 Dec, by the owner, on how a version reaches the TVs: “just do to cf before gh … so i can test then affirm then you
   make the proper cut”. 1 Jan, by the owner, on a stylesheet-only pin taking the hub’s whole 25-minute run: “That makes no sense.”
 - Reason: the only place the look reaches the apps’ sign-in screens and real TVs is a hub’s server info (L-TV-01), so a version
   is judged there, on the owner’s own TVs and Mac, before it is tagged. A pin changes no hub code, so it needs the checks that
   touch the look, not the whole run.
 - Rule:
-  - A candidate goes on the hub as `v<major>.<minor>.<patch>-rc.<n>`: aio-tv’s working `tv.css`, pinned with `pinned()` from
-    `scripts/tv-pull.mjs`, untagged. Each fix the owner asks for is a new rc.
-  - Once the owner affirms it, the release is cut: aio-tv’s changelog, version, pictures and tag, then `npm run tv:pull <tag>` and a
-    changelog line here.
-  - A change that touches only `worker/tv.css` and `CHANGELOG.md` ships after the checks on the look: every part of the app the
+  - A candidate goes on the hub as `v<major>.<minor>.<patch>-rc.<n>`: aio-sleeve’s working `tv.css`, pinned with `pinned()` from
+    `scripts/sleeve-pull.mjs`, untagged. Each fix the owner asks for is a new rc.
+  - Once the owner affirms it, the release is cut: aio-sleeve’s changelog, version, pictures and tag, then
+    `npm run sleeve:pull <tag>` and a changelog line here.
+  - A change that touches only `worker/sleeve.css` and `CHANGELOG.md` ships after the checks on the look: every part of the app the
     sheet aims at is still in the current AIOStreams release (D-TV-2’s check), and the api tests, which hold every TV-look test,
     pass (about 2 minutes). Anything else in the change takes the whole run.
-  - Mine: the hub does not follow aio-tv releases by itself. The pin is what was tried.
-- Code: `scripts/tv-pull.mjs` (pinned), `worker/tv.css`, `tests/api.test.mjs`
-- Home: [D-TV-3](#d-tv-3-the-tv-look-lives-in-aio-tv-its-own-repository-and-the-hub-builds-in-a-pinned-copy).
+  - Mine: the hub does not follow aio-sleeve releases by itself. The pin is what was tried.
+- Code: `scripts/sleeve-pull.mjs` (pinned), `worker/sleeve.css`, `tests/api.test.mjs`
+- Home: [D-TV-3](#d-tv-3-the-sleeve-lives-in-its-own-repository-aio-sleeve-and-the-hub-builds-in-a-pinned-copy).
+
+### D-TV-6 AIO TV is now AIO Sleeve, and the hub’s setting is the sleeve
+- Decided: 1 Jan 2027, by the owner, asked whether AIO TV should become AIO Sleeve, the name having stopped fitting once the look
+  is to dress phones too: “go for it”, then “go” for the rename across aio-tv, its site and the hub. The same day, its lead line:
+  “The AIOStreams app, tailored to your screen.”
+- Reason, as put to the owner: a sleeve dresses what’s inside without changing it, like a record sleeve or a phone case. The app
+  underneath stays the app, and the sleeve makes it feel like your own, on any screen.
+- Rule:
+  - The project is AIO Sleeve (github.com/miraclx/aio-sleeve, its site aio-sleeve.miraclx.workers.dev). On a hub, the setting the
+    manager knew as TV look is the sleeve: under Hub, General, the heading Sleeve, its switch AIO Sleeve.
+  - Who does what (owner, the same day): AIOStreams owns what the app does (its screens, buttons, menus, settings, the player); AIO
+    Sleeve owns how it looks, and can move and hide things but never change what anything does or touch a setting; the hub owns
+    the service, and the settings each person’s app starts with, which each person can still change. How it looks: the sleeve. A
+    setting a person could change in the app: the hub’s starting value. What the app does: AIOStreams.
+  - Mine, building it: every name follows, in the code too (best shape, no compat): `worker/sleeve.ts`, `worker/sleeve.css`,
+    `npm run sleeve:pull`, `PUT /api/hub/sleeve` with `look` `aio-sleeve`, the answer’s `x-hub-sleeve`, and the lead
+    `/*aio-sleeve <version> <8 hex>*/`, at which alone their server’s own CSS is cut, as it was cut at the old one. The choice is
+    kept in the hub’s data as `sleeve` and a fetched copy in rows_cache as `sleeve-css`: each hub’s `tvLook` and `tv-css` were
+    moved there once (keepSleeve, `once:sleeve` in `runs`, from the hourly look), so no hub lost its choice, and nothing reads
+    the old names. Until that ran, up to an hour after the deploy, a hub that chose Off or an address handed out AIO Sleeve. A
+    backup made before the move carries `tvLook`, which a restore leaves unread: that hub starts on AIO Sleeve. The sheet’s file
+    in aio-sleeve stays `tv.css`, as every released address names it. The site’s old address sends every path to the same path at
+    the new one (aio-sleeve’s `moved/`), so an address pasted before still works. The ids here stay D-TV-*.
+- Code: `worker/sleeve.ts` (keepSleeve), `worker/forget.ts`, `worker/api.ts` (setSleeve), `src/pages.tsx` (Sleeve),
+  `scripts/sleeve-pull.mjs`, `tests/api.test.mjs`, `tests/entry.ts`
+- Home: [apps.md](../apps.md#who-does-what), [keep-it-running.md](../keep-it-running.md#the-sleeve).

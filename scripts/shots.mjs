@@ -122,8 +122,8 @@ export const SHOTS = [
   // (end docs-people)
   // docs-manager: the manager's pages (people.md, sources.md).
   {name: 'can-change', steps: open('/person/theo/settings'), crop: page => page.locator('main h3.sub', {hasText: 'What they can change'}).locator('xpath=following-sibling::div[1]'), from: page => page.locator('main h3.sub', {hasText: 'What they can change'}), above: 12, size: 'desktop'},
-  // Hub, General's TV look: AIO TV on, at the version this hub hands out (worker/tv.css).
-  {name: 'tv-look', steps: open('/hub/general'), crop: 'section.tv-look', above: 12, size: 'phone'},
+  // Hub, General's Sleeve: AIO Sleeve on, at the version this hub hands out (worker/sleeve.css).
+  {name: 'sleeve', steps: open('/hub/general'), crop: 'section.sleeve', above: 12, size: 'phone'},
   {name: 'sources', steps: open('/hub/sources'), ready: '.plays-bar', crop: page => page.locator('main .card.settings', {has: page.locator('ul.addons')}).first(), from: page => page.locator('main h3.sub', {hasText: 'Stream sources'}), above: 12, size: 'desktop'},
   // (end docs-manager)
   // ---------- landing6: the landing's chapters (site/index.html), each a phone's width ----------
@@ -144,9 +144,9 @@ export const SHOTS = [
 ];
 
 /* Pictures made elsewhere, kept by a whole run: the hub's rows in the AIOStreams app itself (the landing's, from a test hub), and AIO
-   TV's own, copied from public/shots of the release worker/tv.css pins (github.com/miraclx/aio-tv: 0-profiles-with.jpg and
-   1-home-with.jpg), so copy them again with each npm run tv:pull. */
-const ELSEWHERE = ['landing-app-home.png', 'landing-app-picker.png', 'aio-tv-profiles.jpg', 'aio-tv-home.jpg'];
+   TV's own, copied from public/shots of the release worker/sleeve.css pins (github.com/miraclx/aio-sleeve: 0-profiles-with.jpg and
+   1-home-with.jpg), so copy them again with each npm run sleeve:pull. */
+const ELSEWHERE = ['landing-app-home.png', 'landing-app-picker.png', 'aio-sleeve-profiles.jpg', 'aio-sleeve-home.jpg'];
 
 /* ---------- making one ---------- */
 // Drawn by the processor alone, in sRGB, every tile at once: the graphics card's drawing of a gradient (an avatar, a poster) can differ by
