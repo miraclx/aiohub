@@ -1,4 +1,4 @@
-/* aio-tv v1.0.3: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
+/* aio-tv v1.0.4: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
 /* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
    An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
    server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
@@ -53,8 +53,6 @@ html[data-tv] {
   /* A button at rest (a round title-page button, "Search again"): the same grey as chosen, told apart by its shape. A
      chosen thing is a grey pill among plain words; a button at rest is a grey shape among other grey shapes. */
   --tv-rest: var(--tv-chosen);
-  /* The side menu moved in, on a TV without a mouse, so its icons clear the TV's edge (the app sets them 1.75rem in). */
-  --tv-rail-shift: calc(var(--tv-safe-x) - 1.75rem);
   /* Play and Resume while not in focus: a stronger grey than the round buttons beside them, so the main action reads
      first. White stays for focus only. */
   --tv-main: rgb(255 255 255 / 0.26);
@@ -170,6 +168,14 @@ html[data-tv] [data-ui="media-row-title"] {
 /* Mouse arrows at a row's ends: a remote never uses them. */
 html[data-tv] [data-ui="media-row-nav"] {
   display: none !important;
+}
+/* The › after a row's title says "open the whole row", but the app's arrows skip row titles (data-nav="skip"), so a
+   remote can't reach it. On a TV without a mouse it goes; Right along the row still brings more. (Structure: the
+   arrow is the last icon in the title's link.) */
+@media (hover: none) {
+  html[data-tv] [data-ui="media-row-title"] a > svg:last-child {
+    display: none;
+  }
 }
 /* A row's link at the right end of its title line ("All episodes"): inside the TV's edge (the app sets it 1rem in). */
 html[data-tv] [data-ui="media-row-action"] {
@@ -1341,41 +1347,6 @@ html[data-tv]:not([data-pointer-focus]) [data-ui="trailer"]:focus-visible {
   background-color: rgb(255 255 255 / 0.08) !important;
 }
 
-/* ---------- Side menu inside the TV's edge ---------- */
-
-/* On a TV driven by a remote's arrows (no mouse, so the engine reports no hover), the folded icons sat 28 px from the
-   screen's edge, inside the 5% (64 px) a TV fed by an HDMI box crops unless its picture size is set to "Just Scan" or
-   "Fit". There the menu's column moves in so its icons start at the edge, the page moves along by the same amount so
-   the gap to the first card stays, and the column's clip (which keeps the folded menu to its icons) widens with it. Up
-   and down stay as they were, so Left lands on the same place. The floating menu's panel moves to the edge too, and its
-   page with it. With a mouse or trackpad (a computer window, which never crops, or a TV's pointer remote) the menu and
-   the page sit where the app puts them. (The page's offset is matched on the app's utility class that sets it, so the
-   floating menu, which has no sidebar, is left alone by those two rules.) */
-@media (hover: none) {
-  html[data-tv] .UI-AppLayout__root.sidebar-slim[class*="appLayout]:ps-20"] > [data-ui="sidebar"] {
-    width: calc(5rem + var(--tv-rail-shift));
-  }
-  html[data-tv] .UI-AppLayout__root.sidebar-slim[class*="appLayout]:ps-20"] > .appLayout {
-    padding-inline-start: calc(5rem + var(--tv-rail-shift)) !important;
-  }
-  html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"] > div:not([aria-hidden]) {
-    padding-inline-start: calc(0.75rem + var(--tv-rail-shift));
-  }
-  html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"]:not(:focus-within) > div:not([aria-hidden]) {
-    clip-path: inset(0 calc(100% - 5rem - var(--tv-rail-shift)) 0 0) !important;
-  }
-  html[data-tv] [data-ui="tv-rail"][data-shape="floating"] {
-    padding-inline-start: var(--tv-safe-x);
-  }
-  html[data-tv] .UI-AppLayoutContent__root[style*="--side-bar"] > * {
-    padding-inline-start: calc(var(--side-bar) + var(--tv-safe-x) - 1.5rem) !important;
-  }
-  /* Pages end 5% in on the right as the menu's icons start 5% in on the left (the app ends them 2.5rem in), so grids,
-     headings and lists sit evenly between the two and clear of a crop. Home's rows still run off the right edge. */
-  html[data-tv] [data-ui="page-body"] {
-    padding-inline-end: var(--tv-safe-x) !important;
-  }
-}
 /* Open, each pill starts where its folded circle did and its icon stays put as the names appear. */
 html[data-tv] [data-ui="sidebar"] [data-ui="tv-rail"]:focus-within [data-ui="nav-item"] {
   margin-inline-start: 0.25rem;
@@ -1429,4 +1400,6 @@ html[data-tv] [data-ui="progress-bar"] {
 }
 html[data-tv] [data-ui="progress-bar-fill"] {
   border-radius: inherit;
+  /* The app's own colour one step lighter (it follows the theme a person picks), so the bar reads on a dark picture. */
+  background-color: rgb(var(--color-brand-400)) !important;
 }

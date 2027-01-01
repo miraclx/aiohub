@@ -2,6 +2,12 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2027-01-01
+
+- **AIO TV 1.0.4 on every hub.** The side menu sits where the app puts it, at the screen’s edge; a card’s progress bar is the
+  app’s colour a shade lighter, following the theme a person picks; the › after a row’s title is gone on a TV with a remote.
+  [What’s new in AIO TV](https://github.com/miraclx/aio-tv/blob/main/CHANGELOG.md).
+
 ## 2026-12-31
 
 - **The TV look is a switch.** **Hub → General → TV look** is **AIO TV**, on or off, with its release and **See it** for its page.
