@@ -847,10 +847,13 @@ const AIOSTREAMS_PLAYER = 'https://web.aiostreams.org';
    Written out whole, so tests/docs.mjs can hold that each key has a page. */
 const Doc = ({href, children}: {href: string; children: ReactNode}) => <a className="link" href={href} target="_blank" rel="noreferrer">{children}</a>;
 const Guides = () => <p className="muted small guides"><Doc href="https://aiohub.pages.dev/go/first-day">What to expect</Doc> · <Doc href="https://aiohub.pages.dev/go/apps">Set up your app</Doc></p>;
+/* Each platform's apps, best first, as four rows so the card is two by two: Apple's screens as one, as the same apps cover them (owner, 1 Jan
+   2027). The AIOStreams app and Nuvio on Apple devices, and both on Samsung and LG TVs, are installed outside the stores: each links to
+   its own guide, which says how, and on Apple devices they come after the apps from the App Store ("link it but downweight"). */
 const APP_PICKS: [string, [string, string][]][] = [
-  ['Apple TV · iPhone · iPad', [['Odin', 'https://odinapp.dev/'], ['Strand', 'https://watchstrand.app/']]],
-  ['Mac', [['AIOStreams', 'https://aiostreams.org/download/'], ['Strand', 'https://watchstrand.app/'], ['Odin', 'https://odinapp.dev/'], ['Nuvio', 'https://nuvio.tv/']]],
+  ['Apple TV · iPhone · iPad · Mac', [['Odin', 'https://odinapp.dev/'], ['Strand', 'https://watchstrand.app/'], ['AIOStreams', 'https://aiostreams.org/apps/'], ['Nuvio', 'https://nuvio.tv/']]],
   ['Android TV · Android', [['AIOStreams', 'https://aiostreams.org/apps/android/'], ['Nuvio', 'https://nuvio.tv/'], ['Strand', 'https://watchstrand.app/']]],
+  ['Samsung · LG TV', [['AIOStreams', 'https://aiostreams.org/apps/smart-tv/'], ['Nuvio', 'https://github.com/NuvioMedia/NuvioTVSmart#readme']]],
 ];
 function AppGuide({hub, toast}: {hub: Hub; toast: Toast}) {
   const copy = () => copyText(`${location.origin}/h/${hub.code}`, toast, 'Server address copied');

@@ -7,9 +7,9 @@ Which app for which screen, as **Connect → Where to watch** has them:
 
 | Screen | Apps |
 |---|---|
-| Apple TV, iPhone, iPad | Odin, Strand |
-| Mac | the AIOStreams app, Strand, Odin, Nuvio |
+| Apple TV, iPhone, iPad, Mac | Odin, Strand, then [the AIOStreams app](https://aiostreams.org/apps/) and [Nuvio](https://nuvio.tv/), installed outside the App Store on an iPhone, iPad or Apple TV |
 | Android TV, Android phone or tablet | the AIOStreams app, Nuvio, Strand |
+| Samsung or LG TV | [the AIOStreams app](https://aiostreams.org/apps/smart-tv/), [Nuvio](https://github.com/NuvioMedia/NuvioTVSmart#readme), each installed from a phone or computer |
 | Anything with a browser | **Watch in a browser** |
 
 ## Signing in
