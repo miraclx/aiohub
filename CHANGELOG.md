@@ -4,6 +4,10 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2027-01-01
 
+- **AIO TV 1.0.5 on every hub.** Words a touch heavier and readable over bright pictures; a 4K TV the same size as an HD
+  one; on a TV with a remote the side menu sits a little further in, with Search right under Home and the page you’re on
+  in bold; Home’s bottom row no longer cut off; in the Mac app, the menu holds still when you come back and a PIN’s dots
+  stay in their rings. [What’s new in AIO TV](https://github.com/miraclx/aio-tv/blob/main/CHANGELOG.md).
 - **AIO TV 1.0.4 on every hub.** The side menu sits where the app puts it, at the screen’s edge; a card’s progress bar is the
   app’s colour a shade lighter, following the theme a person picks; the › after a row’s title is gone on a TV with a remote.
   [What’s new in AIO TV](https://github.com/miraclx/aio-tv/blob/main/CHANGELOG.md).
