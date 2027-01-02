@@ -9,10 +9,19 @@
    own tag (sheetOf). The app reads it from `aiostreams.css` in /System/Info/Public, before and after sign-in, and applies it under
    the person's own Custom CSS while their "Use this server's CSS" is on (the default).
 
+   A sleeve is its sheet plus the few app settings that finish the look where a sheet can't reach (learned:D-TV-7): AIO Sleeve's are
+   worker/sleeve.json, aio-sleeve's sleeve.json from the same tag as the sheet, and a sleeve from an address brings its own, read
+   when it is saved (sleevefile.ts). What any sleeve may set is the map, worker/sleeve-settings.json: aio-sleeve's settings.json from
+   that same tag, in the app's own words (SLEEVE_MAP). They go out in the hub's everyone document (appdefaults.ts, everyoneDoc), with the sleeve: Off
+   has none, and neither has a bare stylesheet (settingsOf).
+
    It is added as each answer leaves (front.ts), never kept with one: the last good public answer the hub keeps to stand in for a
    silent server (front.ts, keepPublic) holds none, so a change goes out at once, kept answers too, and apps take it up at their
    next look (about 5 minutes). */
 import sheet from './sleeve.css';
+import file from './sleeve.json';
+import mapFile from './sleeve-settings.json';
+import {sleeveFile, sleeveMap, type SleeveMap} from './sleevefile';
 import type {Env} from './util';
 import {now} from './util';
 
@@ -45,13 +54,23 @@ export const VERSION = /^\/\*\s*aio-sleeve (v[\w.+-]+):/.exec(sheet)?.[1] ?? 'lo
 // What goes out: the version and tag first, so an answer, an app's copy or a TV's page says which sheet it has.
 export const SLEEVE_SHEET = SHEET ? `/*aio-sleeve ${VERSION} ${TAG}*/${SHEET}` : '';
 
+/* What a sleeve may set on this hub: the pinned map (a test holds it to one that reads whole). */
+const MAP = sleeveMap(JSON.stringify(mapFile));
+export const SLEEVE_MAP: SleeveMap = 'error' in MAP ? {} : MAP.settings;
+/* AIO Sleeve's settings, as the app keeps them: worker/sleeve.json read as any sleeve's file is (a test holds it to one that reads
+   whole, with nothing left out, at the sheet's version). */
+const READ = sleeveFile(JSON.stringify(file), SLEEVE_MAP);
+export const SLEEVE_SETTINGS_PINNED: Readonly<Record<string, string>> = 'error' in READ ? {} : READ.settings;
+
 /* The two answers that carry server info. */
 export const INFO = /^\/system\/info(?:\/public)?$/;
 
 /* A hub's choice as kept in its data (`sleeve`, worker/api.ts, setSleeve); none kept is AIO Sleeve. `off`: none handed out. `url`: a
-   stylesheet from there, its copy kept for the hub in rows_cache (SHEET_KIND), fetched `at` (unix seconds), `size` bytes, `tag` its
-   content's; `failed`: the last Fetch again did not get a new copy, and why, while the copy before it goes on. */
-export interface SleeveKept {off?: true; url?: string; at?: number; size?: number; tag?: string; failed?: {at: number; message: string}}
+   sleeve from there, a sleeve.json's address or a stylesheet's: the sheet's copy kept for the hub in rows_cache (SHEET_KIND), fetched
+   `at` (unix seconds), `size` bytes, `tag` its content's; from a sleeve.json also its `name`, its `version` and its `settings` as
+   the app keeps them (sleevefile.ts), none of the three for a bare stylesheet, which a hub that saved one before keeps as it is;
+   `failed`: the last Fetch again did not get a new copy, and why, while the copy before it goes on. */
+export interface SleeveKept {off?: true; url?: string; at?: number; size?: number; tag?: string; name?: string; version?: string; settings?: Record<string, string>; failed?: {at: number; message: string}}
 // Where a hub's fetched sheet is kept: rows_cache, by hub, person '#hub'.
 export const SHEET_KIND = 'sleeve-css';
 /* Each hub's choice moved to `sleeve` in its data from `tvLook`, and a fetched copy's kind to SHEET_KIND from 'tv-css', once (SLEEVE_KEPT
@@ -79,6 +98,15 @@ export function sheetOf(kept: SleeveKept | undefined, copy: string | null): {css
   if (kept.off || !copy) return null;
   const tag = kept.tag ?? tagOf(copy);
   return {css: `/*hub-css ${tag}*/${copy}`, tag};
+}
+
+/* The app settings a hub's sleeve sets, as the app keeps them (learned:D-TV-7): AIO Sleeve's for a hub that never chose, none when
+   it is off, and for an address what its sleeve.json said when it was read (none for a bare stylesheet), less any setting the
+   map has dropped since: a hub updated to a map without it stops sending it. */
+export function settingsOf(kept: SleeveKept | undefined, map: SleeveMap = SLEEVE_MAP): Readonly<Record<string, string>> {
+  if (!kept || (!kept.off && !kept.url)) return SLEEVE_SETTINGS_PINNED;
+  if (kept.off || !kept.settings) return {};
+  return Object.fromEntries(Object.entries(kept.settings).filter(([key]) => Object.hasOwn(map, key.replace(/^d:/, ''))));
 }
 
 /* A server info answer (JSON text) with the hub's sheet as its `aiostreams.css`; null to leave it as it is: no sheet, not JSON, or a

@@ -65,12 +65,15 @@ The AIOStreams apps, on Android TV, Android phones and tablets, and the Mac, are
 ask who’s watching. That makes them the apps for a TV that several people share with a circle:
 [A screen you share](shared-screen.md). Get them from **Connect → Where to watch**.
 
-Your hub sets four things in every AIOStreams app. The big picture at the top of Home follows the poster you’re on, and Play
-starts the top stream straight away. To pick another stream, hold OK on the remote, or open the poster’s menu and pick “Choose a
-version”. You can change either one in the app’s own settings, and your choice stays.
+Your hub starts two things in every AIOStreams app. Play starts the top stream straight away: to pick another, hold OK on the
+remote, or open the poster’s menu and pick “Choose a version”. And trailers start silent: press Up to watch one whole, with
+sound. You can change either one in the app’s own settings, and your choice stays. Trailer sound belongs to each device, so that
+device keeps it.
 
-Trailers also start silent: press Up to watch one whole, with sound. A poster stays a poster when you rest on it. Both belong to
-each device: turn trailer sound or card previews back on in that app’s settings, and that device keeps your choice.
+Your hub’s sleeve sets a few more, the ones that finish its look: with AIO Sleeve, Home’s big picture follows the poster you’re
+on, a poster stays a poster when you rest on it, and subtitles sit on a dark box that reads on any picture.
+[What it sets](https://aio-sleeve.miraclx.workers.dev/#what-it-sets) lists each one and where it is in the app’s settings. Your
+own choice in the app stays yours there too.
 
 Their **Activity** page is your own history on the hub, the same as **Activity** on the site: each title once, at the last time you
 watched it, and what you’re playing now. Nobody else’s shows there, and a TV in a circle shows nothing until someone picks their
@@ -93,7 +96,7 @@ itself, so nobody installs anything. Phones, tablets and computers keep the look
 
 The sleeve has a home of its own, [AIO Sleeve](https://github.com/miraclx/aio-sleeve), so anyone with the AIOStreams app can use
 it, on a hub or off one. [Why each choice was made](https://github.com/miraclx/aio-sleeve/blob/main/DESIGN.md) goes through it
-screen by screen, beside the TV apps it was compared with. Your hub’s manager chooses the sleeve for every TV, under
+screen by screen, beside the TV apps it was compared with. Your hub’s manager chooses the sleeve for every app, under
 **Hub → General → Sleeve** ([The sleeve](keep-it-running.md#the-sleeve)).
 
 It shows whenever the app’s TV layout is on. On Android TV the app turns it on by itself. On a TV that opens the app in its web
@@ -109,16 +112,16 @@ Three things make what you see in the app, and each has its own part:
 
 - AIOStreams, the app, owns what the app does: its screens, buttons, menus, settings and the player. We can’t change any of
   it, only ask.
-- AIO Sleeve owns how the app looks: sizes, colours, what’s white, spacing, what’s hidden. It’s a stylesheet laid over the
-  app, so it can move things and hide them, but it can’t change what anything does or touch a setting.
-- Your hub owns the service: people, sign-ins, sources, rows, limits, and the settings each person’s app starts with, which
-  each person can still change. It also hands every app the sleeve, and each person can turn it off in their app, under
-  Settings → Theme.
+- A sleeve owns how the app looks: sizes, colours, what’s white, spacing, what’s hidden. That’s its stylesheet, laid over the
+  app, plus the few app settings that finish the look where a stylesheet can’t reach.
+- Your hub owns the service: people, sign-ins, sources, rows and limits. It decides what the apps do from the start (Play starts
+  the top stream, trailers start silent), and it carries the sleeve to every app. Each person can still change any setting in
+  their app, and turn the sleeve off there, under Settings → Theme.
 
-So where does a wish go? How it looks: the sleeve. A setting a person could change in the app: the hub’s starting value. What the
-app does: AIOStreams. The box behind subtitles shows all three. It’s an app setting, and the app’s subtitle engine draws it,
-where a stylesheet can’t reach on most devices. So how dark the box starts is the hub’s to set, and rounded corners on subtitles
-can only come from AIOStreams.
+So where does a wish go? How it looks: the sleeve. What the apps do from the start: your hub. What the app can do at all:
+AIOStreams. The box behind subtitles shows all three. The app’s subtitle engine draws it, where a stylesheet can’t reach on most
+devices. How dark it starts is part of the look, so the sleeve sets it. Rounded corners on subtitles can only come from
+AIOStreams.
 
 ## A browser
 

@@ -403,10 +403,11 @@ export interface Hub {
   /* The manifests the Picture sheet reads its avatar packs from, in order (manager only, worker/api.ts, avatarSourcesOf); may be
      empty. */
   avatarSources?: string[];
-  /* The sleeve the hub hands the AIOStreams apps (manager only, worker/api.ts, setSleeve; learned:D-TV-3): `version`, the AIO Sleeve built
-     in; `off`; or `url`, a stylesheet fetched from there `at` (unix seconds), `size` bytes, with `failed` when the last Fetch again
-     didn't work. Neither `off` nor `url`: AIO Sleeve, the default. */
-  sleeve?: {version: string; off?: boolean; url?: string; at?: number; size?: number; failed?: {at: number; message: string}};
+  /* The sleeve the hub hands the AIOStreams apps (manager only, worker/api.ts, setSleeve; learned:D-TV-3, D-TV-7): `version`, the AIO
+     Sleeve built in; `off`; or `url`, a sleeve fetched from there `at` (unix seconds), its sheet `size` bytes, with `failed` when the
+     last Fetch again didn't work. From a sleeve.json, `own` is its name and version and `settings` how many app settings it sets;
+     a bare stylesheet has neither. Neither `off` nor `url`: AIO Sleeve, the default. */
+  sleeve?: {version: string; off?: boolean; url?: string; at?: number; size?: number; own?: {name: string; version: string}; settings?: number; failed?: {at: number; message: string}};
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
   /* Watching together and Watched with, on a person's own page (worker/together.ts, shownTo): whether they let anyone in the hub find them

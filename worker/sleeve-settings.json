@@ -1,0 +1,39 @@
+{
+  "settings": {
+    "heroMode": {
+      "in": ["Browsing", "Home"],
+      "name": "Hero",
+      "options": {
+        "rotate": "Rotates through featured titles",
+        "follow": "Follows the selected card",
+        "corner": "Follows the selected card, in the corner"
+      },
+      "default": "rotate"
+    },
+    "aiostreams-web-interface-card-previews": {
+      "in": ["Browsing", "Posters and grids"],
+      "name": "Preview the card you rest on",
+      "switch": true,
+      "device": true,
+      "default": true
+    },
+    "subtitleBackgroundOpacity": {
+      "in": ["Subtitles", "Background"],
+      "name": "Opacity",
+      "percent": 5,
+      "default": 0
+    },
+    "subtitleOutline": {
+      "in": ["Subtitles", "Outline and shadow"],
+      "name": "Width",
+      "options": {"none": "None", "thin": "Thin", "normal": "Normal", "thick": "Thick"},
+      "default": "normal"
+    },
+    "subtitleShadow": {
+      "in": ["Subtitles", "Outline and shadow"],
+      "name": "Shadow",
+      "switch": true,
+      "default": false
+    }
+  }
+}

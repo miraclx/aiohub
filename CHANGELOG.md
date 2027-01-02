@@ -8,6 +8,21 @@ Newest first. Dates are the commit dates on `main`.
   error as the subtitle, and apps showed “>>OpenSubtitles v3+ v0.0.4<< error getting sub” over the film. The hub now answers that
   as a failure, as a Jellyfin server does: the app shows no subtitle, and you can pick another. Each one counts as a failure someone
   saw, and **Hub → Sources → Subtitles** says how many there were in the last 7 days. learned:D-SS-2.
+- **A sleeve now sets the few app settings that finish its look.** With **AIO Sleeve** on, subtitles in every AIOStreams app
+  start on a dark box that reads on any picture, with clean letters inside it. Home’s banner following the poster you’re on, and
+  posters that stay put when you rest on them, are the sleeve’s too now, so they come and go with it. Play starting the top
+  stream and silent trailers stay your hub’s, with any sleeve or none. Each person’s own choice in the app still wins.
+  [What it sets](https://aio-sleeve.miraclx.workers.dev/#what-it-sets). learned:D-TV-7.
+- **A sleeve of your own, by its `sleeve.json`.** Under **Hub → General → Sleeve**, with AIO Sleeve off, paste the address of a
+  sleeve’s `sleeve.json` and the hub hands out its sheet and its settings together. The hub takes the settings that are about how the
+  app looks, leaves any other out, and names it. Which settings those are is the sleeve project’s own list, in the app’s own
+  words, so your hub always describes a setting the way the app’s screen does. A stylesheet’s address still works, with no settings.
+  [Make your own](https://aio-sleeve.miraclx.workers.dev/#make-your-own).
+- **AIO Sleeve 1.1.0-rc.1 on the hub, to try.** The first version under its new name. A PIN looks the same on every TV and in the
+  Mac app: four rings centred under the name, each dot in its ring, and a longer PIN continuing to the right, up to 12 digits.
+  On Search, the field and the suggestions stay put while the results scroll. An episode’s summary and a track’s “Forced” are cut
+  the same way in every app. Words on a Mac are drawn at the same weight as on a TV, a little lighter than before, and a search
+  field has no clear button anywhere.
 
 ## 2027-01-01
 

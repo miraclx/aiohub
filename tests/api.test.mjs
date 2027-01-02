@@ -173,6 +173,13 @@ http.createServer(async (request, answer) => {
     if (host === 'page.example') return css('<html></html>', 'text/html');
     if (host === 'moved.example') {answer.writeHead(301, {location: 'https://css.example/tv.css'}); return answer.end();}
     if (host === 'empty.example') return css('  ');
+    // sleeve.example: a sleeve of someone's own. Any sleeve.json there is `fake.sleeveFile` (or Nightfall's: three settings a sleeve may
+    // set, three it can't), as application/json, or under /raw/ as text/plain; anything else there is its sheet, `fake.sleeveSheet`,
+    // failing while `fake.sleeveSheetDown`.
+    if (host === 'sleeve.example' && path.endsWith('/sleeve.json')) {
+      return css(fake.sleeveFile ?? JSON.stringify({name: 'Nightfall', version: '2.0', sheet: 'nightfall.css', settings: {subtitleBackgroundOpacity: 50, subtitleOutline: 'thin', 'aiostreams-web-interface-card-previews': true, preloadVersions: true, customCss: 'body{}', autoPlayFirst: false}}), path.startsWith('/raw/') ? 'text/plain; charset=utf-8' : 'application/json');
+    }
+    if (host === 'sleeve.example') return fake.sleeveSheetDown ? send(503, {}) : css(fake.sleeveSheet ?? '.night{color:navy}');
     return send(host === 'down.example' ? 500 : 404, {});
   }
   // Addon hosts (worker/api.ts, addon-name, and worker/addons.ts, by ADDONS_VIA), each asked as /addons/<host><path> and counted
@@ -1847,15 +1854,15 @@ test('someone whose own setup AIOMetadata will not make signs in through AIOStre
   const me = await stranger('GET', `${at}/Users/Me`, undefined, app(first.body.AccessToken));
   assert.equal(me.status, 200); assert.equal(me.body.Id, first.body.User.Id); assert.equal(me.body.Via, `${BASE}${at}/thing`);
   // The defaults every AIOStreams app starts with (learned:D-PL-2), on AIOStreams' own server: his user says the hub's everyone id, not
-  // the server's own, and its document is the hub's four under the server's own everyone document, whose values win (a manager's there),
+  // the server's own, and its document is the hub's two and the sleeve's five (learned:D-TV-7) under the server's own everyone document, whose values win (a manager's there),
   // a device setting's default as much as any: trailer sound turned back on there stays on.
   const everyone = first.body.User.aiostreams.everyone; assert.match(everyone, /^[0-9a-f]{32}$/); assert.equal(me.body.aiostreams.everyone, everyone);
   fake.upEveryone = {heroMode: 'corner', blurSpoilers: '1', 'd:aiostreams-web-interface-trailer-sound': 'true'};
   const prefs = `${at}/DisplayPreferences/aiostreams-web?client=aiostreams-web&userId=${everyone}`, doc = await stranger('GET', prefs, undefined, app(first.body.AccessToken));
-  assert.equal(doc.status, 200); assert.deepEqual(doc.body.CustomPrefs, {heroMode: 'corner', autoPlayFirst: '1', 'd:aiostreams-web-interface-trailer-sound': 'true', 'd:aiostreams-web-interface-card-previews': 'false', blurSpoilers: '1', chromecastVersion: 'stable'});
+  assert.equal(doc.status, 200); assert.deepEqual(doc.body.CustomPrefs, {heroMode: 'corner', autoPlayFirst: '1', 'd:aiostreams-web-interface-trailer-sound': 'true', 'd:aiostreams-web-interface-card-previews': 'false', subtitleBackgroundOpacity: '70', subtitleOutline: 'none', subtitleShadow: '1', blurSpoilers: '1', chromecastVersion: 'stable'});
   assert.deepEqual(fake.upPrefsAsked, [['GET', 'upstream-everyone-id']]);
-  // Nothing there: the hub's four. A write is refused and never reaches the server.
-  delete fake.upEveryone; assert.deepEqual((await stranger('GET', prefs, undefined, app(first.body.AccessToken))).body.CustomPrefs, {heroMode: 'follow', autoPlayFirst: '1', 'd:aiostreams-web-interface-trailer-sound': 'false', 'd:aiostreams-web-interface-card-previews': 'false', chromecastVersion: 'stable'});
+  // Nothing there: the hub's two and the sleeve's five. A write is refused and never reaches the server.
+  delete fake.upEveryone; assert.deepEqual((await stranger('GET', prefs, undefined, app(first.body.AccessToken))).body.CustomPrefs, {heroMode: 'follow', autoPlayFirst: '1', 'd:aiostreams-web-interface-trailer-sound': 'false', 'd:aiostreams-web-interface-card-previews': 'false', subtitleBackgroundOpacity: '70', subtitleOutline: 'none', subtitleShadow: '1', chromecastVersion: 'stable'});
   assert.equal((await stranger('POST', prefs, {CustomPrefs: {heroMode: 'rotate'}}, app(first.body.AccessToken))).status, 403); assert.equal(fake.upPrefsAsked.length, 2); delete fake.upPrefsAsked;
   // AIOStreams stops accepting the kept sign-in: the hub renews it once and the app never notices.
   fake.upValid = 'rotated-away';
@@ -4294,7 +4301,7 @@ test('the sleeve is the hub’s to choose (learned:D-TV-3): AIO Sleeve with noth
     for (let n = 0; n < 3; n++) assert.equal((await info()).tag, kept.tag);
     assert.equal(asked(), before + 1, 'handed out with no fetch');
     // Refused with a plain line, and nothing changed: too large (said or counted), the wrong type, an error, a redirect, empty, not https.
-    for (const [url, said] of [['https://big.example/sized.css', /over 100 KB/], ['https://big.example/streamed.css', /over 100 KB/], ['https://page.example/tv.css', /sends text\/html\. The hub takes a stylesheet/],
+    for (const [url, said] of [['https://big.example/sized.css', /over 100 KB/], ['https://big.example/streamed.css', /over 100 KB/], ['https://page.example/tv.css', /sends text\/html\. The hub takes a sleeve\.json, or a stylesheet/],
       ['https://down.example/tv.css', /answered with an error \(500\)/], ['https://moved.example/tv.css', /Use the address it ends at/], ['https://empty.example/tv.css', /empty file/], ['http://css.example/tv.css', /public https/], ['https://127.0.0.1/tv.css', /public https/]]) {
       const refused = await look({look: 'url', url}); assert.equal(refused.status, 400, url); assert.match(refused.body.message, said, url);
     }
@@ -4379,15 +4386,44 @@ test('a sleeve that loads anything from outside it is refused, naming its line: 
     sql(`UPDATE hubs SET data = json_remove(data, '$.sleeve') WHERE id = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'sleeve-css'`);
   }
 });
-/* The pinned copy of aio-sleeve's sheet (scripts/sleeve-pull.mjs, learned:D-TV-3): worker/sleeve.css is a released version's tv.css under one first
-   line naming it, as the pull script writes it; a bad tag, or a page in place of a sheet, is refused. Read offline: nothing is fetched. */
-test('the sleeve is a pinned aio-sleeve release, as the pull script writes it, and the pull refuses a bad tag or a file that is no sleeve', async () => {
-  const {pinned, header, TAG} = await import('../scripts/sleeve-pull.mjs');
+/* The pinned copy of aio-sleeve (scripts/sleeve-pull.mjs, learned:D-TV-3, D-TV-7): worker/sleeve.css is a released version's sheet under
+   one first line naming it, worker/sleeve.json that version's sleeve.json and worker/sleeve-settings.json its settings.json (the map
+   of what a sleeve may set), as the pull script writes them, all from one tag; a bad tag, a page in place of a sheet, a file the
+   hub's reading refuses, a version that is another's than the tag's, a setting off the map, or a map holding what is never a
+   sleeve's, is refused. Read offline: nothing is fetched. */
+test('the sleeve is a pinned aio-sleeve release, its sheet, its sleeve.json and the map of what a sleeve may set from one tag, as the pull script writes them, and the pull refuses a bad tag, a file that is no sleeve, another version’s file, a setting off the map or a map that holds what is never a sleeve’s', async () => {
+  const {pinned, pinnedFile, pinnedMap, header, reading, TAG} = await import('../scripts/sleeve-pull.mjs'), read = await reading();
   const copy = readFileSync(new URL('../worker/sleeve.css', import.meta.url), 'utf8'), version = /^\/\* aio-sleeve (v\S+):/.exec(copy)?.[1];
   assert.ok(version && TAG.test(version), copy.slice(0, 120));
   assert.equal(pinned(version, copy.slice(header(version).length)).text, copy);
   for (const tag of ['main', '1.0.0', 'v1.0', 'v1.0.0/../x']) assert.match(pinned(tag, copy).error, /no release tag/, tag);
   for (const text of ['<!DOCTYPE html><p>404', '.theirs { color: red; }']) assert.match(pinned('v1.0.1', text).error, /holds no sleeve/);
+  // Its sleeve.json: the pinned copy is what the pull would write for the sheet's tag, naming that sheet, with nothing left out.
+  // The map: the pinned copy is what the pull would write, every setting with its place, its name and one kind of value.
+  const mapJson = readFileSync(new URL('../worker/sleeve-settings.json', import.meta.url), 'utf8'), mapped = pinnedMap(version, mapJson, read), map = mapped.map;
+  assert.equal(mapped.error, undefined); assert.equal(mapped.text, mapJson); assert.match(pinnedMap('main', mapJson, read).error, /no release tag/);
+  assert.deepEqual(map.subtitleOutline, {in: ['Subtitles', 'Outline and shadow'], name: 'Width', options: {none: 'None', thin: 'Thin', normal: 'Normal', thick: 'Thick'}, default: 'normal'});
+  const entry = {in: ['Browsing', 'Home'], name: 'Hero', switch: true}, mapOf = settings => pinnedMap(version, JSON.stringify({settings}), read);
+  assert.deepEqual(mapOf({heroMode: entry}).map, {heroMode: entry});
+  for (const [settings, said] of [[{autoPlayFirst: entry}, /autoPlayFirst is never a sleeve’s to set/], [{'aiostreams-web-interface-trailer-sound': entry}, /never a sleeve’s/], [{customCss: entry}, /never a sleeve’s/],
+    [{tvLayout: entry}, /never a sleeve’s/], [{preloadVersions: entry}, /never a sleeve’s/], [{'d:heroMode': entry}, /is no setting’s name/], [{heroMode: {name: 'Hero', switch: true}}, /needs where it sits/],
+    [{heroMode: {in: ['Browsing'], switch: true}}, /needs where it sits/], [{heroMode: {in: ['Browsing'], name: 'Hero'}}, /is one of a switch, options/], [{heroMode: {...entry, percent: 5}}, /is one of a switch, options/],
+    [{heroMode: {in: ['Browsing'], name: 'Hero', options: {rotate: 'Rotates'}}}, /is one of a switch, options/], [{heroMode: {in: ['Browsing'], name: 'Hero', percent: 0}}, /is one of a switch, options/],
+    [{heroMode: {...entry, default: 'on'}}, /the app’s own value is "on", which it doesn’t take/], [{heroMode: null}, /says nothing/]]) assert.match(mapOf(settings).error, said, JSON.stringify(settings));
+  for (const text of ['<!DOCTYPE html><p>404', '[]', '{"settings": []}']) assert.ok(pinnedMap(version, text, read).error, text);
+  const json = readFileSync(new URL('../worker/sleeve.json', import.meta.url), 'utf8'), kept = pinnedFile(version, json, read, map);
+  assert.equal(kept.error, undefined); assert.equal(kept.text, json); assert.equal(kept.file.name, 'AIO Sleeve'); assert.equal(copy, header(version, kept.file.sheet) + copy.slice(header(version, kept.file.sheet).length));
+  assert.deepEqual(kept.file.settings, {heroMode: 'follow', 'd:aiostreams-web-interface-card-previews': 'false', subtitleBackgroundOpacity: '70', subtitleOutline: 'none', subtitleShadow: '1'});
+  const file = JSON.parse(json), made = change => JSON.stringify({...file, ...change});
+  // An rc and its release hold the same version; another version's file is refused, as is one with no version to compare.
+  assert.equal(pinnedFile('v9.8.7-rc.2', made({version: '9.8.7'}), read, map).error, undefined);
+  assert.match(pinnedFile('v9.8.8', made({version: '9.8.7'}), read, map).error, /says version 9\.8\.7, and the tag is v9\.8\.8/);
+  assert.match(pinnedFile('main', json, read, map).error, /no release tag/);
+  assert.match(pinnedFile(version, '<!DOCTYPE html><p>404', read, map).error, /^sleeve\.json: That file isn’t JSON/);
+  assert.match(pinnedFile(version, made({settings: {...file.settings, preloadVersions: true}}), read, map).error, /sets what a sleeve can’t: preloadVersions/);
+  assert.match(pinnedFile(version, made({settings: {subtitleBackgroundOpacity: 72}}), read, map).error, /steps of 5/);
+  // A setting a tag's own map lacks is refused for that tag, whatever an earlier map held.
+  assert.match(pinnedFile(version, json, read, {heroMode: map.heroMode}).error, /sets what a sleeve can’t: aiostreams-web-interface-card-previews, subtitleBackgroundOpacity, subtitleOutline, subtitleShadow/);
 });
 /* Each hub's choice kept under its new name, once, when AIO TV became AIO Sleeve (learned:D-TV-6; worker/sleeve.ts, keepSleeve): `tvLook`
    in the hub's data is `sleeve`, and a fetched copy's kind 'tv-css' is 'sleeve-css', nothing else of the hub changed; a hub that chose
@@ -5219,7 +5255,7 @@ test('subtitles, per person and inherited: the user every app reads (signing in,
   await person(() => back.person); await group(() => back.group); await everyone(() => back.hub);
   for (let n = 1; n <= devices; n++) sql(`DELETE FROM devices WHERE device = 'subs-${n}'`);
 });
-test('the defaults every AIOStreams app starts with (learned:D-PL-2): the hub’s everyone id in every user an app reads, its document the hub’s four, answered by the hub; her own settings stay hers, and a write to everyone’s is refused and kept nowhere', async () => {
+test('the defaults every AIOStreams app starts with (learned:D-PL-2): the hub’s everyone id in every user an app reads, its document the hub’s two and its sleeve’s settings (learned:D-TV-7), answered by the hub and following the sleeve the hub chose; her own settings stay hers, and a write to everyone’s is refused and kept nowhere', async () => {
   const at = `/h/${hub.code}`, head = 'MediaBrowser Client="Test", Device="TV", DeviceId="defaults-1"';
   const signed = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: head});
   assert.equal(signed.status, 200);
@@ -5229,23 +5265,69 @@ test('the defaults every AIOStreams app starts with (learned:D-PL-2): the hub’
   const everyone = signed.body.User.aiostreams?.everyone; assert.match(everyone, /^[0-9a-f]{32}$/); assert.notEqual(everyone, me);
   for (const path of ['/Users/Me', `/Users/${me}`]) {const got = await ask('GET', path); assert.equal(got.status, 200, path); assert.equal(got.body.aiostreams?.everyone, everyone, path);}
   assert.deepEqual((await ask('GET', '/AIOStreams/Users')).body.map(one => one.user.aiostreams.everyone), [everyone]);
-  // Its document: the hub's four, Hero following the selected card, the first version playing at once, and, as defaults for each
-  // device (`d:`, JSON), trailer sound and card previews off; answered by the hub; her own
+  // Its document: the hub's two (the first version playing at once, trailer sound off) and AIO Sleeve's five (learned:D-TV-7: Hero
+  // following the selected card, card previews off, the subtitle box), a device's defaults under `d:` as JSON; answered by the hub; her own
   // setup is never asked for it (AIOMetadata keeps preferences by setup, whatever userId names, so it would answer hers). The same id
   // with dashes and capitals is the same document.
-  const before = asked(), doc = await ask('GET', prefs(everyone)), four = {heroMode: 'follow', autoPlayFirst: '1', 'd:aiostreams-web-interface-trailer-sound': 'false', 'd:aiostreams-web-interface-card-previews': 'false'};
+  const before = asked(), doc = await ask('GET', prefs(everyone)), four = {heroMode: 'follow', autoPlayFirst: '1', 'd:aiostreams-web-interface-trailer-sound': 'false', 'd:aiostreams-web-interface-card-previews': 'false', subtitleBackgroundOpacity: '70', subtitleOutline: 'none', subtitleShadow: '1'};
   assert.equal(doc.status, 200); assert.deepEqual([doc.body.Id, doc.body.Client, doc.body.CustomPrefs], ['aiostreams-web', 'aiostreams-web', four]);
   const dashed = `${everyone.slice(0, 8)}-${everyone.slice(8, 12)}-${everyone.slice(12, 16)}-${everyone.slice(16, 20)}-${everyone.slice(20)}`.toUpperCase();
   assert.deepEqual((await ask('GET', prefs(dashed))).body.CustomPrefs, four); assert.equal(asked(), before, 'her setup was not asked');
-  // Her own settings are hers, on her setup, as she saved them: the hub's four are not put in them, and her own choice stays.
+  // Her own settings are hers, on her setup, as she saved them: the hub's and the sleeve's are not put in them, and her own choice stays.
   const mine = {heroMode: 'rotate', saved: '1'};
   assert.equal((await ask('POST', prefs(me), {Id: 'aiostreams-web', Client: 'aiostreams-web', CustomPrefs: mine})).status, 204);
   assert.deepEqual((await ask('GET', prefs(me))).body.CustomPrefs, mine); assert.equal(asked(), before + 2);
   // A write to everyone's is refused (as AIOStreams refuses anyone but its owner; the app's save lets a failure go) and kept nowhere:
-  // not on her setup, where it would have taken the place of her own, and everyone's still reads the hub's four.
+  // not on her setup, where it would have taken the place of her own, and everyone's still reads the hub's and the sleeve's.
   const wrote = await ask('POST', prefs(everyone), {Id: 'aiostreams-web', Client: 'aiostreams-web', CustomPrefs: {heroMode: 'corner', autoPlayFirst: '0', saved: '1'}});
   assert.equal(wrote.status, 403); assert.equal(asked(), before + 2, 'nothing reached her setup');
   assert.deepEqual((await ask('GET', prefs(everyone))).body.CustomPrefs, four); assert.deepEqual((await ask('GET', prefs(me))).body.CustomPrefs, mine);
+  /* The sleeve's settings go with the sleeve (learned:D-TV-7), built as the document is asked for. Off: the hub's two alone. A sleeve
+     of the manager's, from its sleeve.json: its own settings over the hub's two, the ones a sleeve can't set left out and named. A
+     bare stylesheet: the hub's two alone. Back to AIO Sleeve: its five again. (This copy of the Worker forgets the hub as it is saved.) */
+  const two = {autoPlayFirst: '1', 'd:aiostreams-web-interface-trailer-sound': 'false'}, look = body => owner('PUT', '/api/hub/sleeve', body), everyones = async () => (await ask('GET', prefs(everyone))).body.CustomPrefs;
+  const hubId = sql(`SELECT id FROM hubs WHERE code = '${hub.code}'`)[0].id, stored = () => JSON.parse(sql(`SELECT data FROM hubs WHERE id = '${hubId}'`)[0].data).sleeve;
+  try {
+    assert.equal((await look({look: 'off'})).status, 200); assert.deepEqual(await everyones(), two);
+    const from = (fake.stylesAsked ?? []).length;
+    const night = await look({look: 'url', url: 'https://sleeve.example/look/sleeve.json'}); assert.equal(night.status, 200, JSON.stringify(night.body));
+    assert.deepEqual((fake.stylesAsked ?? []).slice(from), ['sleeve.example/look/sleeve.json', 'sleeve.example/look/nightfall.css'], 'the file, then its sheet beside it');
+    const kept = stored();
+    assert.deepEqual([kept.name, kept.version, kept.settings, kept.size], ['Nightfall', '2.0', {subtitleBackgroundOpacity: '50', subtitleOutline: 'thin', 'd:aiostreams-web-interface-card-previews': 'true'}, 18]);
+    assert.deepEqual(night.body.sleeve, {version: night.body.sleeve.version, url: 'https://sleeve.example/look/sleeve.json', at: kept.at, size: 18, own: {name: 'Nightfall', version: '2.0'}, settings: 3});
+    assert.deepEqual(night.body.left, ['preloadVersions', 'customCss', 'autoPlayFirst'], 'named for the toast');
+    assert.deepEqual(await everyones(), {...two, ...kept.settings});
+    assert.equal(sql(`SELECT items FROM rows_cache WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'sleeve-css'`)[0].items, '.night{color:navy}');
+    // Sent as plain text, as a host of raw files sends it: read as a sleeve.json all the same.
+    assert.equal((await look({look: 'url', url: 'https://sleeve.example/raw/sleeve.json'})).body.sleeve.own.name, 'Nightfall');
+    // A value the app would not take refuses the save, naming it, and nothing changes; so do a file that is no sleeve.json, one with
+    // its sheet elsewhere, one past 10 KB, and a sheet that can't be used.
+    const was = stored();
+    for (const [file, said] of [[{name: 'Nightfall', version: '2.0', sheet: 'nightfall.css', settings: {subtitleBackgroundOpacity: 72}}, /subtitleBackgroundOpacity is a percentage from 0 to 100, in steps of 5\. The file says 72\./],
+      [{name: 'Nightfall', version: '2.0', sheet: 'nightfall.css', settings: {subtitleOutline: 'glow'}}, /subtitleOutline is one of none, thin, normal, thick/], [{name: 'Nightfall', version: '2.0', sheet: 'nightfall.css', settings: {subtitleShadow: '1'}}, /subtitleShadow is a switch/],
+      [{name: 'Nightfall', version: '2.0', sheet: 'https://elsewhere.example/n.css'}, /where its sheet is, as a path beside it/], [{name: 'Nightfall', version: '2.0', sheet: '../n.css'}, /path beside it/], [{name: 'Nightfall', sheet: 'n.css'}, /says its version/],
+      [{name: 'Nightfall', version: '2.0', sheet: 'n.css', settings: {}, pad: 'x'.repeat(10 * 1024)}, /over 10 KB/], ['{"name": ', /isn’t JSON/], ['[]', /holds something else/]]) {
+      fake.sleeveFile = typeof file === 'string' ? file : JSON.stringify(file);
+      const refused = await look({look: 'url', url: 'https://sleeve.example/other/sleeve.json'}); assert.equal(refused.status, 400, fake.sleeveFile.slice(0, 80)); assert.match(refused.body.message, said);
+    }
+    delete fake.sleeveFile; fake.sleeveSheet = '@import "https://elsewhere.example/x.css";';
+    assert.match((await look({look: 'url', url: 'https://sleeve.example/other/sleeve.json'})).body.message, /loads something from another address \(line 1\)/);
+    assert.deepEqual(stored(), was);
+    // Fetch again, failing: the copy and the settings it has go on, and the page says why.
+    const failed = await look({look: 'url', url: 'https://sleeve.example/raw/sleeve.json'}); assert.equal(failed.status, 200); assert.match(failed.body.sleeve.failed.message, /loads something from another address/);
+    assert.deepEqual(stored().settings, was.settings); assert.deepEqual(await everyones(), {...two, ...was.settings});
+    delete fake.sleeveSheet; fake.sleeveSheetDown = true;
+    assert.match((await look({look: 'url', url: 'https://sleeve.example/raw/sleeve.json'})).body.sleeve.failed.message, /^The sleeve’s sheet \(nightfall\.css\): That address answered with an error \(503\)\./);
+    delete fake.sleeveSheetDown;
+    // A bare stylesheet: its sheet alone, as before, with no settings.
+    const bare = await look({look: 'url', url: 'https://css.example/tv.css'}); assert.equal(bare.status, 200); assert.equal(bare.body.sleeve.own, undefined); assert.equal(bare.body.left, undefined);
+    assert.equal(stored().settings, undefined); assert.deepEqual(await everyones(), two);
+    assert.equal((await look({look: 'aio-sleeve'})).status, 200); assert.deepEqual(await everyones(), four);
+  } finally {
+    delete fake.sleeveFile; delete fake.sleeveSheet; delete fake.sleeveSheetDown;
+    sql(`UPDATE hubs SET data = json_remove(data, '$.sleeve') WHERE id = '${hubId}'; DELETE FROM rows_cache WHERE hub = '${hubId}' AND person = '#hub' AND kind = 'sleeve-css'`);
+    await look({look: 'aio-sleeve'});
+  }
   sql("DELETE FROM devices WHERE person = 'ada' AND device = 'defaults-1'"); home.prefs?.clear();
 });
 test('audio, per person and inherited: each version starts on the title’s original language (the default), on theirs when the file has it, or on the file’s own; the subtitle follows the audio chosen; versions stay in their order', async () => {
@@ -7857,6 +7939,60 @@ const bundled = async entry => {
   const out = await once().catch(async () => {await esbuild.stop(); return once();});
   return import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0].text).toString('base64')}`);
 };
+/* A sleeve's own file (learned:D-TV-7; worker/sleevefile.ts): the one reading of a sleeve.json, the pull's and the save's, against
+   the map of what a sleeve may set (worker/sleeve-settings.json, aio-sleeve's settings.json, pinned). Each setting on the map comes
+   out as the app keeps it, by one fixed rule; one off the map is left out and named; a value the app would not take refuses the
+   file. The hub keeps no list of its own: only the few names no map may hold, its own two among them, which are laid last in
+   everyone's document. The map's words say a setting and a value as the app's screen does. */
+test('a sleeve.json is read one way, against the pinned map: its settings as the app keeps them, one off the map left out and named, a value the app would not take refused; the hub’s own two are never on a map and are laid after the sleeve’s; the map’s words say a setting as the app does', async () => {
+  const {sleeveFile, sleeveMap, placeOf, wordOf, onDevice, NEVER, FILE_MAX, ...rest} = await bundled("export * from './worker/sleevefile';"), {APP_DEFAULTS, everyoneDoc} = await bundled("export * from './worker/appdefaults';");
+  const {settingsOf, SLEEVE_SETTINGS_PINNED, SLEEVE_MAP} = await bundled("export * from './worker/sleeve';");
+  assert.equal(rest.SLEEVE_SETTINGS, undefined, 'no list of settings in the hub');
+  // The pinned map reads whole, and is what the Worker holds.
+  const pinnedMap = sleeveMap(readFileSync(new URL('../worker/sleeve-settings.json', import.meta.url), 'utf8'));
+  assert.equal(pinnedMap.error, undefined); assert.deepEqual(SLEEVE_MAP, pinnedMap.settings); assert.ok(Object.keys(SLEEVE_MAP).length >= 5);
+  const base = {name: ' Nightfall ', version: '2.0', sheet: './look/nightfall.css'}, read = (more, map = SLEEVE_MAP) => sleeveFile(JSON.stringify({...base, ...more}), map);
+  assert.deepEqual(read({}), {name: 'Nightfall', version: '2.0', sheet: 'look/nightfall.css', settings: {}, left: []}); assert.equal(FILE_MAX, 10 * 1024);
+  // Every kind, as the app keeps it: a switch "1" or "0", a choice its option, a percentage its digits, a device's under d: as JSON.
+  assert.deepEqual(read({settings: {heroMode: 'corner', 'aiostreams-web-interface-card-previews': true, subtitleBackgroundOpacity: 0, subtitleOutline: 'thick', subtitleShadow: false}}).settings,
+    {heroMode: 'corner', 'd:aiostreams-web-interface-card-previews': 'true', subtitleBackgroundOpacity: '0', subtitleOutline: 'thick', subtitleShadow: '0'});
+  // The rule is fixed, whatever a map lists: a setting the hub has never heard of, on a later map, is read with no change here.
+  const later = {...SLEEVE_MAP, posterSize: {in: ['Browsing', 'Posters and grids'], name: 'Poster size', options: {small: 'Small', large: 'Large'}}, subtitleBold: {in: ['Subtitles', 'Text'], name: 'Bold', switch: true},
+    rowZoom: {in: ['Browsing', 'Home'], name: 'Zoom', percent: 10, device: true}, rowWrap: {in: ['Browsing', 'Home'], name: 'Wrap', options: {on: 'Wraps', off: 'Stops'}, device: true}};
+  assert.deepEqual(read({settings: {posterSize: 'large', subtitleBold: true, rowZoom: 40, rowWrap: 'off'}}, later).settings, {posterSize: 'large', subtitleBold: '1', 'd:rowZoom': '40', 'd:rowWrap': '"off"'});
+  assert.deepEqual(read({settings: {posterSize: 'large', subtitleBold: true}}).left, ['posterSize', 'subtitleBold']); assert.match(read({settings: {rowZoom: 45}}, later).error, /steps of 10/);
+  // Left out, and named: what a sleeve never sets, a name the app stores (d:), and anything unknown.
+  const never = ['customCss', 'cssItems', 'serverCss', 'tvLayout', 'preloadVersions', 'autoPlayFirst', 'aiostreams-web-interface-trailer-sound', 'd:aiostreams-web-interface-card-previews', 'subtitleLanguage', 'audioLanguage', 'subtitleOverrideStyled', 'partyName', 'posterSize', 'subtitleSize', 'subtitleBold', 'subtitleFont', 'constructor', '__proto__x'];
+  const left = read({settings: {...Object.fromEntries(never.map(name => [name, true])), subtitleShadow: true}});
+  assert.deepEqual(left.left, never); assert.deepEqual(left.settings, {subtitleShadow: '1'});
+  // No map may hold the hub's own two, under either name a setting goes by, nor the rest of the never-list; the pinned one holds none.
+  for (const key of Object.keys(APP_DEFAULTS)) assert.ok(NEVER.includes(key.replace(/^d:/, '')), key);
+  for (const name of [...NEVER, ...never.slice(0, 7)]) {assert.ok(!Object.hasOwn(SLEEVE_MAP, name), name); assert.match(sleeveMap(JSON.stringify({settings: {[name]: {in: ['Browsing'], name: 'X', switch: true}}})).error, /never a sleeve’s to set/, name);}
+  assert.deepEqual(Object.keys(APP_DEFAULTS), ['autoPlayFirst', 'd:aiostreams-web-interface-trailer-sound']);
+  for (const key of Object.keys(SLEEVE_SETTINGS_PINNED)) assert.ok(Object.hasOwn(SLEEVE_MAP, key.replace(/^d:/, '')), key);
+  // Refused: a value of the wrong kind, an option the app has none of, a percentage off the slider's steps.
+  for (const [settings, said] of [[{subtitleShadow: 1}, /is a switch/], [{heroMode: 'spin'}, /is one of rotate, follow, corner/], [{subtitleBackgroundOpacity: 72}, /steps of 5/], [{subtitleBackgroundOpacity: 105}, /0 to 100/],
+    [{subtitleBackgroundOpacity: '70'}, /percentage/], [{subtitleOutline: null}, /is one of none, thin, normal, thick\. The file says null\./], [{subtitleOutline: 'constructor'}, /is one of/]]) assert.match(read({settings}).error, said, JSON.stringify(settings));
+  for (const more of [{name: ''}, {name: 7}, {version: 2}, {version: ''}, {sheet: '/abs.css'}, {sheet: 'https://x.example/a.css'}, {sheet: '//x.example/a.css'}, {sheet: '../a.css'}, {sheet: 'a/../b.css'}, {sheet: 'a.css?x=1'}, {sheet: ''}, {settings: []}, {settings: 'all'}]) assert.ok(read(more).error, JSON.stringify(more));
+  // The words, the app's own: a setting by its place, a value as the screen says it, `~` as the app's own value where the map
+  // gives one, and a device's setting known as kept on each device.
+  assert.equal(placeOf(SLEEVE_MAP, 'subtitleBackgroundOpacity'), 'Subtitles › Background › Opacity'); assert.equal(placeOf(SLEEVE_MAP, 'd:aiostreams-web-interface-card-previews'), 'Browsing › Posters and grids › Preview the card you rest on');
+  assert.equal(placeOf(SLEEVE_MAP, 'preloadVersions'), undefined); assert.equal(placeOf(SLEEVE_MAP, 'constructor'), undefined);
+  assert.deepEqual([['subtitleBackgroundOpacity', '60'], ['subtitleBackgroundOpacity', '~'], ['subtitleOutline', 'thin'], ['subtitleOutline', '~'], ['subtitleShadow', '1'], ['subtitleShadow', '0'], ['subtitleShadow', '~'], ['heroMode', 'follow'], ['heroMode', '~'],
+    ['d:aiostreams-web-interface-card-previews', 'false'], ['d:aiostreams-web-interface-card-previews', '~'], ['heroMode', 'spin'], ['unknown', 'x']].map(([key, raw]) => wordOf(SLEEVE_MAP, key, raw)),
+    ['60%', '0%', 'Thin', 'Normal', 'On', 'Off', 'Off', 'Follows the selected card', 'Rotates through featured titles', 'Off', 'On', 'spin', 'x']);
+  assert.equal(wordOf(later, 'posterSize', '~'), 'the app’s own', 'no own value on the map: it differs by device');
+  assert.ok(onDevice(SLEEVE_MAP, 'aiostreams-web-interface-card-previews') && onDevice(SLEEVE_MAP, 'd:anything') && !onDevice(SLEEVE_MAP, 'subtitleShadow') && !onDevice(SLEEVE_MAP, 'constructor'));
+  // What goes out (sleeve.ts, settingsOf): AIO Sleeve's for a hub that never chose, none with it off, a saved sleeve's own, none for a
+  // bare stylesheet; a setting a later map dropped is no longer sent. And everyone's document: the sleeve's, then the hub's two
+  // (a sleeve can't take their place), then a server's own over both.
+  assert.equal(settingsOf(undefined), SLEEVE_SETTINGS_PINNED); assert.deepEqual(settingsOf({off: true}), {}); assert.deepEqual(settingsOf({url: 'https://css.example/a.css'}), {});
+  assert.deepEqual(settingsOf({url: 'https://sleeve.example/sleeve.json', name: 'Nightfall', settings: {heroMode: 'corner', 'd:aiostreams-web-interface-card-previews': 'true', posterSize: 'large', 'd:rowZoom': '40'}}), {heroMode: 'corner', 'd:aiostreams-web-interface-card-previews': 'true'});
+  assert.deepEqual(everyoneDoc('aiostreams-web', 'aiostreams-web', {CustomPrefs: {heroMode: 'rotate', theirs: '1'}}, {heroMode: 'corner', subtitleShadow: '1'}).CustomPrefs, {...APP_DEFAULTS, heroMode: 'rotate', subtitleShadow: '1', theirs: '1'});
+  assert.deepEqual(everyoneDoc('aiostreams-web', 'aiostreams-web', null, {autoPlayFirst: '0', 'd:aiostreams-web-interface-trailer-sound': 'true', heroMode: 'corner'}).CustomPrefs, {...APP_DEFAULTS, heroMode: 'corner'});
+  assert.deepEqual(everyoneDoc('aiostreams-web', 'aiostreams-web', {CustomPrefs: {autoPlayFirst: '0'}}).CustomPrefs, {...APP_DEFAULTS, autoPlayFirst: '0'});
+  assert.deepEqual(everyoneDoc('aiostreams-web', 'aiostreams-web', null).CustomPrefs, {...APP_DEFAULTS}); assert.deepEqual(everyoneDoc('other', 'x', null, {heroMode: 'corner'}).CustomPrefs, {});
+});
 /* The same watch carried on (learned:D-MK-2, closed 30 Dec; worker/front.ts, carriedFrom): a sitting that picks up a finish where it kept its
    place is said as picked up again on Activity, never as finished a second time, and the year counts its time and one finish. */
 test('a sitting that picks up a finish where it kept its place is said as picked up again, and the year counts one finish of the film, all its time', async () => {

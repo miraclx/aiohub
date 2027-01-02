@@ -1,8 +1,9 @@
 // The site's own API: managers' accounts, the hub they run, and what an invited person may change about themselves.
 // What reaches the streaming server goes through ./native.
 import {AVATAR_GALLERY_URL, AVATAR_MANIFEST_MAX, AVATAR_SOURCES_MAX, isAvatarUrl} from '../src/avatars';
-import {SHEET_KIND, SHEET_MAX, VERSION as SLEEVE_VERSION, tagOf} from './sleeve';
+import {SHEET_KIND, SHEET_MAX, SLEEVE_MAP, settingsOf as sleeveSettingsOf, VERSION as SLEEVE_VERSION, tagOf} from './sleeve';
 import type {SleeveKept} from './sleeve';
+import {FILE_MAX, sleeveFile} from './sleevefile';
 import {outsideLine} from './sheetcheck';
 import {NO_ANSWER, carry, plan, sendingSince, synced} from './carry';
 import {skip, skippedOf} from './drift';
@@ -2541,42 +2542,72 @@ async function setHostName(env: Env, who: Who, body: Body) {
   forgetHub(who.hub.code);
   return {v: who.hub.version + 1, name};
 }
-/* The sleeve under Hub, General (learned:D-TV-3; sleeve.ts): `look` 'aio-sleeve' (the default: nothing kept), 'off', or 'url' with `url`, an
-   https address of a stylesheet. The address is fetched here, now, and never as an app asks (sleeve.ts, sheetOf): to SHEET_MAX bytes,
-   text/css or text/plain, within 10 s, with no redirects, loading nothing from outside itself (sheetcheck.ts, learned:D-TV-4). A new
-   address that can't be fetched or used is refused with what went wrong and nothing changes. The address in use fetched again (Fetch again) and failing keeps the copy it has, and the hub says so (`failed`).
+/* The sleeve under Hub, General (learned:D-TV-3, D-TV-7; sleeve.ts): `look` 'aio-sleeve' (the default: nothing kept), 'off', or 'url' with
+   `url`, the https address of a sleeve.json or of a stylesheet. The address is fetched here, now, and never as an app asks (sleeve.ts,
+   sheetOf). A sleeve.json (to FILE_MAX bytes) is read by the one reading of it (sleevefile.ts): its name, its version, the settings a
+   sleeve may set, and its sheet, a path beside it on the same host, fetched next. A stylesheet, that one or a bare one: to SHEET_MAX
+   bytes, text/css or text/plain, within 10 s, with no redirects, loading nothing from outside itself (sheetcheck.ts,
+   learned:D-TV-4). A setting a sleeve can't set is left out and said (`left`); a value the app would not take refuses the save. A new
+   address that can't be fetched or used is refused with what went wrong and nothing changes. The address in use fetched again (Fetch
+   again) and failing keeps the copy and the settings it has, and the hub says so (`failed`).
    Written as that one field, and its copy as the hub's own in rows_cache, so nothing else of the hub is touched. */
-const sleeveShown = (kept: SleeveKept | undefined) => ({version: SLEEVE_VERSION, ...(kept?.off ? {off: true} : {}), ...(kept?.url ? {url: kept.url, at: kept.at, size: kept.size, ...(kept.failed ? {failed: kept.failed} : {})} : {})});
+const sleeveShown = (kept: SleeveKept | undefined) => ({version: SLEEVE_VERSION, ...(kept?.off ? {off: true} : {}), ...(kept?.url ? {url: kept.url, at: kept.at, size: kept.size,
+  ...(kept.name ? {own: {name: kept.name, version: kept.version ?? ''}, settings: Object.keys(sleeveSettingsOf(kept)).length} : {}), ...(kept.failed ? {failed: kept.failed} : {})} : {})});
 function sheetAddress(value: unknown) {
   const typed = typeof value === 'string' ? value.trim() : '';
-  if (!typed) bad(400, 'Paste the stylesheet’s address');
+  if (!typed) bad(400, 'Paste the sleeve’s address');
   if (typed.length > 500) bad(400, 'That address is too long');
   let url: URL; try {url = new URL(typed);} catch {return bad(400, 'That isn’t a web address');}
   if (url.protocol !== 'https:' || url.username || url.password || url.port || !url.hostname.includes('.') || /^[\d.]+$/.test(url.hostname) || url.hostname.includes(':')) bad(400, 'Use a public https address');
   return url.href;
 }
-/* A stylesheet fetched from its address: its text, or what went wrong, said for the manager. */
-async function sheetFetched(env: Env, address: string): Promise<{css: string} | {message: string}> {
+/* What an address sends, to SHEET_MAX bytes: its text and its type, or what went wrong, said for the manager. `json`: whether a
+   sleeve.json may answer there, as at the address the manager gave; its sheet's address takes a stylesheet alone. */
+async function sleeveFetched(env: Env, address: string, json: boolean): Promise<{text: string; type: string} | {message: string}> {
   // (STYLES_VIA: the test run's stand-in for every host, read only there.)
   const where = TESTING(env) && env.STYLES_VIA ? (at => `${env.STYLES_VIA}/${at.host}${at.pathname}${at.search}`)(new URL(address)) : address;
-  const res = await fetch(where, {headers: {accept: 'text/css, text/plain;q=0.9', 'user-agent': 'AIOHub/1.0'}, redirect: 'manual', signal: AbortSignal.timeout(10000)}).catch(() => null);
+  const res = await fetch(where, {headers: {accept: json ? 'application/json, text/css, text/plain;q=0.9' : 'text/css, text/plain;q=0.9', 'user-agent': 'AIOHub/1.0'}, redirect: 'manual', signal: AbortSignal.timeout(10000)}).catch(() => null);
   if (!res) return {message: 'Couldn’t reach that address just now.'};
   const drop = () => res.body?.cancel().catch(() => null);
   if (res.status >= 300 && res.status < 400) {await drop(); return {message: 'That address sends the hub on to another one. Use the address it ends at.'};}
   if (!res.ok) {await drop(); return {message: `That address answered with an error (${res.status}).`};}
   const type = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-  if (type !== 'text/css' && type !== 'text/plain') {await drop(); return {message: `That address sends ${type || 'a file with no type'}. The hub takes a stylesheet: text/css or text/plain.`};}
+  if (type !== 'text/css' && type !== 'text/plain' && !(json && type === 'application/json')) {
+    await drop(); return {message: `That address sends ${type || 'a file with no type'}. The hub takes ${json ? 'a sleeve.json, or a stylesheet' : 'a stylesheet'}: text/css or text/plain.`};
+  }
   const body = await capped(res, SHEET_MAX).catch(() => undefined);
   if (body === undefined) return {message: 'Couldn’t reach that address just now.'};
-  if (!body) return {message: `That stylesheet is over ${SHEET_MAX / 1024} KB, more than the hub hands out.`};
-  // A sheet that loads anything from outside it is refused (learned:D-TV-4): it styles the sign-in screen too. Lines as the file has them.
-  const text = new TextDecoder().decode(body), line = outsideLine(text), css = text.trim();
+  if (!body) return {message: `That file is over ${SHEET_MAX / 1024} KB, more than the hub hands out.`};
+  return {text: new TextDecoder().decode(body), type};
+}
+/* A stylesheet as the hub keeps it, or what is wrong with it: one that loads anything from outside it is refused (learned:D-TV-4),
+   as it styles the sign-in screen too. Lines as the file has them. */
+function sheetRead(text: string): {css: string} | {message: string} {
+  const line = outsideLine(text), css = text.trim();
   if (line) return {message: `This stylesheet loads something from another address (line ${line}), so it can’t be used: a look may only use what’s inside it.`};
   return css ? {css} : {message: 'That address sent an empty file.'};
 }
+/* A sleeve fetched from its address: its sheet, and from a sleeve.json its name, its version, its settings as the app keeps them and
+   the names of those left out; or what went wrong. JSON by its type, or sent as plain text and starting as an object does (a host
+   of raw files sends every file as text/plain, and no stylesheet starts with a brace). */
+async function sleeveRead(env: Env, address: string): Promise<{css: string; name?: string; version?: string; settings?: Record<string, string>; left?: string[]} | {message: string}> {
+  const got = await sleeveFetched(env, address, true);
+  if ('message' in got) return got;
+  if (got.type !== 'application/json' && !(got.type === 'text/plain' && /^\uFEFF?\s*\{/.test(got.text))) return sheetRead(got.text);
+  if (new TextEncoder().encode(got.text).byteLength > FILE_MAX) return {message: `That sleeve.json is over ${FILE_MAX / 1024} KB, more than a sleeve’s file holds.`};
+  const file = sleeveFile(got.text, SLEEVE_MAP);
+  if ('error' in file) return {message: file.error};
+  // Its sheet: beside it, on the same host (sleevefile.ts takes a plain path alone; the address is checked as the manager's is).
+  const at = new URL(file.sheet, address);
+  if (at.origin !== new URL(address).origin) return {message: 'A sleeve’s sheet sits on the same host as its sleeve.json.'};
+  const sheet = await sleeveFetched(env, at.href, false);
+  if ('message' in sheet) return {message: `The sleeve’s sheet (${file.sheet}): ${sheet.message}`};
+  const read = sheetRead(sheet.text);
+  return 'message' in read ? read : {css: read.css, name: file.name, version: file.version, settings: file.settings, left: file.left};
+}
 async function setSleeve(env: Env, who: Who, body: Body) {
   const data = JSON.parse(who.hub.data) as HubData, look = body.look, was = data.sleeve;
-  const write = async (kept: SleeveKept | undefined, copy?: string | null) => {
+  const write = async (kept: SleeveKept | undefined, copy?: string | null, left: string[] = []) => {
     const at = now(), hub = who.hub.id;
     await env.DB.batch([
       env.DB.prepare(kept ? "UPDATE hubs SET data = json_set(data, '$.sleeve', json(?)), version = version + 1 WHERE id = ?" : "UPDATE hubs SET data = json_remove(data, '$.sleeve'), version = version + 1 WHERE id = ?").bind(...(kept ? [JSON.stringify(kept), hub] : [hub])),
@@ -2585,14 +2616,17 @@ async function setSleeve(env: Env, who: Who, body: Body) {
         : [env.DB.prepare('INSERT INTO rows_cache (hub, person, kind, at, items) VALUES (?, ?, ?, ?, ?) ON CONFLICT (hub, person, kind) DO UPDATE SET at = excluded.at, items = excluded.items').bind(hub, HUB_OWNER, SHEET_KIND, at, copy)]),
     ]);
     forgetHub(who.hub.code);
-    return {v: who.hub.version + 1, sleeve: sleeveShown(kept)};
+    return {v: who.hub.version + 1, sleeve: sleeveShown(kept), ...(left.length ? {left} : {})};
   };
   if (look === 'aio-sleeve') return await write(undefined, null);
   if (look === 'off') return await write({off: true}, null);
   if (look !== 'url') bad(400, 'Choose AIO Sleeve, Off, or an address');
-  const address = sheetAddress(body.url), got = await sheetFetched(env, address);
-  if ('css' in got) return await write({url: address, at: now(), size: new TextEncoder().encode(got.css).byteLength, tag: tagOf(got.css)}, got.css);
-  // The address in use, fetched again: its copy goes on, and the page says this fetch failed. Another address: nothing changes.
+  const address = sheetAddress(body.url), got = await sleeveRead(env, address);
+  if ('css' in got) {
+    return await write({url: address, at: now(), size: new TextEncoder().encode(got.css).byteLength, tag: tagOf(got.css),
+      ...(got.name ? {name: got.name, version: got.version, settings: got.settings} : {})}, got.css, got.left);
+  }
+  // The address in use, fetched again: its copy and its settings go on, and the page says this fetch failed. Another address: nothing changes.
   if (was?.url === address && !was.off) return await write({...was, failed: {at: now(), message: got.message}});
   return bad(400, got.message);
 }

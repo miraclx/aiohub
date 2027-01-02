@@ -49,7 +49,7 @@ import {lastPlay, lastPlayNote, openedNote, pinTriesNote, signedInNote} from './
 import {ZONE, clockIn, knownZone} from './year';
 import {everyoneAsked, everyoneDoc, everyoneOf, withEveryone} from './appdefaults';
 import {APP_ACTIVITY, APP_CLEAR, APP_EXPORT, APP_HISTORY, activity, exported, forgetCounts, nobodys, ownAsked, pages} from './appactivity';
-import {INFO, SHEET_KIND, dressed, sheetOf} from './sleeve';
+import {INFO, SHEET_KIND, dressed, settingsOf, sheetOf} from './sleeve';
 import type {SleeveKept} from './sleeve';
 // (The most titles one Remove from history takes: each is Not me's work for every play of it.)
 const CLEAR_AT_ONCE = 100;
@@ -120,7 +120,8 @@ interface Seat {setup: string; limit: number; cap: number; hub: string; person: 
 // setup is kept ready on each but the one it is on (readyFor). The one in use too, as what a running copy read may be a switch old.
 // down: the hub's maintenance switch, until when (down.ts), as this copy last read the hub.
 // sheet: the sleeve the hub hands out with server info (sleeve.ts, sheetOf), null for none.
-interface Found {id: string; up: string; at: number; pictures: string; name: string; homes: string[]; down: number; sheet: {css: string; tag: string} | null}
+// settings: the app settings that sleeve sets, as the app keeps them (sleeve.ts, settingsOf), for everyone's document.
+interface Found {id: string; up: string; at: number; pictures: string; name: string; homes: string[]; down: number; sheet: {css: string; tag: string} | null; settings: Readonly<Record<string, string>>}
 const hubs = new Map<string, Found>(), seats = new Map<string, Seat>();
 /* A person's top-level libraries on their own server, asked for once and kept ten minutes per running copy. Asked before the app's own
    request goes (a watched list under one of them, below), so given LIBRARIES_WAIT at most: a server that says nothing leaves the request
@@ -221,7 +222,7 @@ async function readHub(env: Env, code: string): Promise<Found | null> {
   const data = JSON.parse(row.data) as {hostUrl?: string; metaUrl?: string; serverName?: string; homesAlso?: {url?: string}[]; sleeve?: SleeveKept}, home = await unseal<{uuid: string; at?: string}>(env, `${row.id}/#hub/catalogs`, row.value);
   const pictures = home ? `${home.at ?? data.metaUrl ?? env.AIOM_ORIGIN}/jellyfin/${home.uuid}` : '';
   const also = (data.homesAlso ?? []).map(one => String(one.url ?? '')).filter(Boolean), homes = also.length ? [...new Set([data.metaUrl || env.AIOM_ORIGIN || '', ...also].filter(Boolean))] : [];
-  const found = {id: row.id, up: data.hostUrl || env.UP_ORIGIN, at: Date.now(), pictures, name: data.serverName || DEFAULT_NAME, homes, down: row.down ?? 0, sheet: sheetOf(data.sleeve, row.sheet)};
+  const found = {id: row.id, up: data.hostUrl || env.UP_ORIGIN, at: Date.now(), pictures, name: data.serverName || DEFAULT_NAME, homes, down: row.down ?? 0, sheet: sheetOf(data.sleeve, row.sheet), settings: settingsOf(data.sleeve)};
   hubs.set(code, found); return found;
 }
 /* Signs in to AIOStreams as this person and keeps the answer, so it happens once and not on every app sign-in. */
@@ -688,7 +689,7 @@ function merge(parts: [number, number][]) {
 }
 const asPerson = (seat: Seat) => `MediaBrowser Client="AIOHub", Device="AIOHub", DeviceId="hub-${seat.jf}", Version="1", Token="${seat.up}"`;
 /* AIOStreams' own everyone document of an app's settings (appdefaults.ts), for someone on its server: read as them, within
-   EVERYONE_WAIT; null with none (their own setup keeps no such document), or when it does not answer in time, so the hub's four answer
+   EVERYONE_WAIT; null with none (their own setup keeps no such document), or when it does not answer in time, so the hub's own answer
    alone. */
 const EVERYONE_WAIT = 2500;
 async function keptEveryone(seat: Seat, prefsId: string, client: string): Promise<unknown> {
@@ -3236,12 +3237,13 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
     }
     if (now() - seat.seen > SEEN_EVERY) {const where = whereOf(request, env); seat.seen = now(); ctx.waitUntil(logged('seen', env.DB.prepare('UPDATE devices SET seen = ?, place = ?, net = ? WHERE id = ? AND hub = ?').bind(seat.seen, where.place, where.net, id, hub).run()));}
     // The defaults every AIOStreams app starts with (appdefaults.ts; learned:D-PL-2): the document of the hub's everyone id, answered
-    // here and never asked of their own setup (which would answer, and keep, theirs); on AIOStreams' own server, its own everyone
-    // document laid over the hub's (keptEveryone). Read only: a write to it is refused, as AIOStreams refuses anyone but its owner.
+    // here and never asked of their own setup (which would answer, and keep, theirs): the hub's two, then the settings of the hub's
+    // sleeve as this copy last read the hub (learned:D-TV-7); on AIOStreams' own server, its own everyone document laid over both
+    // (keptEveryone). Read only: a write to it is refused, as AIOStreams refuses anyone but its owner.
     if (lower.startsWith('/displaypreferences/') && everyoneAsked(url, lower, await everyoneOf(hub))) {
       if (!reading) return json(403, {Message: 'Everyone’s settings here are the hub’s. Change your own in the app.'});
       const prefsId = /^\/displaypreferences\/([\w.-]{1,80})$/i.exec(path)?.[1] ?? '', client = url.searchParams.get('client') ?? url.searchParams.get('Client') ?? '';
-      return json(200, everyoneDoc(prefsId, client, prefsId ? await keptEveryone(seat, prefsId, client) : null));
+      return json(200, everyoneDoc(prefsId, client, prefsId ? await keptEveryone(seat, prefsId, client) : null, found.settings));
     }
     // An AIOStreams app's Activity: answered here from the hub's own history, theirs alone (appactivity.ts; learned:D-AC-6), whichever server
     // serves them, and Remove from history the same way (Clear with titles named: learned:D-AC-7). Anything else of AIOStreams' people and

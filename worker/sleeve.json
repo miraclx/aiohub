@@ -1,0 +1,12 @@
+{
+  "name": "AIO Sleeve",
+  "version": "1.1.0",
+  "sheet": "sleeve.css",
+  "settings": {
+    "heroMode": "follow",
+    "aiostreams-web-interface-card-previews": false,
+    "subtitleBackgroundOpacity": 70,
+    "subtitleOutline": "none",
+    "subtitleShadow": true
+  }
+}

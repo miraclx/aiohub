@@ -1,5 +1,5 @@
-/* aio-sleeve v1.0.6-rc.6: tv.css from github.com/miraclx/aio-sleeve, pinned. Changed only by scripts/sleeve-pull.mjs (npm run sleeve:pull <tag>). */
-/* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
+/* aio-sleeve v1.1.0-rc.1: sleeve.css from github.com/miraclx/aio-sleeve, pinned. Changed only by scripts/sleeve-pull.mjs (npm run sleeve:pull <tag>). */
+/* AIO Sleeve: a look for the AIOStreams app on TVs. One file, used as a whole.
    An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
    server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
    "Use this server's CSS" is on (the default). (Settings > Theme > Custom CSS holds 20,000 characters, too few for this
@@ -75,6 +75,30 @@ html[data-tv] {
    most of all in 70% grey. tvOS sets its body text in medium for the same reason. Bolder words keep their own weight. */
 html[data-tv] body {
   font-weight: 500;
+}
+/* The same stroke on a Mac as on a TV: macOS thickens words on screen (Safari's engine and Chrome both), so the Mac app
+   drew every word about a weight heavier than the TVs, the iPhone and the Apple TV (the apps' own renderer) and Android's
+   WebView, which don't. Drawn without the thickening, a Mac's words match theirs. Nothing changes elsewhere. */
+html[data-tv] {
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Words the app cuts after a set number of lines (a summary, a track's "Forced" or "SDH") end the same way in every engine. The
+   app cuts them with -webkit-line-clamp in a -webkit-box, which the AIOStreams apps' own renderer doesn't know: there an
+   episode's summary ran on in full, and a track's detail sat on the same line as its name ("French · ForcedForced"). The
+   standard line-clamp cuts them there, with the same ellipsis at the end of the last line; and a span the app cuts is a block
+   of its own there, as the -webkit-box makes it in Chrome and Safari (the second display is one only they know). (Utility
+   classes: the cut has no hook.) */
+html[data-tv] .line-clamp-1 { line-clamp: 1; }
+html[data-tv] .line-clamp-2 { line-clamp: 2; }
+html[data-tv] .line-clamp-3 { line-clamp: 3; }
+html[data-tv] .line-clamp-4 { line-clamp: 4; }
+@media (min-width: 640px) {
+  html[data-tv] .sm\:line-clamp-3 { line-clamp: 3; }
+}
+html[data-tv] span:is(.line-clamp-1, .line-clamp-2, .line-clamp-3, .line-clamp-4) {
+  display: block;
+  display: -webkit-box;
 }
 
 /* ---------- Heavy effects off ---------- */
@@ -245,6 +269,7 @@ html[data-tv] [data-ui="hero-overview"] {
   color: rgb(255 255 255 / 0.8);
   display: -webkit-box;
   -webkit-line-clamp: 3;
+  line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -286,6 +311,7 @@ html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-title"] {
   font-size: 2.25rem;
   line-height: 1.2;
   -webkit-line-clamp: 1;
+  line-clamp: 1;
 }
 html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-meta"] {
   flex-wrap: nowrap;
@@ -296,6 +322,7 @@ html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-meta"] {
 }
 html[data-tv] [data-ui="hero"]:not(:focus-within) [data-ui="hero-overview"] {
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   height: auto !important;
   max-height: 3.5rem;
   max-width: 39.25rem;
@@ -1114,10 +1141,22 @@ html[data-tv] [data-page="search"] [data-ui="page-body"] > :is([data-ui="search-
   grid-column: 2;
   grid-row: 1 / 7;
 }
-/* The app's arrows treat a sticky box as a column of its own, as they do the side menu: Left from any row of results
-   then lands on the field or the suggestion level with it, instead of stopping. With no offset set, nothing sticks. */
+/* The left column stays put while the results scroll: each of its boxes sticks where it sits, the title at the page's
+   top padding, the field under it and the suggestions or recent searches under that (row gap 1.5rem). The app's
+   arrows treat a sticky box as a column of its own, as they do the side menu, and only one on screen: Left from any
+   row of results lands on the field or the suggestion level with it. A column that scrolled away with the page would
+   be passed over for the side menu. The z-index is for the AIOStreams renderer (TVs, Apple TV): it paints a sticky
+   box where it sticks only when the box has one, and otherwise draws it scrolled away while measuring it in place. */
 html[data-tv] [data-page="search"] [data-ui="page-body"] > :not([data-ui="search-results"]):not(p) {
   position: sticky;
+  top: 2.5rem;
+  z-index: 1;
+}
+html[data-tv] [data-page="search"] [data-ui="page-body"] > :not([data-ui="search-results"]):not(p):nth-child(2) {
+  top: 6.25rem;
+}
+html[data-tv] [data-page="search"] [data-ui="page-body"] > :not([data-ui="search-results"]):not(p):nth-child(n+3) {
+  top: 11.25rem;
 }
 /* "Nothing found" at body size. */
 html[data-tv] [data-page="search"] [data-ui="page-body"] > p {
@@ -1131,6 +1170,14 @@ html[data-tv][data-pointer-focus] [data-page="search"] [data-ui="search-input"]:
 }
 html[data-tv] [data-page="search"] [data-ui="search-input"]::placeholder {
   color: var(--muted);
+}
+/* A search field's clear button is the engine's own: a white cross in Chrome, a grey circled cross in Safari's engine
+   (the Mac app), nothing in the AIOStreams apps' own renderer. A remote can't reach it (it sits inside the field; the
+   keyboard's delete clears the words), so it goes everywhere: Search, the settings' search and a list's filter alike. */
+html[data-tv] input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  display: none;
 }
 /* Suggestions and recent searches: a column of TV-sized rows under the field, four of them above the keyboard. Plain
    at rest, since a grey pill would read as chosen (TV audit, 31 Dec); in focus, white like every control. They are
@@ -1311,7 +1358,7 @@ html[data-tv] [data-ui="tv-rail"] [data-ui="nav-item"][data-name="account"] + di
 
 /* A PIN reads as a PIN (owner, 31 Dec): four rings to start, each digit filling the next, and a longer PIN adding dots
    up to the app's 12, centred under its name. The app's only password fields that take digits are the PIN on "Who's
-   watching" and on the sign-in page. Every character in the field is drawn by the sheet's own tiny font, "AIO TV PIN"
+   watching" and on the sign-in page. Every character in the field is drawn by the sheet's own tiny font, "AIO Sleeve PIN"
    (364 bytes, inside the sheet, so nothing loads from outside): one filled circle for each digit and for the dots a
    browser draws in a password, the same size as a ring and centred on the line. So a dot fills its ring exactly
    whatever the TV's own fonts are, and a digit a TV shows for a moment as you type (Android's password echo) is a dot
@@ -1329,7 +1376,7 @@ html[data-tv] [data-ui="tv-rail"] [data-ui="nav-item"][data-name="account"] + di
    line or frame: dots and rings are grey when focus is elsewhere (Continue, Back) and white on the field (owner, 31
    Dec). The grey is solid, not see-through, so a grey dot hides its grey ring too. */
 @font-face {
-  font-family: "AIO TV PIN";
+  font-family: "AIO Sleeve PIN";
   font-weight: 100 900;
   font-display: block;
   src: url(data:font/woff2;base64,d09GMgABAAAAAAFsAAoAAAAAAtAAAAElAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAABmAAaAo4TgE2AiQDBgsGAAQgBWkHKhsoAgCeh7Exs+mdKNDF0O7mjwfx8P3a79y3i8p0k0Qyi2rVtX+mE/LWSGRIMP1T+Wa7cQGluyuBvzzBjFdBONLdVQEuufi+W0a7G50bHK+wwC7DgLRk+0AvtlA81A3vhy+jMGqXK/J0GFuVXOgSQdcCmU+oZKTfo/zfSJRt2eoCCRk6ZQKdcrtoVCvJjZjsYk7ZKxWMGJ0QVT75ukWgHkBoHhLIEWhFGyAHRGvT+9wLY+ZQafbGOf8NooAK6j6BQPDdKr2l/tVm2S/8aHXUispLmA9kEgj2AdOhQhEmgERApEMUAkmrAAkoNyZAqKfHSY16mcjrhE5toKRZ/+LSRtfuftfm0voFqh9YtGRDl137umxasm7bmQtvbh15lsiTp3Dj9OEVAA==) format("woff2");
@@ -1351,7 +1398,7 @@ html[data-tv] input[type="password"][inputmode="numeric"] {
   border-radius: 0;
   box-shadow: none;
   --tv-pin: rgb(136 136 136);
-  font: 700 min(2.75rem, 3.85vw)/1 "AIO TV PIN", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  font: 700 min(2.75rem, 3.85vw)/1 "AIO Sleeve PIN", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   font-synthesis: none;
   letter-spacing: 1ch;
   color: var(--tv-pin);
@@ -1541,4 +1588,13 @@ html[data-tv] [data-ui="tv-rail"]:focus-within [data-ui="nav-item"][aria-current
    page to the place you were on. Folding the menu still fades the grey circle in. */
 html[data-tv] [data-ui="tv-rail"]:focus-within [data-ui="nav-item"] {
   transition: none;
+}
+
+/* Live TV's programme name is cut to one line on a short screen (1280x720 is one) and to two elsewhere. The AIOStreams
+   apps' own renderer reads only the standard property, so it gets the one-line cut here too, beside the phone look's
+   two-line one; without it, a TV showed two lines where Chrome and the Mac app show one. */
+@media (max-height: 52rem) {
+  html[data-tv] .\[\@media\(max-height\:52rem\)\]\:line-clamp-1 {
+    line-clamp: 1;
+  }
 }

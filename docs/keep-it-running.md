@@ -131,19 +131,29 @@ removes your passkeys and signs you out everywhere else.
 
 ## The sleeve
 
-<img src="images/sleeve.png" width="300" align="right" alt="Sleeve under Hub, General on a phone: AIO Sleeve switched on, with the release it has, made for remotes, and See it">
+<img src="images/sleeve.png" width="300" align="right" alt="Sleeve under Hub, General on a phone: AIO Sleeve switched on, with the release it has, tailored to your screen, and See it">
 
-Under **Hub → General → Sleeve**, every hub starts with **AIO Sleeve** switched on: the look the AIOStreams apps wear on a TV
-([On a TV](apps.md#on-a-tv)). The page names the release your hub has, with **See it** for its own page. Your hub carries a copy of
-one release, and a newer one reaches your TVs with the hub’s next update.
+Under **Hub → General → Sleeve**, every hub starts with **AIO Sleeve** switched on: how the AIOStreams apps signed in to your
+hub look ([On a TV](apps.md#on-a-tv)). The page names the release your hub has, with **See it** for its own page. Your hub
+carries a copy of one release, and a newer one reaches your apps with the hub’s next update.
 
-Switch it off and the TVs show the app’s own look, or take a **stylesheet of your own**: paste the https address of a CSS file, up
-to 100 KB, and the hub fetches it as you save it, then hands that copy to every app. The sleeve also dresses the app’s sign-in
-screen, so everything it uses has to be inside it, pictures and fonts as `data:` addresses; a sheet that loads anything from
-another address is turned away, with the line that does it. Changed the file? **Fetch again** brings the change in. If a fetch
-fails, the hub keeps handing out the last copy that worked, and the page says so. **Remove** goes back to the app’s own look.
+A sleeve is a stylesheet plus the few app settings that finish its look, such as the box behind subtitles.
+[What it sets](https://aio-sleeve.miraclx.workers.dev/#what-it-sets) lists AIO Sleeve’s. They come and go with the sleeve, and
+each person’s own choice in the app wins over them.
 
-Whatever you choose, TVs show it within about five minutes.
+Switch it off and the apps show their own look. Then you can hand out **A sleeve of your own**: paste the https address of its
+`sleeve.json`, and the hub reads it as you save it, then hands its sheet and its settings to every app.
+[Make your own](https://aio-sleeve.miraclx.workers.dev/#make-your-own) shows the file. A stylesheet’s address works too, with no
+settings.
+
+- The hub takes the settings that are about how the app looks. Any other is left out, and the page names it as you save.
+- The sheet can be up to 100 KB. It also dresses the app’s sign-in screen, so everything it uses has to be inside it, pictures
+  and fonts as `data:` addresses. A sheet that loads anything from another address is turned away, with the line that does it.
+- Changed the files? **Fetch again** brings the change in. If that fails, the hub keeps handing out the last copy that worked,
+  and the page says so.
+- **Remove** goes back to the app’s own look.
+
+Whatever you choose, apps show the sheet within about five minutes, and take its settings the next time they open.
 
 <br clear="right">
 

@@ -2870,20 +2870,22 @@ assert.deepEqual(await owner.locator('main h2').allTextContents(), ['Name', 'Ava
   await owner.waitForFunction(() => document.querySelector('input[aria-label="Server name"]').value === 'AIOHub');
   for (let tries = 0; (await stateOf(owner)).serverName !== ''; tries++) {assert.ok(tries < 100, 'stored empty again'); await owner.waitForTimeout(100);}
 }
-// The sleeve (learned:D-TV-3): AIO Sleeve's switch, on with its version named and its page linked, until it is changed; off saves at once,
+// The sleeve (learned:D-TV-3, D-TV-7): AIO Sleeve's switch, on with its version named and its page linked, until it is changed; off saves at once,
 // as the app's own look, and shows the address field, where nothing is saved until an address has been fetched; the reset beside the
 // heading goes back to AIO Sleeve.
 {
   const section = owner.locator('section.sleeve'), reset = section.getByRole('button', {name: 'Reset Sleeve to default'}), aio = section.getByRole('switch', {name: 'AIO Sleeve', exact: true});
   const look = async () => (await stateOf(owner)).sleeve;
-  assert.equal(await aio.getAttribute('aria-checked'), 'true'); await section.getByText(/^v\d+\.\d+\.\d+\S*, made for remotes\./).waitFor(); assert.equal(await reset.count(), 0);
-  assert.equal(await section.getByRole('link', {name: 'See AIO Sleeve, on its own page'}).getAttribute('href'), 'https://aio-sleeve.miraclx.workers.dev'); assert.equal(await section.getByLabel('Stylesheet address').count(), 0);
+  assert.equal(await aio.getAttribute('aria-checked'), 'true'); await section.getByText(/^v\d+\.\d+\.\d+\S* · Tailored to your screen\./).waitFor(); assert.equal(await reset.count(), 0);
+  assert.equal(await section.getByRole('link', {name: 'See AIO Sleeve, on its own page'}).getAttribute('href'), 'https://aio-sleeve.miraclx.workers.dev'); assert.equal(await section.getByLabel('Sleeve address').count(), 0);
   await aio.click(); await toast(owner).filter({hasText: 'The sleeve is off'}).waitFor(); await reset.waitFor();
   for (let tries = 0; !(await look()).off; tries++) {assert.ok(tries < 100, 'saved as off'); await owner.waitForTimeout(100);}
-  await section.getByLabel('Stylesheet address').waitFor(); await section.getByText('Leave it empty for the app’s own look.').waitFor(); assert.equal(await section.getByRole('button', {name: 'Remove'}).count(), 0, 'nothing to remove before an address is fetched');
+  await section.getByLabel('Sleeve address').waitFor(); await section.getByText('A sleeve of your own', {exact: true}).waitFor(); assert.equal(await section.getByRole('link', {name: 'sleeve.json'}).getAttribute('href'), 'https://aio-sleeve.miraclx.workers.dev/#make-your-own'); assert.equal(await section.getByLabel('Sleeve address').getAttribute('placeholder'), 'https://example.com/sleeve.json');
+  // (Nothing in the section says what a sleeve sets: its own page does.)
+  assert.doesNotMatch(await section.innerText(), /subtitle|banner|poster/i); assert.equal(await section.getByRole('button', {name: 'Remove'}).count(), 0, 'nothing to remove before an address is fetched');
   await reset.click(); await toast(owner).filter({hasText: 'the default'}).waitFor(); await reset.waitFor({state: 'detached'});
   for (let tries = 0; (await look()).off; tries++) {assert.ok(tries < 100, 'back to AIO Sleeve'); await owner.waitForTimeout(100);}
-  assert.equal(await aio.getAttribute('aria-checked'), 'true'); await section.getByLabel('Stylesheet address').waitFor({state: 'detached'});
+  assert.equal(await aio.getAttribute('aria-checked'), 'true'); await section.getByLabel('Sleeve address').waitFor({state: 'detached'});
 }
 // Avatar packs (learned:D-PX-2, D-PX-3): each source named as the Picture sheet names it, by its manifest's own name, else its host (no
 // name of its own for the default gallery); reordered by the grip, as every list on the site is (here from the keyboard), with no up or

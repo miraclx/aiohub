@@ -200,18 +200,30 @@ was last turned on, so one left on never keeps the hub down for good. How it wor
 
 AIO Sleeve, the look the AIOStreams apps wear on a hub, lives in its own repository, [aio-sleeve](https://github.com/miraclx/aio-sleeve),
 with its design write-up and the daily check that says when an AIOStreams release breaks part of it. The hub builds in a pinned copy
-of one released version, `worker/sleeve.css`, whose first line names it. Nothing is fetched while the hub runs.
+of one released version: `worker/sleeve.css`, its sheet, whose first line names the version; `worker/sleeve.json`, its
+`sleeve.json`, which lists the app settings the sleeve sets; and `worker/sleeve-settings.json`, its `settings.json`, the map of
+what any sleeve may set, in the app's own words. Nothing is fetched while the hub runs.
 
-To change the look, change it in aio-sleeve and release a new version there. Then bring it in here and ship:
+To change the sleeve, change it in aio-sleeve and release a new version there. Then bring it in here and ship:
 
 ```sh
-npm run sleeve:pull v1.0.1   # writes worker/sleeve.css from that aio-sleeve tag, and says which version it replaced
+npm run sleeve:pull v1.1.0   # writes worker/sleeve.css, worker/sleeve.json and worker/sleeve-settings.json from that aio-sleeve tag, and says which version it replaced
 npm test                     # then commit and deploy, as any change
 ```
 
+All three come from the one tag. The pull refuses a tag with no `sleeve.json` or `settings.json`, one whose file names another
+version, a map or a file the hub's reading refuses (`worker/sleevefile.ts`, the same reading a manager's address gets), and a
+`sleeve.json` that sets anything off that tag's map. The hub keeps no list of settings of its own: to let a sleeve set another,
+add it to `settings.json` in aio-sleeve, where the daily check holds its words to the app. A version to
+try first is pinned from a working copy: `npm run sleeve:pull v1.1.0-rc.1 -- --from ../aio-sleeve` (learned:D-TV-5).
+
+The sleeve's settings go out in everyone's document (`worker/appdefaults.ts`, everyoneDoc), with the hub's own two laid after
+them, and under each person's own choice. learned:D-TV-7.
+
 Every app on a hub that uses AIO Sleeve has the new version within about five minutes of the deploy: the sheet goes out with its
-version and a tag made from its content. AIO Sleeve is every hub's default; each hub's manager can turn it off or use a stylesheet
-from an address instead, under Hub, General, Sleeve (`worker/api.ts`, setSleeve). learned:D-TV-3.
+version and a tag made from its content. AIO Sleeve is every hub's default; each hub's manager can turn it off or use a sleeve
+from an address instead (a `sleeve.json`'s, or a stylesheet's), under Hub, General, Sleeve (`worker/api.ts`, setSleeve).
+learned:D-TV-3.
 
 ## Tables no longer used
 

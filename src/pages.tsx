@@ -2388,22 +2388,28 @@ function AvatarPacks({hub, update, toast}: {hub: Hub; update: PageProps['update'
       </AddRow>}
   </section>;
 }
-/* The sleeve (learned:D-TV-3; worker/api.ts, setSleeve): one switch, AIO Sleeve, on by default, at the version this hub was last updated
-   with. Off, a stylesheet of your own from its address, or with none the app's own look (stored as off). The switch saves as it is
-   turned; an address saves once it has been fetched, which the hub does then and on Fetch again, never as apps ask. A Fetch again that
-   fails keeps the copy before it, and says so here. Leaving an address, by the switch or Remove, can be undone: it is fetched again.
-   The reset beside the heading goes back to AIO Sleeve, as any hub setting's does. */
+/* The sleeve (learned:D-TV-3, D-TV-7; worker/api.ts, setSleeve): one switch, AIO Sleeve, on by default, at the version this hub was last
+   updated with. Off, a sleeve of your own from its address (a sleeve.json's, or a stylesheet's), or with none the app's own look
+   (stored as off). The switch saves as it is turned; an address saves once it has been read, which the hub does then and on Fetch
+   again, never as apps ask. A saved one is a row of its own, named as an avatar source is: by what its file says, else by its host.
+   A Fetch again that fails keeps the copy before it, and says so here. Leaving an address, by the switch or Remove, can be undone:
+   it is fetched again. The reset beside the heading goes back to AIO Sleeve, as any hub setting's does. Nothing here says what a
+   sleeve sets: its own page does (owner, 2 Jan 2027: "let the sleeve talk about itself"). */
 const SLEEVE_PAGE = 'https://aio-sleeve.miraclx.workers.dev';
 type SleeveChoice = 'aio-sleeve' | 'off' | 'url';
+type SleeveShown = NonNullable<Hub['sleeve']>;
 const sizeOf = (bytes = 0) => bytes < 1024 ? `${bytes} bytes` : `${Math.round(bytes / 1024)} KB`;
 const fetchedAt = (seconds = 0) => new Date(seconds * 1000).toLocaleString(undefined, {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'});
+// A saved sleeve's name: what its sleeve.json says, with its version, else its address's host.
+const sleeveName = (kept: SleeveShown) => kept.own ? `${kept.own.name} ${kept.own.version}`.trim() : sleeveHost(kept.url ?? '');
+const sleeveHost = (address: string) => {try {return new URL(address).hostname.replace(/^www\./, '');} catch {return address;}};
 function Sleeve({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const kept = hub.sleeve ?? {version: ''}, saved: SleeveChoice = kept.url ? 'url' : kept.off ? 'off' : 'aio-sleeve', aio = `AIO Sleeve${kept.version ? ` ${kept.version}` : ''}`;
   const [on, setOn] = useState(saved === 'aio-sleeve'), [draft, setDraft] = useState(kept.url ?? ''), [busy, setBusy] = useState(false);
   // (The field follows the saved address alone, so an address typed as the switch's own save comes back is kept.)
   useEffect(() => setOn(saved === 'aio-sleeve'), [saved]); useEffect(() => setDraft(kept.url ?? ''), [kept.url]);
-  const send = (look: SleeveChoice, url?: string) => live.call<{sleeve: NonNullable<Hub['sleeve']>}>('PUT', '/api/hub/sleeve', {look, ...(url ? {url} : {})});
-  const soon = 'TVs show it within about five minutes.';
+  const send = (look: SleeveChoice, url?: string) => live.call<{sleeve: SleeveShown; left?: string[]}>('PUT', '/api/hub/sleeve', {look, ...(url ? {url} : {})});
+  const soon = 'Apps show it within about five minutes.', own = 'Apps show their own look within about five minutes.';
   // Leaving an address can be undone: it is fetched again.
   const choose = (look: SleeveChoice, note: string) => {
     const was = kept.url; setBusy(true); setOn(look === 'aio-sleeve');
@@ -2412,29 +2418,29 @@ function Sleeve({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
   const fetchFrom = (address: string, again: boolean) => {
     setBusy(true);
     void send('url', address).then(got => {
-      const now = got.sleeve;
+      const now = got.sleeve, sets = now.settings ? `, ${now.settings} setting${now.settings === 1 ? '' : 's'}` : '';
       if (again && now.failed) toast(`Couldn’t fetch it: ${now.failed.message}`, true);
-      else toast(`${again ? 'Fetched again' : 'Fetched'}: ${sizeOf(now.size)}. ${soon}`);
+      else toast(`${again ? 'Fetched again' : 'Saved'}: ${sleeveName(now)}, ${sizeOf(now.size)}${sets}.${got.left?.length ? ` Left out: ${got.left.join(', ')}.` : ''}`);
       return live.reload();
     }, fail(toast)).finally(() => setBusy(false));
   };
   const typed = draft.trim(), changed = !!typed && typed !== (kept.url ?? '');
   return <section className="sleeve">
     <div className="section-head"><div><h2>Sleeve<FromPill title="Sleeve" scope={{level: 'hub', names: {hub: '', group: ''}}} changed={saved !== 'aio-sleeve'} onReset={() => choose('aio-sleeve', `Back to ${aio}, the default. ${soon}`)}/></h2>
-      <p className="muted">How the AIOStreams apps look on a TV signed in to this hub, sign-in screens included. Each person can pick their own in the app, under Settings → Theme.</p></div></div>
+      <p className="muted">How the AIOStreams apps signed in to this hub look. Each person can change theirs in the app.</p></div></div>
     <div className="card settings">
-      <Setting title="AIO Sleeve" hint={<>{kept.version ? `${kept.version}, made` : 'Made'} for remotes. <a className="link" href={SLEEVE_PAGE} target="_blank" rel="noreferrer" aria-label="See AIO Sleeve, on its own page">See it ↗</a></>}>
-        <Switch checked={on} disabled={busy} label="AIO Sleeve" onChange={value => choose(value ? 'aio-sleeve' : 'off', value ? `${aio} is back on. ${soon}` : `The sleeve is off: TVs show the app’s own look within about five minutes.`)}/>
+      <Setting title="AIO Sleeve" hint={<>{kept.version ? `${kept.version} · ` : ''}Tailored to your screen. <a className="link" href={SLEEVE_PAGE} target="_blank" rel="noreferrer" aria-label="See AIO Sleeve, on its own page">See it ↗</a></>}>
+        <Switch checked={on} disabled={busy} label="AIO Sleeve" onChange={value => choose(value ? 'aio-sleeve' : 'off', value ? `${aio} is back on. ${soon}` : `The sleeve is off. ${own}`)}/>
       </Setting>
-      {!on && <Setting column title="A stylesheet of your own" hint="Leave it empty for the app’s own look.">
+      {!on && <Setting column title="A sleeve of your own" hint={<>An https <a className="link" href={`${SLEEVE_PAGE}/#make-your-own`} target="_blank" rel="noreferrer"><code>sleeve.json</code></a> address, or a stylesheet’s. It’s read when you save it, to check what it holds.</>}>
         <form className="field-row" onSubmit={event => {event.preventDefault(); if (changed && !busy) fetchFrom(typed, false);}}>
-          <input type="text" inputMode="url" aria-label="Stylesheet address" placeholder="https://example.com/sleeve.css" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={draft} onChange={event => setDraft(event.target.value)}/>
-          {changed && <button className="ghost small" disabled={busy}>{busy ? 'Fetching…' : 'Save'}</button>}
+          <input type="text" inputMode="url" aria-label="Sleeve address" placeholder="https://example.com/sleeve.json" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={draft} onChange={event => setDraft(event.target.value)}/>
+          {changed && <button className="ghost small" disabled={busy}>{busy ? 'Reading…' : 'Save'}</button>}
         </form>
       </Setting>}
-      {!on && kept.url && <Setting title="Fetched" hint={<>{fetchedAt(kept.at)} · {sizeOf(kept.size)}{kept.failed && <span className="warn sleeve-failed"> The last try, {fetchedAt(kept.failed.at)}, didn’t work: {kept.failed.message} TVs keep the copy from {fetchedAt(kept.at)}.</span>}</>}>
-        <div className="row-actions"><button type="button" className="ghost small" disabled={busy} onClick={() => fetchFrom(kept.url!, true)}>{busy ? 'Fetching…' : 'Fetch again'}</button>
-          <button type="button" className="ghost small" disabled={busy} onClick={() => choose('off', `Stylesheet removed: TVs show the app’s own look within about five minutes.`)}>Remove</button></div>
+      {!on && kept.url && <Setting title={sleeveName(kept)} hint={<>Read {fetchedAt(kept.at)} · {sizeOf(kept.size)}{kept.failed && <span className="warn sleeve-failed"> The last try, {fetchedAt(kept.failed.at)}, didn’t work: {kept.failed.message} Apps keep the copy from {fetchedAt(kept.at)}.</span>}</>}>
+        <div className="row-actions"><button type="button" className="ghost small" disabled={busy} onClick={() => fetchFrom(kept.url!, true)}>{busy ? 'Reading…' : 'Fetch again'}</button>
+          <button type="button" className="ghost small" disabled={busy} onClick={() => choose('off', `The sleeve is removed. ${own}`)}>Remove</button></div>
       </Setting>}
     </div>
   </section>;

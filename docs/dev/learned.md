@@ -2915,6 +2915,12 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
 - Cost: one more request from an AIOStreams app each time it loads a person's settings (as it opens, or a profile is picked): its read
   of everyone's document, counted on them as every request is (D-CO-6), answered without asking their setup. For someone on
   AIOStreams' own server, one read of it with each (it was asked the same before, under its own id). No background work.
+- Amended 2 Jan 2027, by the owner (D-TV-7): the hub's own are down to two, `autoPlayFirst` and trailer sound off, the ones that are
+  still right with the sleeve off (“alr fair”). Hero following the card and card previews off are the sleeve's (“imo, they're
+  sleeves”): they moved to AIO Sleeve's `sleeve.json`, and go out in the same document while a hub wears it. So CustomPrefs is the
+  chosen sleeve's settings, then the hub's two (laid after, so no sleeve can take their place), then a server's own everyone
+  document, built as it is asked for. A hub with the
+  sleeve off has the app's own rotating banner and card previews again. The rule and the cost above are otherwise unchanged.
 - Code: `worker/appdefaults.ts`, `worker/front.ts` (keptEveryone, everyoneAsked, subtitled, nativeUser, letIn, upEveryone),
   `tests/api.test.mjs`
 
@@ -5646,7 +5652,12 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   with three real hooks renamed, had each reported with its line.
 - Moved: 31 Dec, with the look, to aio-tv, now aio-sleeve (D-TV-3): the check is its `scripts/check.mjs`, run daily by its
   `.github/workflows/check.yml`, and opens its issues there. The rule above is unchanged.
-- Code: in aio-sleeve (github.com/miraclx/aio-sleeve); here, the pinned `worker/sleeve.css` it checks.
+- Amended 2 Jan 2027 (D-TV-7): the check also looks for each setting in `sleeve.json`, by the app's own name for it as a quoted
+  string in the release. One the release no longer names is in the same issue, counted in its title. It holds `settings.json`,
+  the map of what a sleeve may set, to the release too: each word in the app's English catalogue, each option, and the app's
+  own value. On v2.39.5: all 241 names in 264 rules, and all 5 settings whole.
+- Code: in aio-sleeve (github.com/miraclx/aio-sleeve); here, the pinned `worker/sleeve.css`, `worker/sleeve.json` and
+  `worker/sleeve-settings.json` it checks.
 - Home: [aio-sleeve's README](https://github.com/miraclx/aio-sleeve#how-its-kept-working).
 
 ### D-TV-3 The sleeve lives in its own repository, aio-sleeve, and the hub builds in a pinned copy
@@ -5684,8 +5695,11 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     Saved on its own route (`PUT /api/hub/sleeve`), never with a page save, which leaves it as it was. No redirects are followed,
     and a sheet from an address goes out as it came, not minified (a general minifier could change what a selector means). Going
     back to AIO Sleeve or Off drops the address and its copy; its toast offers Undo, which fetches it again.
+- Amended 2 Jan 2027 (D-TV-7): from 1.1.0 the sheet in aio-sleeve is `sleeve.css`, with `sleeve.json` and `settings.json` beside
+  it, and the pull brings the three from one tag, as `worker/sleeve.css`, `worker/sleeve.json` and `worker/sleeve-settings.json`. Versions up to 1.0.5 keep their `tv.css` addresses and
+  are no longer pinned (best shape, no compat). An address may be a `sleeve.json`'s or a stylesheet's.
 - Code: `scripts/sleeve-pull.mjs`, `worker/sleeve.css`, `worker/sleeve.ts` (sheetOf, dressed), `worker/front.ts` (readHub),
-  `worker/api.ts` (setSleeve, sheetFetched), `src/pages.tsx` (Sleeve), `src/data.ts`, `src/sample/fake.ts`, `tests/api.test.mjs`,
+  `worker/api.ts` (setSleeve, sleeveRead), `src/pages.tsx` (Sleeve), `src/data.ts`, `src/sample/fake.ts`, `tests/api.test.mjs`,
   `tests/run.sh` (STYLES_VIA)
 - Home: [dev/README.md](README.md#the-sleeve), [apps.md](../apps.md#on-a-tv).
 
@@ -5709,7 +5723,7 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     splits counts as joined and a comment can't hide what follows; either reading finding one refuses it. `image()` and `src()`,
     which load a string as an address too, are held to it as `image-set()` is. A false alarm only refuses a sheet; a miss would
     leak, so where the two readings differ the stricter wins.
-- Code: `worker/sheetcheck.ts`, `worker/api.ts` (sheetFetched), `tests/api.test.mjs`
+- Code: `worker/sheetcheck.ts`, `worker/api.ts` (sheetRead), `tests/api.test.mjs`
 - Home: [apps.md](../apps.md#on-a-tv), [features.md](features.md).
 
 ### D-TV-5 A new AIO Sleeve version is tried on the hub first, then released
@@ -5727,6 +5741,11 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     sheet aims at is still in the current AIOStreams release (D-TV-2’s check), and the api tests, which hold every TV-look test,
     pass (about 2 minutes). Anything else in the change takes the whole run.
   - Mine: the hub does not follow aio-sleeve releases by itself. The pin is what was tried.
+- Amended 2 Jan 2027 (D-TV-7): a candidate pins the sleeve's three files, its sheet, its `sleeve.json` and the map
+  (`settings.json`), from aio-sleeve's working copy: `npm run sleeve:pull v<major>.<minor>.<patch>-rc.<n> -- --from <the working copy>` (mine: the flag, in place of
+  calling `pinned()` by hand). The file's version is the release's, so an rc and its release hold the same one. The light path
+  covers the other two too: a change that touches only `worker/sleeve.css`, `worker/sleeve.json`, `worker/sleeve-settings.json` and `CHANGELOG.md` ships
+  after the checks on the look, which now look for each setting in the file as well (D-TV-2's check).
 - Code: `scripts/sleeve-pull.mjs` (pinned), `worker/sleeve.css`, `tests/api.test.mjs`
 - Home: [D-TV-3](#d-tv-3-the-sleeve-lives-in-its-own-repository-aio-sleeve-and-the-hub-builds-in-a-pinned-copy).
 
@@ -5752,6 +5771,114 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
     backup made before the move carries `tvLook`, which a restore leaves unread: that hub starts on AIO Sleeve. The sheet’s file
     in aio-sleeve stays `tv.css`, as every released address names it. The site’s old address sends every path to the same path at
     the new one (aio-sleeve’s `moved/`), so an address pasted before still works. The ids here stay D-TV-*.
+- Amended 2 Jan 2027, by the owner (D-TV-7): the line that a sleeve never touches a setting, and that a setting a person could
+  change is the hub's starting value, is replaced. A sleeve owns how the app looks: its sheet, plus the few app settings that
+  finish the look where a sheet can't reach. The hub owns what the apps do from the start, and carries the sleeve. And from 1.1.0
+  the sheet's file in aio-sleeve is `sleeve.css`; versions up to 1.0.5 keep their `tv.css` addresses.
 - Code: `worker/sleeve.ts` (keepSleeve), `worker/forget.ts`, `worker/api.ts` (setSleeve), `src/pages.tsx` (Sleeve),
   `scripts/sleeve-pull.mjs`, `tests/api.test.mjs`, `tests/entry.ts`
 - Home: [apps.md](../apps.md#who-does-what), [keep-it-running.md](../keep-it-running.md#the-sleeve).
+
+### D-TV-7 A sleeve is its sheet plus the few app settings that finish it, in its own sleeve.json
+- Decided: 2 Jan 2027, by the owner, going through who should set the box behind subtitles (a hub default was built and held,
+  branch subs70, closed unmerged). On Hero following the card and card previews off, which the hub had set since D-PL-2: “imo,
+  they're sleeves”. On Play starting the first version and silent trailers staying with the hub: “alr fair”. On the copy under Hub,
+  General: “KISS, man. KISS”, and “let the sleeve talk about itself”. On the whole design: “go for it”.
+- Reason: the box behind subtitles is part of a look, and it is drawn by the app's subtitle engine, where no stylesheet reaches.
+  As a hub default it stayed on with the sleeve off, and the sleeve's own page could only say “ask your hub”. With the sleeve
+  setting it, a look is one thing: a sheet and its settings, one version, one changelog.
+- Rule:
+  - AIOStreams owns what the app does. A sleeve owns how it looks: its sheet, plus the few app settings that finish the look
+    where a sheet can't reach. The hub owns the service, what the apps do from the start (`autoPlayFirst`, silent trailers), and
+    carrying the sleeve to every app.
+  - The test for a setting: is it still right with the sleeve off? Yes: the hub's. No: the sleeve's.
+  - One noun, sleeve: the section is Sleeve, the field “A sleeve of your own”, and the file `sleeve.json`, ours and anyone's, as
+    `packs.json` is for avatar packs.
+  - The file: `name`, `version`, `sheet` (a path from the file, on the same host) and `settings`, by the app's own names with no
+    `d:`, with plain values. AIO Sleeve's sets five: `heroMode` “follow”, `aiostreams-web-interface-card-previews` false,
+    `subtitleBackgroundOpacity` 70, `subtitleOutline` “none”, `subtitleShadow` true.
+  - What a sleeve may set is the map (owner, 2 Jan 2027, below): aio-sleeve's `settings.json`, pinned here. The hub reads a
+    `sleeve.json` one way against it, at pin time and when a manager saves an address: only settings on the map are taken, each
+    checked against what the app takes and kept as the app keeps it by one fixed rule (a switch “1” or “0”, a choice its option,
+    a percentage its digits, a device's under `d:` as JSON).
+  - Everyone's document (D-PL-2) is the chosen sleeve's settings, then the hub's two, then an AIOStreams server's own everyone
+    document, built as it is asked for. Off has no sleeve settings, and neither has a bare stylesheet.
+  - The pin takes the three files from one tag, and refuses a tag with no `sleeve.json` or `settings.json`, a version that is
+    another's than the tag's, and anything the reading refuses. The sheet's first line still names the version.
+  - The field takes a `sleeve.json`'s address or a stylesheet's, read as it is saved and on Fetch again only: the file to 10 KB,
+    then its sheet with the checks of D-TV-3 and D-TV-4. A setting off the map is left out and named in the toast (“Left out:
+    preloadVersions.”); a value the app would not take refuses the save. A bare address saved before stays as it is.
+  - Under Hub, General the section says how the apps look and names no setting: AIO Sleeve's row reads “<version> · Tailored to
+    your screen. See it ↗”, and the sleeve's own page says what it sets and how to make one.
+- Added 2 Jan 2027, by the owner, after a PIN's fourth dot slid left of its ring and a fifth digit didn't show in the apps' own
+  renderer: “consistency across platforms and renderers is what we're striving for, it's a sleeve afterall, not a shapeshifting
+  mask”.
+  - A sleeve change is done only when Chrome and Android's WebView, WebKit (the Mac app) and AIOStreams' own renderer (TVs, Apple
+    devices) give the same result.
+  - It is tested as people use it: real key presses, at the TV's scale, across the whole range (a PIN from 1 digit to 12).
+  - A fallback for an engine's gap reproduces the same look, never a lesser one. Where no fallback can, the look takes the shape
+    every engine can draw: a PIN's four rings stay centred and a longer PIN continues to their right, in all three (the owner
+    picked this over a row twelve wide, which would sit a four-digit PIN left of centre).
+  - This is what a candidate is held to before it goes on the hub (D-TV-5). The daily check (D-TV-2) reads names only, and
+    draws nothing.
+- Amended 2 Jan 2027, by the owner, the same day: the list of what a sleeve may set lives with the sleeve, as a map in the
+  app's own words, and the hub keeps none. The first build kept the list in the hub (`SLEEVE_SETTINGS`). On that list: “won't
+  this grow unboundedly then we're maintaining a list in the hub that may drift in aios”. On where it should live: “or the
+  sleeve repo carries a desc map? did fable eval that? otherwise i guess sleeve authors could lie”. Two independent evaluations
+  of the whole space (a hub list, words written by each sleeve, a map fetched live, a map generated from the app's source, no
+  words at all, asking AIOStreams) both came back to that idea. On building it: “yes”.
+  - aio-sleeve holds `settings.json`: each setting a sleeve may set, by the app's own name, with where it sits in the app's
+    Settings (`in`), its name there, its values' names (`switch`, `options`, or `percent` with its step), whether it is kept on
+    each device, and the app's own value where that is the same on every device (`default`). Every word is the app's own
+    on-screen English.
+  - aio-sleeve's daily check (D-TV-2) holds it to each release: the setting is still defined (a `d:` taken off first), each word
+    is still a message on a settings page in the app's catalogue (`locales/en-GB.po`), each option still exists, and the app's
+    own value is still what the map says. A failure opens the same issue a lost hook does.
+  - `sleeve.json` stays names and plain values, with no words. A sleeve's author writes none, so there is nothing to mislabel.
+  - The hub pins the map with the sheet and `sleeve.json`, from the one tag (`worker/sleeve-settings.json`), and reads every
+    `sleeve.json` against it. A setting off the map is left out and named, as before.
+  - The hub's own two are laid after the sleeve's in everyone's document, as a safeguard.
+  - Words for a person come from the map, as the app's path: “Subtitles › Background › Opacity: yours 60% → AIO Sleeve’s 70%”.
+    A setting kept on each device is named as kept there. Where a person chose the app's own value over the sleeve's (`~` in
+    their document), the map's `default` gives the real value to show.
+  - Why a list exists at all: 95 of the app's 120 settings can be set through everyone's document (AIOStreams web 2.39.5,
+    `lib/settings/index.ts`), among them peer upload speed, the external player and version filters. Without one, a sleeve
+    could set what the app does.
+- Evidence, for the subtitle box (from the held branch): measured on libass 0.17.3, the engine of the desktop app, Android, Apple
+  TV and the TV apps, over a bright, a busy and a dark frame. White text on the box over a white sky: 60% gives 5.7:1, 70% gives
+  8.5:1. 70% is the lightest step of the app's slider (it moves in 5s) that clears 7:1, WCAG's enhanced contrast; YouTube's
+  default is about 75%. libass pads the box by the outline width plus the shadow size and draws no shadow in box mode, so Outline
+  None with Shadow on is a padded box with no black rim round the letters. The write-up is in aio-sleeve's DESIGN.md.
+- Reach: every AIOStreams app signed in through a hub, at its next load of a person's settings (as it opens, or a profile is
+  picked), for each setting the person has not set; a device's own stored value wins for a device setting. A person who had
+  picked exactly the app's own value before has no key stored, so they take the sleeve's too. Native Jellyfin apps read none of
+  it. A hub that turns the sleeve off goes back to the app's own banner, card previews and subtitles.
+- Cost: none added. The same document, one request as before; nothing is fetched as an app asks, the map included (it is built
+  in). A pin is three files where it was one, on a developer's machine, and an address two fetches where it was one, at save and Fetch again.
+- Mine:
+  - The version is 1.1.0, a minor: the file and the settings are new, and the sheet's address changes name. It is still the
+    first release as AIO Sleeve. On the hub it is tried as `v1.1.0-rc.1`.
+  - The map's shape (`in`, `name`, `switch`/`options`/`percent`, `device`, `default`) and its file names, `settings.json` there
+    and `worker/sleeve-settings.json` here.
+  - The map holds exactly AIO Sleeve's five today, and grows a line when a sleeve needs a setting.
+  - A short never-list stays in the hub (`sleevefile.ts`, NEVER): its own two, the person's CSS, the TV layout's switch and
+    `preloadVersions`. A pin whose map holds one is refused. It guards the pin; it is no list of what a sleeve may set.
+  - A saved sleeve's setting that a later map drops is no longer sent (`settingsOf`), and the section's count follows.
+  - `placeOf`, `wordOf` and `onDevice` (`sleevefile.ts`) turn a kept setting and value into the map's words. On, Off, the
+    percent sign and “the app’s own” are the hub's only words there. Nothing on the hub's pages uses them yet; they are for the
+    per-person way back to the sleeve.
+  - The check can't prove a word belongs to its setting, only that a settings page still says it. Whoever adds a line checks
+    that once.
+  - The kept choice grows by `name`, `version` and `settings` inside `sleeve` in the hub's data, read with the hub in the one
+    statement (front.ts, readHub). No migration, and nothing moved once: a hub's kept choice reads as before.
+  - A `sleeve.json` is told from a stylesheet by its type (application/json), or as plain text that starts as an object does, since
+    a host of raw files sends every file as text/plain.
+  - A Fetch again that fails keeps the settings it had with the copy it had.
+  - A setting takes effect at an app's next settings load, later than the sheet (five minutes). Going back to the sleeve's value
+    for one person (a “Back to the sleeve” in the app) is not built here; nothing in this shape stands in its way.
+- Code: `worker/sleevefile.ts` (sleeveMap, sleeveFile, placeOf, wordOf), `worker/sleeve.ts` (SLEEVE_MAP, settingsOf),
+  `worker/sleeve.json`, `worker/sleeve-settings.json`, `worker/appdefaults.ts` (everyoneDoc),
+  `worker/front.ts` (readHub), `worker/api.ts` (setSleeve, sleeveRead), `scripts/sleeve-pull.mjs`, `src/pages.tsx` (Sleeve),
+  `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [apps.md](../apps.md#who-does-what), [keep-it-running.md](../keep-it-running.md#the-sleeve),
+  [dev/README.md](README.md#the-sleeve), [aio-sleeve](https://github.com/miraclx/aio-sleeve#what-it-sets).

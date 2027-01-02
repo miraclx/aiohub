@@ -548,9 +548,10 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       return {...bump(), home, streams};
     }
     case 'PUT host/streams': {const also = hub.streamsAlso ?? []; hub.streamsAlso = (body.list as string[]).map(url => also.find((one: Any) => one.url === url) ?? {url: String(url).trim().replace(/\/+$/, ''), missing: [], ready: true}); return bump();}
-    // The sleeve (worker/api.ts, setSleeve): an address is taken as fetched, a made-up size, with nothing read from it.
-    case 'PUT hub/sleeve': {const version = SLEEVE_VERSION;
-      hub.sleeve = body.look === 'off' ? {version, off: true} : body.look === 'url' ? {version, url: String(body.url ?? ''), at: Math.floor(Date.now() / 1000), size: 18_432} : {version};
+    // The sleeve (worker/api.ts, setSleeve): an address is taken as read, a made-up size, with nothing read from it; a sleeve.json's
+    // as a made-up sleeve with three settings, a stylesheet's as bare.
+    case 'PUT hub/sleeve': {const version = SLEEVE_VERSION, url = String(body.url ?? '');
+      hub.sleeve = body.look === 'off' ? {version, off: true} : body.look === 'url' ? {version, url, at: Math.floor(Date.now() / 1000), size: 18_432, ...(/\.json($|\?)/.test(url) ? {own: {name: 'Nightfall', version: '2.0'}, settings: 3} : {})} : {version};
       return {...bump(), sleeve: hub.sleeve};}
     // A server's own name (worker/api.ts, setHostName): by its host; empty goes back to the tracker's name, else the address.
     case 'PUT host/name': {const host = (() => {try {return new URL(String(body.url)).host;} catch {return '';}})(), name = String(body.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 40);

@@ -8,7 +8,7 @@
    The sheet is read as a browser reads it: comments skipped, quoted text whole, escapes in names and addresses decoded (`u\72l(` is
    url(), `@\69mport` is @import). It is read a second time with every comment taken out as if it were never there, so text a
    comment splits (`u`, a comment, then `rl(`) counts as joined, and a comment can't hide what follows it either way. Either reading
-   finding one refuses the sheet. Read by the Worker when a sheet is fetched from an address (worker/api.ts, sheetFetched), and by the tests for
+   finding one refuses the sheet. Read by the Worker when a sheet is fetched from an address (worker/api.ts, sheetRead), and by the tests for
    the built-in AIO Sleeve sheet (worker/sleeve.css). */
 
 // Functions that load a quoted string as an address, as url() does.
