@@ -408,6 +408,8 @@ export interface Hub {
      last Fetch again didn't work. From a sleeve.json, `own` is its name and version and `settings` how many app settings it sets;
      a bare stylesheet has neither. Neither `off` nor `url`: AIO Sleeve, the default. */
   sleeve?: {version: string; off?: boolean; url?: string; at?: number; size?: number; own?: {name: string; version: string}; settings?: number; failed?: {at: number; message: string}};
+  /* On a person's own page, the name of the hub's sleeve while it sets app settings: their "Use the sleeve’s" row (learned:D-TV-8). */
+  sleeveName?: string;
   /* A page the manager set for people to open (Hub, General; worker/notice.ts), sent to everyone signed in to the hub. */
   setupPage?: string;
   /* Watching together and Watched with, on a person's own page (worker/together.ts, shownTo): whether they let anyone in the hub find them

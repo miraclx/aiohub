@@ -24,7 +24,7 @@ const site = () => `${location.origin}${location.pathname}${new URLSearchParams(
 interface Member {id: string; joined?: boolean; answered?: boolean; left?: boolean}
 interface Session {id: string; starter: string; started: number; ended?: boolean; people: Member[]}
 /* `circleKeys`: each circle's password, invite link and join code, made up here and kept until Rotate or New link (the recording keeps none). */
-interface State {stamp: string; out: boolean; brought?: Record<string, Any>; n: number; hub: Any; answers: Record<string, Record<string, Any>>; codesLeft?: number; together: {sessions: Session[]; last: Record<string, string[]>}; pushes: Record<string, Any>; circleKeys?: Record<string, {password: string; token: string; code: string; expires: number}>}
+interface State {stamp: string; out: boolean; brought?: Record<string, Any>; n: number; hub: Any; answers: Record<string, Record<string, Any>>; codesLeft?: number; sleeveFollowed?: string[]; together: {sessions: Session[]; last: Record<string, string[]>}; pushes: Record<string, Any>; circleKeys?: Record<string, {password: string; token: string; code: string; expires: number}>}
 const fresh = (): State => {
   const {'GET /api/state': whole, ...owner} = fixture.answers.owner, {fresh: _, ...rest} = fixture.answers;
   return {stamp: fixture.stamp, out: false, n: 0, hub: withSleeve(copy(whole.hub)), answers: copy({...rest, owner}), together: sessionsOf(), pushes: {}};
@@ -421,6 +421,14 @@ function reply(method: string, path: string, body: Any, as: string): Any {
       case 'POST people/:id/scrobble/link': who.history = {username: String(body.username ?? ''), again: false}; who.trakt = true; who.matching = {on: false, earlier: false, passed: false, ask: as === who.id, good: 0, failing: null, why: null, waiting: null}; who.hearts ??= {on: false}; return {state: 'connected'};
       case 'DELETE people/:id/scrobble': who.history = null; who.matching = null; who.trakt = false; who.hearts = null; return {};
       case 'PUT people/:id/look': who.look = {theme: body.theme, accent: body.accent}; return {};
+      // "Use the sleeve’s…" (worker/sleeveback.ts; learned:D-TV-8): theirs alone. Made up: two of AIO Sleeve's settings each person chose
+      // for themselves, as the app keeps them and in the map's words (worker/sleeve-settings.json), until Apply clears them (`sleeveFollowed`); a card preview setting kept on each device.
+      case 'GET people/:id/sleeve': case 'POST people/:id/sleeve': {
+        if (as !== who.id) bad(403, `Only ${who.name} can see this, on their own page.`);
+        const mine = (s.sleeveFollowed ??= []).includes(who.id) ? [] : [['heroMode', 'Browsing › Home › Hero', '~', 'Rotates through featured titles', 'Follows the selected card'], ['subtitleBackgroundOpacity', 'Subtitles › Background › Opacity', '60', '60%', '70%']];
+        if (method === 'POST') {if (mine.length) s.sleeveFollowed.push(who.id); return {name: 'AIO Sleeve', cleared: mine.filter(([key, , was]) => (body.shown as Any)?.[key] === was).length};}
+        return {name: 'AIO Sleeve', differ: mine.map(([key, label, was, yours, sleeves]) => ({key, label, yours, sleeves, was})), devices: ['Browsing › Posters and grids › Preview the card you rest on']};
+      }
       // Where they watch (worker/api.ts, setCountry; learned:D-RC-3): a country, or automatic again. Theirs or the manager's; the manager's
       // alone while a content limit applies to them. Their Trending rows are named for it at once (here by the country's own name; the hub
       // names those without streaming Top 10s for the world).

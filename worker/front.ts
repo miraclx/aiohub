@@ -47,7 +47,9 @@ import {FRESH, PATIENCE, WAIT, writable, wrote, bared, ended, failing, filled, k
 import {pushTo} from './push';
 import {lastPlay, lastPlayNote, openedNote, pinTriesNote, signedInNote} from './members';
 import {ZONE, clockIn, knownZone} from './year';
-import {everyoneAsked, everyoneDoc, everyoneOf, withEveryone} from './appdefaults';
+import {PREFS_ID, everyoneAsked, everyoneDoc, everyoneOf, withEveryone} from './appdefaults';
+import {backOf, guarded, readBy} from './sleeveback';
+import type {Back} from './sleeveback';
 import {APP_ACTIVITY, APP_CLEAR, APP_EXPORT, APP_HISTORY, activity, exported, forgetCounts, nobodys, ownAsked, pages} from './appactivity';
 import {INFO, SHEET_KIND, dressed, settingsOf, sheetOf} from './sleeve';
 import type {SleeveKept} from './sleeve';
@@ -112,9 +114,10 @@ interface Answer {AccessToken: string; User: {Id: string; Name?: string; aiostre
 // within twenty seconds, as a pause does).
 // from: a person's setup kept ready on another listed Home server, answering while the one in use fails (readyFor, below): that server's host.
 // everyone: on AIOStreams' own server, the id its sign-in says it keeps everyone's app settings under (appdefaults.ts); none on their own setup.
+// back: the person pressed "Use the sleeve’s" and some of their apps have not read their settings since (sleeveback.ts), read with the seat.
 // on: the device as people read it (app and name). screen: the device itself, its sign-in as the site shows and removes it by (devices.ref,
 // never the token's hash): two devices of one person can have the same name (learned:D-WT-1, amended 14 Dec; learned:D-PB-1).
-interface Seat {setup: string; limit: number; cap: number; hub: string; person: string; circle: string; subs: string[]; audio: string[]; mode: SubtitleMode; sound: AudioMode; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; screen: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string; alias?: string; avatar?: string; everyone?: string}
+interface Seat {setup: string; limit: number; cap: number; hub: string; person: string; circle: string; subs: string[]; audio: string[]; mode: SubtitleMode; sound: AudioMode; jf: string; paused: boolean; seen: number; up: string; upId: string; at: number; on: string; screen: string; app: string; base: string; kind: string; trakt: boolean; scrobble: boolean; from?: string; alias?: string; avatar?: string; everyone?: string; back?: Back}
 // Kept for a few seconds per running copy of the Worker, so a page of posters is one lookup, not fifty.
 // homes: with a Home list (api.ts, setHomes), every Home server of the hub, the one in use first, then the list in order: each person's
 // setup is kept ready on each but the one it is on (readyFor). The one in use too, as what a running copy read may be a switch old.
@@ -260,15 +263,15 @@ async function seatOf(env: Env, hub: string, id: string): Promise<Seat | null> {
   // Circle-scoped tokens stay one token per device across profile switches and are checked live against the circle roster, so a
   // profile switch or leaving a circle takes effect on the next request on every running copy. Other tokens keep the short cache.
   const known = seats.get(id); if (known && known.hub === hub && !known.circle && Date.now() - known.at < REMEMBER) return known;
-  const row = await env.DB.prepare(`SELECT d.person, d.ref, d.seen, d.app, d.name, d.circle, coalesce(nullif(json_extract(p.data, '$.alias'), ''), p.name) AS alias, json_extract(p.data, '$.avatar') AS avatar, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode, coalesce(json_extract(p.data, '$.settings.audioMode'), json_extract(g.data, '$.settings.audioMode'), json_extract(h.data, '$.defaults.audioMode')) AS sound, ${pausedSql('p', 'g')} AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ? AND (d.circle = '' OR EXISTS (SELECT 1 FROM circles c JOIN circle_members m ON m.hub = c.hub AND m.circle = c.id WHERE c.hub = d.hub AND c.id = d.circle AND m.person = d.person AND p.left_at = 0))`)
-    .bind(LINK, VIA, id, hub).first<{person: string; ref: string; seen: number; app: string; name: string; circle: string | null; alias: string | null; avatar: string | null; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; audio: string | null; mode: string | null; sound: string | null; paused: number; jf: string; value: string | null; via: string | null; setup: string | null; trakt: number; synced: number}>();
+  const row = await env.DB.prepare(`SELECT d.person, d.ref, d.seen, d.app, d.name, d.circle, coalesce(nullif(json_extract(p.data, '$.alias'), ''), p.name) AS alias, json_extract(p.data, '$.avatar') AS avatar, json_extract(p.data, '$.sleeveBack') AS back, json_extract(p.data, '$.settings.dailyShare') AS own, json_extract(g.data, '$.settings.dailyShare') AS shared, json_extract(h.data, '$.defaults.dailyShare') AS whole, json_extract(h.data, '$.budget') AS budget, coalesce(json_extract(p.data, '$.settings.subtitles'), json_extract(g.data, '$.settings.subtitles'), json_extract(h.data, '$.defaults.subtitles')) AS subs, coalesce(json_extract(p.data, '$.settings.languages'), json_extract(g.data, '$.settings.languages'), json_extract(h.data, '$.defaults.languages')) AS audio, coalesce(json_extract(p.data, '$.settings.subtitleMode'), json_extract(g.data, '$.settings.subtitleMode'), json_extract(h.data, '$.defaults.subtitleMode')) AS mode, coalesce(json_extract(p.data, '$.settings.audioMode'), json_extract(g.data, '$.settings.audioMode'), json_extract(h.data, '$.defaults.audioMode')) AS sound, ${pausedSql('p', 'g')} AS paused, p.jf, s.value, m.value AS via, (SELECT substr(q.value, 4, 16) FROM secrets q WHERE q.hub = d.hub AND q.owner = d.person AND q.kind = 'aiom') AS setup, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = d.hub AND t.owner = d.person AND t.kind = ?) AS trakt, EXISTS (SELECT 1 FROM sync y WHERE y.hub = d.hub AND y.person = d.person AND y.matching = 1) AS synced FROM devices d JOIN people p ON p.hub = d.hub AND p.id = d.person JOIN hubs h ON h.id = d.hub LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = d.hub AND s.owner = d.person AND s.kind = 'upstream' LEFT JOIN secrets m ON m.hub = d.hub AND m.owner = d.person AND m.kind = ? WHERE d.id = ? AND d.hub = ? AND (d.circle = '' OR EXISTS (SELECT 1 FROM circles c JOIN circle_members m ON m.hub = c.hub AND m.circle = c.id WHERE c.hub = d.hub AND c.id = d.circle AND m.person = d.person AND p.left_at = 0))`)
+    .bind(LINK, VIA, id, hub).first<{person: string; ref: string; seen: number; app: string; name: string; circle: string | null; alias: string | null; avatar: string | null; back: string | null; own: number | null; shared: number | null; whole: number | null; budget: number | null; subs: string | null; audio: string | null; mode: string | null; sound: string | null; paused: number; jf: string; value: string | null; via: string | null; setup: string | null; trakt: number; synced: number}>();
   seats.delete(id); if (!row) return null;
   // A device signed in before its person's sign-in changed (moved to their own AIOMetadata setup, renamed) has no session there
   // yet: one is made now, so the app carries on without being signed out.
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${row.person}/${kind}`, row.via ?? row.value);
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, row.person, row.jf, upstream, kind) : null;
   if (!answer) return null;
-  const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, circle: row.circle ?? '', subs: languagesOf(row.subs), audio: languagesOf(row.audio), mode: modeOf(row.mode), sound: soundOf(row.sound), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), screen: row.ref, app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID, alias: row.alias ?? '', avatar: row.avatar ?? '', everyone: kind === VIA ? '' : upEveryone(answer)};
+  const budget = budgetOf(env, row.budget), seat = {setup: row.setup ?? '', limit: limitOf(shareOf(row.own, row.shared, row.whole), budget), cap: budget, hub, person: row.person, circle: row.circle ?? '', subs: languagesOf(row.subs), audio: languagesOf(row.audio), mode: modeOf(row.mode), sound: soundOf(row.sound), jf: row.jf, paused: !!row.paused, seen: row.seen, up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on: [row.app, row.name].filter(Boolean).join(' · '), screen: row.ref, app: row.app ?? '', base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID, alias: row.alias ?? '', avatar: row.avatar ?? '', everyone: kind === VIA ? '' : upEveryone(answer), back: backOf(row.back, now())};
   if (seats.size > 2000) seats.clear(); if (!row.circle) seats.set(id, seat);
   if (whose.size > 2000) whose.clear(); whose.set(id, seat); return seat;
 }
@@ -805,19 +808,42 @@ const SESSION_PATHS = {start: '/Sessions/Playing', progress: '/Sessions/Playing/
    involved. Kept REMEMBER per running copy. Nobody who plays nothing now (util.ts, pausedSql: paused, their group paused, or gone).
    `on`, `app` and `screen`: the device it played on, the lead's (so their title follows that screen: note, stepOf). */
 const countedSeats = new Map<string, {seat: Seat; at: number}>();
-async function seatFor(env: Env, hub: string, person: string, on: string, app: string, screen = ''): Promise<Seat | null> {
+// `paused`: their sign-in even while they are paused (their own page reading their app settings: prefsAs), not kept for the others.
+async function seatFor(env: Env, hub: string, person: string, on: string, app: string, screen = '', paused = false): Promise<Seat | null> {
   const key = `${hub}/${person}`, known = countedSeats.get(key);
   if (known && Date.now() - known.at < REMEMBER) return {...known.seat, on, app, screen};
   const row = await env.DB.prepare(`SELECT p.jf, ${pausedSql('p', 'g')} AS paused, s.value, m.value AS via, EXISTS (SELECT 1 FROM secrets t WHERE t.hub = p.hub AND t.owner = p.id AND t.kind = ?3) AS trakt,
     EXISTS (SELECT 1 FROM sync y WHERE y.hub = p.hub AND y.person = p.id AND y.matching = 1) AS synced FROM people p LEFT JOIN groups g ON g.hub = p.hub AND g.id = p.grp LEFT JOIN secrets s ON s.hub = p.hub AND s.owner = p.id AND s.kind = 'upstream'
     LEFT JOIN secrets m ON m.hub = p.hub AND m.owner = p.id AND m.kind = ?4 WHERE p.hub = ?1 AND p.id = ?2`).bind(hub, person, LINK, VIA).first<{jf: string; paused: number; value: string | null; via: string | null; trakt: number; synced: number}>();
-  if (!row || row.paused) return null;
+  if (!row || (row.paused && !paused)) return null;
   const kind = row.via ? VIA : 'upstream', upstream = await unseal<Upstream>(env, `${hub}/${person}/${kind}`, row.via ?? row.value);
   const answer = upstream?.auth ? JSON.parse(upstream.auth) as Answer : upstream ? await mint(env, hub, person, row.jf, upstream, kind) : null;
   if (!answer) return null;
   const seat: Seat = {setup: '', limit: 0, cap: 0, hub, person, circle: '', subs: [], audio: [], mode: modeOf(null), sound: soundOf(null), jf: row.jf, paused: false, seen: now(), up: answer.AccessToken, upId: answer.User.Id, at: Date.now(), on, screen, app,
     base: upstream?.base ?? env.UP_ORIGIN + MOUNT, kind, trakt: !!row.trakt && !!env.TRAKT_CLIENT_ID, scrobble: !!row.trakt && !!row.synced && !!env.TRAKT_CLIENT_ID};
+  if (row.paused) return seat;
   if (countedSeats.size > 500) countedSeats.clear(); countedSeats.set(key, {seat, at: Date.now()}); return seat;
+}
+/* A person's own AIOStreams app settings (appdefaults.ts, PREFS_ID), read or written as them, for "Use the sleeve’s" on their own page
+   (sleeveback.ts; learned:D-TV-8): with their apps' sign-in, to their own setup or AIOStreams' server, as a watched mark is written
+   (seatFor). Each within PREFS_WAIT; a read that fails is null, a write that fails false. null for someone with no sign-in to use. */
+const PREFS_WAIT = 8000;
+export async function prefsAs(env: Env, hub: string, person: string) {
+  const seat = await seatFor(env, hub, person, '', '', '', true);
+  if (!seat) return null;
+  const at = `${seat.base}/DisplayPreferences/${PREFS_ID}?${new URLSearchParams({client: PREFS_ID, userId: seat.upId})}`, head = {accept: 'application/json', authorization: asPerson(seat)};
+  return {
+    read: async (): Promise<Record<string, unknown> | null> => {
+      const got = await fetch(at, {headers: head, signal: AbortSignal.timeout(PREFS_WAIT)}).catch(() => null);
+      if (!got?.ok) {await got?.body?.cancel(); return null;}
+      const doc = await got.json().catch(() => null) as unknown;
+      return doc && typeof doc === 'object' && !Array.isArray(doc) ? doc as Record<string, unknown> : null;
+    },
+    write: async (doc: Record<string, unknown>) => {
+      const got = await fetch(at, {method: 'POST', headers: {...head, 'content-type': 'application/json'}, body: JSON.stringify(doc), signal: AbortSignal.timeout(PREFS_WAIT)}).catch(() => null);
+      await got?.body?.cancel(); return !!got?.ok;
+    },
+  };
 }
 /* Whether someone's content limit lets a title through, as their rows judge it (limit.ts, fitting: learned:D-LM-1): no limit, yes; a title
    with no rating known yet, no (it is looked up for next time). Kept ten minutes per running copy, by session. */
@@ -3245,6 +3271,12 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       const prefsId = /^\/displaypreferences\/([\w.-]{1,80})$/i.exec(path)?.[1] ?? '', client = url.searchParams.get('client') ?? url.searchParams.get('Client') ?? '';
       return json(200, everyoneDoc(prefsId, client, prefsId ? await keptEveryone(seat, prefsId, client) : null, found.settings));
     }
+    // Their own settings read by an app after they pressed "Use the sleeve’s" (sleeveback.ts; learned:D-TV-8): this device has what
+    // Apply left, so it leaves the list behind the answer, and the record goes once the list is empty or it is past its time.
+    if (seat.back?.devices.includes(seat.screen) && request.method === 'GET' && lower === `/displaypreferences/${PREFS_ID}`) {
+      const back = seat.back; back.devices = back.devices.filter(ref => ref !== seat.screen); if (!back.devices.length) seat.back = undefined;
+      ctx.waitUntil(logged('sleeve back', readBy(env, hub, seat.person, seat.screen, now()).run()));
+    }
     // An AIOStreams app's Activity: answered here from the hub's own history, theirs alone (appactivity.ts; learned:D-AC-6), whichever server
     // serves them, and Remove from history the same way (Clear with titles named: learned:D-AC-7). Anything else of AIOStreams' people and
     // history routes is never passed on: their server's own answers would be its history, not the hub's.
@@ -3289,6 +3321,9 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
       }
     } catch {/* not JSON: leave it as it came */}
   }
+  // Their own settings saved by an app that has not read them since they pressed "Use the sleeve’s" (sleeveback.ts, guarded): the keys
+  // it cleared are taken out where they still hold the old value, so that app's old copy doesn't bring them back; a new choice goes on.
+  if (seat?.back && body && request.method === 'POST' && lower === `/displaypreferences/${PREFS_ID}`) body = guarded(body, seat.back, seat.screen) ?? body;
   if (seat && body && lower.startsWith('/sessions/playing') && ofGate(body)) {
     const {item} = reportOf(body);
     if (item) ctx.waitUntil(logged('clips', clipHeard(env, hub, seat.person, id, item)));

@@ -4,6 +4,9 @@ Newest first. Dates are the commit dates on `main`.
 
 ## 2027-01-02
 
+- **Use the sleeve’s settings again, from your own page.** Under **You**, **AIO Sleeve’s settings → Use the sleeve’s…** shows
+  each of your app settings that differs from the sleeve’s, in the app’s own words, yours beside the sleeve’s. **Apply** hands those back to the sleeve,
+  and each app takes them up the next time it starts. learned:D-TV-8.
 - **A subtitle OpenSubtitles can’t give shows as none, as in Jellyfin.** When OpenSubtitles couldn’t give a subtitle, its add-on sent its
   error as the subtitle, and apps showed “>>OpenSubtitles v3+ v0.0.4<< error getting sub” over the film. The hub now answers that
   as a failure, as a Jellyfin server does: the app shows no subtitle, and you can pick another. Each one counts as a failure someone

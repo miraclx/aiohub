@@ -1,7 +1,8 @@
 // The site's own API: managers' accounts, the hub they run, and what an invited person may change about themselves.
 // What reaches the streaming server goes through ./native.
 import {AVATAR_GALLERY_URL, AVATAR_MANIFEST_MAX, AVATAR_SOURCES_MAX, isAvatarUrl} from '../src/avatars';
-import {SHEET_KIND, SHEET_MAX, SLEEVE_MAP, settingsOf as sleeveSettingsOf, VERSION as SLEEVE_VERSION, tagOf} from './sleeve';
+import {SHEET_KIND, SHEET_MAX, SLEEVE_MAP, settingsOf as sleeveSettingsOf, sleeveNameOf, VERSION as SLEEVE_VERSION, tagOf} from './sleeve';
+import {BACK_KEY, backOf, cleared, differing, keepBack, keptOnDevice, labelOf as settingLabel, valueOf} from './sleeveback';
 import type {SleeveKept} from './sleeve';
 import {FILE_MAX, sleeveFile} from './sleevefile';
 import {outsideLine} from './sheetcheck';
@@ -27,7 +28,7 @@ import {FAILOVER, NOTIFY, homesAfter, keptOf, namer, needsOf, sendAddress, sendT
 import {KEEP, failingOf, healthKey, healthQuery, healthsOf, nextOf} from './tiers';
 import type {Healths, Side} from './tiers';
 import {NOTICE, NOTICE_PAGE, callNow, cleanAddress, changed as homeChanged} from './notice';
-import {APPROVE_SAID, PIN_FORGET, PIN_FREE, approveCode, copied, forgetHub, forgetSeats, notMe, pinWait, wasOn, SIGNIN_FAILING} from './front';
+import {APPROVE_SAID, PIN_FORGET, PIN_FREE, approveCode, copied, forgetHub, forgetSeats, notMe, pinWait, prefsAs, wasOn, SIGNIN_FAILING} from './front';
 import {reportStops} from './stops';
 import {leftBehind, look} from './look';
 import {appRows} from './approws';
@@ -287,7 +288,8 @@ type Matching = {on: boolean; earlier: boolean; passed: boolean; ask: boolean; g
 // the offer to add them (`more`: there are more than the offer holds). A count only, never which, and only on their own page.
 const personDto = (row: PersonRow, devices: DeviceRow[], ready: boolean, history: {username: string; again: boolean} | null, listsName = '', moving: string | null = null, listsKept = false, played = false, matching: Matching | null = null, hearts: {on: boolean; extra?: number; more?: boolean} | null = null, fetched = false) => ({
   ready, history, listsName, moving, listsKept, played, matching, hearts, ...(fetched ? {fetched} : {}),
-  id: row.id, name: row.name, groupId: row.grp, joined: !!row.joined, paused: !!row.paused, ...(row.left_at ? {left: row.left_at} : {}), ...(JSON.parse(row.data) as PersonData), v: row.version,
+  // (Their data as kept, but for the record "Use the sleeve’s" keeps of the values it cleared, which is the hub's alone: sleeveback.ts.)
+  id: row.id, name: row.name, groupId: row.grp, joined: !!row.joined, paused: !!row.paused, ...(row.left_at ? {left: row.left_at} : {}), ...(({[BACK_KEY]: _, ...data}) => data)(JSON.parse(row.data) as PersonData & {[BACK_KEY]?: unknown}), v: row.version,
   // Sign-in details are never part of what a page loads; they are asked for one person at a time.
   password: '', devices: devices.filter(device => device.person === row.id).map(device => ({id: device.ref, app: device.app || 'Player app', name: device.name || 'A device', seen: ago(device.seen), used: device.seen, place: device.place, net: device.net, ...(device.circle ? {circle: device.circle} : {})})),
 });
@@ -1249,6 +1251,8 @@ async function state(env: Env, given: Who) {
     role: mine ? 'person' : 'owner', personId: mine ?? null,
     hub: {
       name: '', serverName: data.serverName ?? '', ...(mine ? {} : {avatarSources: avatarSourcesOf(data), sleeve: sleeveShown(data.sleeve)}),
+      // On a person's own page, the name of the hub's sleeve while it sets app settings (learned:D-TV-8): their "Use the sleeve’s" row.
+      ...(mine && sleeveNameOf(data.sleeve) ? {sleeveName: sleeveNameOf(data.sleeve)} : {}),
       // The names the manager gave servers, by host (setHostName), for the manager, once there are any.
       ...(mine || !data.hostNames || !Object.keys(data.hostNames).length ? {} : {hostNames: data.hostNames}), code: hub.code, hostUrl: mine ? '' : data.hostUrl, metaUrl: mine ? '' : data.metaUrl ?? '', missing: data.missing ?? [],
       // The other Streams servers listed, for the manager: each with the sources it does not offer and whether the hub's setup there is in
@@ -1602,6 +1606,29 @@ async function personAction(request: Request, env: Env, who: Who, id: string, ac
     if (avatar) data.avatar = avatar; else delete data.avatar;
     await env.DB.prepare('UPDATE people SET data = ?, version = version + 1 WHERE hub = ? AND id = ?').bind(JSON.stringify(data), hub, id).run();
     return {avatar: avatar || null};
+  }
+  // "Use the sleeve’s…" (sleeveback.ts; learned:D-TV-8): their own app settings that differ from the ones their hub's sleeve sets,
+  // read as them when they ask (GET: one read), and cleared on their word (POST, `shown`: each key with the value the preview showed;
+  // one read and one write). Theirs alone: their manager neither sees nor changes them, here or anywhere.
+  if (action === 'sleeve' && !rest && (request.method === 'GET' || request.method === 'POST')) {
+    const UNREACHED = 'Your apps’ settings can’t be reached right now. Try again in a minute.';
+    if (who.person !== id) bad(403, `Only ${row.name} can see this, on their own page.`);
+    const data = JSON.parse(who.hub.data) as HubData, sleeve = sleeveSettingsOf(data.sleeve), name = sleeveNameOf(data.sleeve);
+    if (!name) bad(404, 'Your hub’s sleeve sets no app settings.');
+    const prefs = await prefsAs(env, hub, id) ?? bad(502, UNREACHED);
+    const doc = await prefs.read() ?? bad(502, UNREACHED);
+    const differ = differing(doc, sleeve);
+    if (request.method === 'GET') return {name, differ: differ.map(one => ({key: one.key, label: settingLabel(one.key), yours: valueOf(one.key, one.yours), sleeves: valueOf(one.key, one.sleeves), was: one.yours})), devices: Object.keys(sleeve).filter(keptOnDevice).map(settingLabel)};
+    const shown = body.shown && typeof body.shown === 'object' && !Array.isArray(body.shown) ? body.shown as Record<string, unknown> : bad(400, 'Which settings?');
+    // (Only what differs now, at the value the preview showed: a choice made in an app since stays.)
+    const asked = Object.fromEntries(differ.filter(one => shown[one.key] === one.yours).map(one => [one.key, one.yours])), done = cleared(doc, asked);
+    if (done.keys.length) {
+      if (!await prefs.write(done.doc)) bad(502, UNREACHED);
+      const at = now(), before = backOf(JSON.stringify((JSON.parse(row.data) as Record<string, unknown>)[BACK_KEY] ?? null), at);
+      await keepBack(env, hub, id, Object.fromEntries(done.keys.map(key => [key, asked[key]])), before, at).run();
+      forgetSeats(hub, id);
+    }
+    return {name, cleared: done.keys.length};
   }
   // A profile PIN: theirs or the manager's to set or remove, kept only as a hash. Asked when a profile circle's picker enters or switches to them.
   // Set, changed or taken off by whoever runs the hub, they are told on their devices with "Your PIN changed by whoever runs the hub" on

@@ -75,6 +75,11 @@ on, a poster stays a poster when you rest on it, and subtitles sit on a dark box
 [What it sets](https://aio-sleeve.miraclx.workers.dev/#what-it-sets) lists each one and where it is in the app’s settings. Your
 own choice in the app stays yours there too.
 
+Want the sleeve’s back where you chose your own? On your page, under **You**, press **Use the sleeve’s…**. It lists each of
+your settings that differs from the sleeve’s, where it is in the app’s Settings, with yours and the sleeve’s side by side:
+“Subtitles › Background › Opacity: yours 60% → AIO Sleeve’s 70%”. **Apply** hands those back to the sleeve. Each app takes them
+up the next time it starts.
+
 Their **Activity** page is your own history on the hub, the same as **Activity** on the site: each title once, at the last time you
 watched it, and what you’re playing now. Nobody else’s shows there, and a TV in a circle shows nothing until someone picks their
 profile.

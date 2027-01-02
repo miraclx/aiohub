@@ -5330,6 +5330,75 @@ test('the defaults every AIOStreams app starts with (learned:D-PL-2): the hub’
   }
   sql("DELETE FROM devices WHERE person = 'ada' AND device = 'defaults-1'"); home.prefs?.clear();
 });
+test('“Use the sleeve’s…” (learned:D-TV-8): her own page reads her apps’ settings once and lists only those that differ from the sleeve’s; Apply clears just those, as they still stood, in one read and one write; theirs alone; an app that has not read them since has its old values taken out of a save, a new choice goes through, and the record ends as each reads them or after a month', async () => {
+  const at = `/h/${hub.code}`, home = playerOf('Ada L'), gets = () => (home.prefsAsked ?? []).filter(([method]) => method === 'GET').length, posts = () => (home.prefsAsked ?? []).filter(([method]) => method === 'POST').length;
+  // Her apps: two AIOStreams apps and one other. Only the AIOStreams ones save these settings, so only they go on the record's list.
+  const app = async (device, client = 'AIOStreams') => {const head = `MediaBrowser Client="${client}", Device="TV", DeviceId="${device}"`, got = await stranger('POST', `${at}/Users/AuthenticateByName`, {Username: 'ada-l', Pw: player}, {authorization: head}); assert.equal(got.status, 200);
+    const auth = {authorization: `${head}, Token="${got.body.AccessToken}"`}, me = got.body.User.Id, path = `/DisplayPreferences/aiostreams-web?client=aiostreams-web&userId=${me}`;
+    return {ref: sql(`SELECT ref FROM devices WHERE device = '${device}'`)[0].ref, read: async () => (await stranger('GET', `${at}${path}`, undefined, auth)).body.CustomPrefs, save: async CustomPrefs => assert.equal((await stranger('POST', `${at}${path}`, {Id: 'aiostreams-web', Client: 'aiostreams-web', CustomPrefs}, auth)).status, 204)};};
+  const one = await app('back-1'), two = await app('back-2'), other = await app('back-3', 'Test');
+  const record = () => {const data = sql("SELECT data FROM people WHERE hub = (SELECT id FROM hubs WHERE code = '" + hub.code + "') AND id = 'ada'")[0].data; return JSON.parse(data).sleeveBack;};
+  const settle = async check => {for (let tries = 0; !check(); tries++) {assert.ok(tries < 50, 'written behind the answer'); await idle(); await new Promise(done => setTimeout(done, 100));}};
+  try {
+    // Hers, as the app keeps them: Hero rotating, the subtitle box at 60%, Shadow at the app's own (`~`, over everyone's), Outline as the
+    // sleeve has it already, and a setting the sleeve doesn't set.
+    const hers = {heroMode: 'rotate', subtitleBackgroundOpacity: '60', subtitleOutline: 'none', subtitleShadow: '~', rowLength: 'short', saved: '1'};
+    await one.save(hers);
+    // Theirs alone: not the manager's to read, not anyone's but hers, and nothing asked of her setup for them.
+    const before = gets();
+    assert.equal((await owner('GET', '/api/people/ada/sleeve')).status, 403); assert.equal((await owner('POST', '/api/people/ada/sleeve', {shown: {heroMode: 'rotate'}})).status, 403);
+    assert.equal((await guest('GET', '/api/people/ben/sleeve')).status, 403); assert.equal((await client()('GET', '/api/people/ada/sleeve')).status, 401);
+    assert.equal(gets(), before, 'her setup was not asked');
+    // Her page has the row while the sleeve sets settings; the manager's view of the hub has no such name.
+    assert.equal((await guest('GET', '/api/state')).body.hub.sleeveName, 'AIO Sleeve'); assert.equal((await owner('GET', '/api/state')).body.hub.sleeveName, undefined);
+    // The preview: one read, and only what differs, in the sleeve's order, each in the app's own words from the map the hub pins
+    // (worker/sleeve-settings.json): where it is, and both values as its screen says them, `~` as the app's own value. A device
+    // setting of the sleeve's named, never listed.
+    const saved = posts(), seen = await guest('GET', '/api/people/ada/sleeve');
+    assert.equal(seen.status, 200); assert.equal(gets(), before + 1, 'one read'); assert.equal(posts(), saved, 'nothing written');
+    assert.deepEqual(seen.body.differ, [
+      {key: 'heroMode', label: 'Browsing › Home › Hero', yours: 'Rotates through featured titles', sleeves: 'Follows the selected card', was: 'rotate'},
+      {key: 'subtitleBackgroundOpacity', label: 'Subtitles › Background › Opacity', yours: '60%', sleeves: '70%', was: '60'},
+      {key: 'subtitleShadow', label: 'Subtitles › Outline and shadow › Shadow', yours: 'Off', sleeves: 'On', was: '~'}]);
+    assert.deepEqual([seen.body.name, seen.body.devices], ['AIO Sleeve', ['Browsing › Posters and grids › Preview the card you rest on']]);
+    // Shadow chosen again in an app between the preview and Apply: that choice is newer, and stays. Apply: one read, one write, the other
+    // two cleared, everything else of hers as it was.
+    await two.save({...hers, subtitleShadow: '0'});
+    const reads = gets(), writes = posts(), shown = Object.fromEntries(seen.body.differ.map(({key, was}) => [key, was]));
+    const applied = await guest('POST', '/api/people/ada/sleeve', {shown});
+    assert.deepEqual(applied.body, {name: 'AIO Sleeve', cleared: 2}); assert.deepEqual([gets() - reads, posts() - writes], [1, 1]);
+    assert.deepEqual(await other.read(), {subtitleOutline: 'none', subtitleShadow: '0', rowLength: 'short', saved: '1'});
+    // The record: what was cleared, and her AIOStreams apps at the press (the other app left off).
+    assert.deepEqual(record().was, {heroMode: 'rotate', subtitleBackgroundOpacity: '60'}); assert.deepEqual(record().devices.sort(), [one.ref, two.ref].sort());
+    // (The hub's alone: neither page is sent it.)
+    for (const as of [owner, guest]) assert.equal('sleeveBack' in (await as('GET', '/api/state')).body.hub.people.find(one => one.id === 'ada'), false);
+    // An app still holding the old ones saves its whole set: the old values are taken out; a new choice goes through.
+    await two.save({heroMode: 'rotate', subtitleBackgroundOpacity: '80', subtitleOutline: 'none', subtitleShadow: '0', rowLength: 'short', saved: '1'});
+    assert.deepEqual(await other.read(), {subtitleBackgroundOpacity: '80', subtitleOutline: 'none', subtitleShadow: '0', rowLength: 'short', saved: '1'});
+    // An app that read them since is off the list, and its saves go as they came, the old value too, chosen again.
+    await one.read(); await settle(() => record()?.devices.length === 1); assert.deepEqual(record().devices, [two.ref]);
+    await one.save({heroMode: 'rotate', subtitleBackgroundOpacity: '80', saved: '1'}); assert.deepEqual(await other.read(), {heroMode: 'rotate', subtitleBackgroundOpacity: '80', saved: '1'});
+    // The last one to read it ends the record.
+    await two.read(); await settle(() => record() === undefined);
+    // A record holds for a month: an app on its list a day after the press still has the old value taken out; one past a month saves as
+    // it came. (Each a new sign-in, so its seat is read with the record as set here.)
+    const keep = (ago, ref) => sql(`UPDATE people SET data = json_set(data, '$.sleeveBack', json('${JSON.stringify({at: Math.floor(Date.now() / 1000) - ago, was: {heroMode: 'corner'}, devices: [ref]})}')) WHERE id = 'ada'`);
+    const day = await app('back-4'); keep(86400, day.ref);
+    await day.save({heroMode: 'corner', saved: '1'}); assert.deepEqual(await other.read(), {saved: '1'});
+    const late = await app('back-5'); keep(31 * 86400, late.ref);
+    await late.save({heroMode: 'corner', saved: '1'}); assert.deepEqual(await other.read(), {heroMode: 'corner', saved: '1'});
+    // Nothing differing: the preview says so, and Apply clears nothing and keeps no record.
+    await one.save({subtitleOutline: 'none', saved: '1'}); sql("UPDATE people SET data = json_remove(data, '$.sleeveBack') WHERE id = 'ada'");
+    assert.deepEqual((await guest('GET', '/api/people/ada/sleeve')).body.differ, []);
+    assert.deepEqual((await guest('POST', '/api/people/ada/sleeve', {shown: {heroMode: 'corner'}})).body, {name: 'AIO Sleeve', cleared: 0}); assert.equal(record(), undefined);
+    // With the sleeve off, or a bare stylesheet, there is no row, and nothing to ask.
+    assert.equal((await owner('PUT', '/api/hub/sleeve', {look: 'off'})).status, 200);
+    assert.equal((await guest('GET', '/api/state')).body.hub.sleeveName, undefined); assert.equal((await guest('GET', '/api/people/ada/sleeve')).status, 404);
+  } finally {
+    await owner('PUT', '/api/hub/sleeve', {look: 'aio-sleeve'});
+    sql("UPDATE people SET data = json_remove(data, '$.sleeveBack') WHERE id = 'ada'; DELETE FROM devices WHERE person = 'ada' AND device IN ('back-1', 'back-2', 'back-3', 'back-4', 'back-5')"); home.prefs?.clear();
+  }
+});
 test('audio, per person and inherited: each version starts on the title’s original language (the default), on theirs when the file has it, or on the file’s own; the subtitle follows the audio chosen; versions stay in their order', async () => {
   const at = `/h/${hub.code}`;
   let devices = 0;

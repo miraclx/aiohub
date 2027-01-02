@@ -4341,6 +4341,29 @@ await stranger.getByText('It signs in as Ada in a few seconds.', {exact: true}).
   await guest.locator('.you-profile').getByRole('button', {name: 'Edit display name'}).click();
   const clearInput = guest.locator('.you-profile').getByLabel('Display name', {exact: true});
   await clearInput.fill(''); await clearInput.blur(); await toast(guest).filter({hasText: 'Display name cleared'}).waitFor();
+  /* “Use the sleeve’s…” (learned:D-TV-8): on her own You page while the hub's sleeve sets app settings, named for it. The sheet reads her
+     apps' settings as it opens (stood in for here: the api tests read them through her setup), lists what differs, and Apply clears
+     those with a toast; nothing differing, it says so with Close. Never on a page the manager opens. */
+  {
+    const row = guest.locator('.setting', {hasText: 'AIO Sleeve’s settings'}), asked = [];
+    let differ = [{key: 'heroMode', label: 'Browsing › Home › Hero', yours: 'Rotates through featured titles', sleeves: 'Follows the selected card', was: 'rotate'}, {key: 'subtitleBackgroundOpacity', label: 'Subtitles › Background › Opacity', yours: '60%', sleeves: '70%', was: '60'}];
+    const devices = ['Browsing › Posters and grids › Preview the card you rest on'];
+    await guest.route('**/api/people/ada/sleeve', async route => {const request = route.request(); asked.push([request.method(), request.postDataJSON?.() ?? null]);
+      if (request.method() === 'GET') return route.fulfill({json: {name: 'AIO Sleeve', differ, devices}});
+      const cleared = differ.length; differ = []; return route.fulfill({json: {name: 'AIO Sleeve', cleared}});});
+    await row.waitFor(); assert.equal(await row.locator('p').textContent(), 'AIO Sleeve starts your apps with a few settings of its own. Where you’ve chosen your own, yours is used.');
+    assert.deepEqual(asked, [], 'nothing read until she asks');
+    await row.getByRole('button', {name: 'Use the sleeve’s…'}).click(); const sheet = guest.getByRole('dialog', {name: 'AIO Sleeve’s settings'});
+    await sheet.locator('.sleeve-diff li').first().waitFor();
+    assert.deepEqual(await sheet.locator('.sleeve-diff li').allTextContents(), ['Browsing › Home › Hero: yours Rotates through featured titles → AIO Sleeve’s Follows the selected card', 'Subtitles › Background › Opacity: yours 60% → AIO Sleeve’s 70%']);
+    await sheet.getByText('Browsing › Posters and grids › Preview the card you rest on is kept on each device, so it stays as each device has it.').waitFor();
+    for (const [theme, width, height] of SIZES) await looked(guest, 'b30-sleeve-preview', theme, width, height);
+    await sheet.getByRole('button', {name: 'Apply', exact: true}).click(); await toast(guest).filter({hasText: '2 settings now follow AIO Sleeve. Each app takes them up the next time it starts.'}).waitFor();
+    await sheet.waitFor({state: 'detached'}); assert.deepEqual(asked, [['GET', null], ['POST', {shown: {heroMode: 'rotate', subtitleBackgroundOpacity: '60'}}]]);
+    await row.getByRole('button', {name: 'Use the sleeve’s…'}).click(); await sheet.getByText('Your apps already use AIO Sleeve’s settings.').waitFor();
+    await sheet.locator('.split').getByRole('button', {name: 'Close', exact: true}).click(); await sheet.waitFor({state: 'detached'}); await guest.unroute('**/api/people/ada/sleeve');
+    await owner.goto(BASE + '/#/person/ada'); await owner.reload(); await owner.locator('.person-head h1').waitFor(); assert.equal(await owner.getByText('AIO Sleeve’s settings').count(), 0);
+  }
   // A picture from a pack shows in the hub and in apps; clearing it goes back to the default.
   const packsData = {packs: [
     {id: 'nuvio', name: 'Nuvio', source: 'Nuvio', items: [{id: 'quinn', name: 'Quinn', category: 'portraits', url: 'https://example.test/quinn.png', file: 'portraits/quinn.png'}]},

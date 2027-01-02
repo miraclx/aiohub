@@ -2291,6 +2291,48 @@ function Today({props, live, leads}: {props: EditorProps; live: Live; leads: Map
     </>}
   </section>;
 }
+/* "Use the sleeve’s…" (worker/sleeveback.ts; learned:D-TV-8): on a person's own page, while the hub's sleeve sets app settings
+   (`name`, the sleeve's). The row says what happens today: the sleeve starts their apps with a few settings, and theirs win. Pressing
+   it reads their apps' settings once, then and only then, and lists each of theirs that differs from the sleeve's. Apply clears
+   those, so their apps follow the sleeve there; each app takes it up as it next starts. Nothing to undo: any of them can be chosen
+   again in the app. */
+function SleeveBack({name, live, toast, me}: {name: string; live: Live; toast: Toast; me: string}) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <Setting title={`${name}’s settings`} hint={`${name} starts your apps with a few settings of its own. Where you’ve chosen your own, yours is used.`}>
+      <button type="button" className="ghost small" onClick={() => setOpen(true)}>Use the sleeve’s…</button></Setting>
+    {open && <SleevePreview name={name} live={live} toast={toast} me={me} onClose={() => setOpen(false)}/>}
+  </>;
+}
+/* `differ`: each of theirs that differs, in the app's own words (`label` where it is, `yours` and `sleeves` the values), `was` as the app
+   keeps it; `devices`: the sleeve's settings kept on each device, by where they are. */
+interface SleeveSeen {name: string; differ: {key: string; label: string; yours: string; sleeves: string; was: string}[]; devices: string[]}
+function SleevePreview({name, live, toast, me, onClose}: {name: string; live: Live; toast: Toast; me: string; onClose: () => void}) {
+  const [seen, setSeen] = useState<SleeveSeen | null>(null), [busy, setBusy] = useState(false), at = `/api/people/${encodeURIComponent(me)}/sleeve`;
+  useEffect(() => {void live.call<SleeveSeen>('GET', at).then(setSeen, error => {fail(toast)(error); onClose();});}, []);
+  const sleeve = seen?.name ?? name;
+  const apply = () => {
+    if (!seen || busy) return; setBusy(true);
+    void live.call<{cleared: number}>('POST', at, {shown: Object.fromEntries(seen.differ.map(one => [one.key, one.was]))}).then(({cleared}) => {
+      toast(cleared ? `${cleared} ${cleared === 1 ? 'setting now follows' : 'settings now follow'} ${sleeve}. Each app takes ${cleared === 1 ? 'it' : 'them'} up the next time it starts.` : `Nothing changed: you’ve chosen these again in an app since.`);
+      onClose();
+    }, error => {fail(toast)(error); setBusy(false);});
+  };
+  const many = (seen?.devices.length ?? 0) > 1, device = seen?.devices.length ? <p className="muted small">{seen.devices.join(', ')} {many ? 'are' : 'is'} kept on each device, so {many ? 'they stay' : 'it stays'} as each device has {many ? 'them' : 'it'}.</p> : null;
+  return <Sheet title={`${sleeve}’s settings`} onClose={onClose}>
+    {!seen ? <p className="muted sheet-lead" role="status">Reading your apps’ settings…</p>
+      : !seen.differ.length ? <div className="stack sleeve-back">
+        <p className="sheet-lead">Your apps already use {sleeve}’s settings.</p>{device}
+        <div className="split"><button type="button" className="primary" onClick={onClose}>Close</button></div>
+      </div>
+      : <div className="stack sleeve-back">
+        <p className="muted sheet-lead">Where yours differ from {sleeve}’s. Apply, and your apps use {sleeve}’s for these.</p>
+        <ul className="sleeve-diff">{seen.differ.map(one => <li key={one.key}><strong>{one.label}</strong>: yours {one.yours} → {sleeve}’s {one.sleeves}</li>)}</ul>
+        {device}
+        <div className="split"><button type="button" className="ghost" onClick={onClose}>Cancel</button><button type="button" className="primary" disabled={busy} onClick={apply}>{busy ? 'Applying…' : 'Apply'}</button></div>
+      </div>}
+  </Sheet>;
+}
 /* A member's own bar under You, Daily limit (worker/api.ts, state, ownToday; owner, 30 Dec: learned:D-CO-7): how much of their limit today
    has used, with their lead's faint stretch and, when it runs out their limit, its line in their words (src/data.ts, leadSaid). Shares of
    their own limit alone: never a count, never the hub's budget (learned:D-UI-1). Drawn again every 30 seconds, so "in about 5 hours"
@@ -3102,7 +3144,9 @@ export function JoinPage(page: PageProps & {id: string; tab: string; base?: stri
       <h3 className="sub">Watching</h3>
       <FindMe hub={hub} live={live} toast={toast} me={id}/>
       <TogetherCard hub={hub} live={live} toast={toast} me={id}/>
-      <div className="card settings"><WhereYouWatch hub={hub} person={person} live={live} toast={toast} mine/><DailyLimit {...editor(page, hub.groups.find(item => item.id === person.groupId), person, true)}/><OwnToday hub={hub}/></div>
+      <div className="card settings"><WhereYouWatch hub={hub} person={person} live={live} toast={toast} mine/><DailyLimit {...editor(page, hub.groups.find(item => item.id === person.groupId), person, true)}/><OwnToday hub={hub}/>
+        {/* Their apps’ settings against the sleeve’s: theirs alone, never on a page their manager opens (SleeveBack). */}
+        {hub.sleeveName && <SleeveBack name={hub.sleeveName} live={live} toast={toast} me={id}/>}</div>
       <h3 className="sub">Signing in</h3>
       <div className="card settings">
         <Setting title="Password" hint="For this page. Your apps use their own password, under Connect."><button type="button" className="ghost small" onClick={() => setChanging(true)}>Change</button></Setting>

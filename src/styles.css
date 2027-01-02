@@ -549,6 +549,9 @@ button.from.own:hover { text-decoration: underline; }
 /* Among rows that can be moved, the first (locked) row keeps their grip’s place too (2px + 36px grip + 10px gap), so every title lines up. */
 .rows:has(.grip) > .row.locked { padding-left: 48px; }
 .sheet-lead { margin-bottom: 16px; }
+/* "Use the sleeve’s…": each of a person's settings that differs from the sleeve's, one a line (src/pages.tsx, SleevePreview). */
+.sleeve-diff { margin: 0; padding-left: 18px; display: grid; gap: 6px; overflow-wrap: anywhere; }
+.sleeve-back .sheet-lead { margin-bottom: 0; }
 .picks button:disabled { opacity: .55; cursor: default; background: var(--surface); }
 /* A row added since Add a row opened: ticked, pressed again to take it off (learned:D-HM-6). */
 .picks button.added { box-shadow: inset 0 0 0 1.5px var(--accent); }

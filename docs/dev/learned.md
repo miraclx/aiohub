@@ -5876,9 +5876,68 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   - A Fetch again that fails keeps the settings it had with the copy it had.
   - A setting takes effect at an app's next settings load, later than the sheet (five minutes). Going back to the sleeve's value
     for one person (a “Back to the sleeve” in the app) is not built here; nothing in this shape stands in its way.
+- Amended 2 Jan 2027, by the owner (D-TV-8): going back to the sleeve's settings is built, on a person's own page on the hub.
 - Code: `worker/sleevefile.ts` (sleeveMap, sleeveFile, placeOf, wordOf), `worker/sleeve.ts` (SLEEVE_MAP, settingsOf),
   `worker/sleeve.json`, `worker/sleeve-settings.json`, `worker/appdefaults.ts` (everyoneDoc),
   `worker/front.ts` (readHub), `worker/api.ts` (setSleeve, sleeveRead), `scripts/sleeve-pull.mjs`, `src/pages.tsx` (Sleeve),
   `tests/api.test.mjs`, `tests/browser.mjs`
 - Home: [apps.md](../apps.md#who-does-what), [keep-it-running.md](../keep-it-running.md#the-sleeve),
   [dev/README.md](README.md#the-sleeve), [aio-sleeve](https://github.com/miraclx/aio-sleeve#what-it-sets).
+
+### D-TV-8 “Use the sleeve’s…”: each person sees where their apps’ settings differ from the sleeve’s, and clears those with Apply
+- Decided: 2 Jan 2027, by the owner. On a person's own choice in the app always winning over the sleeve's, asked how someone would
+  get the sleeve's back: “how do they know the sleeves value, it's too involved”, and “can't be go and check, then do it
+  yourself”. On putting the button in: “Yes”. Then, shaping it: “could it be like you see the sleeve, it tells you what would
+  change then you apply? atp do we need undo?”. So: a preview, then Apply, and no Undo. On naming settings after AIO Sleeve's
+  own (a heading “Subtitles” and the like): “the fancy term 'Subtitles' we're overfitting”, so nothing in the hub is worded for
+  one sleeve.
+- Reason: the AIOStreams app keeps a person's settings in their own document and lays it over everyone's, which carries the
+  sleeve's (D-PL-2, D-TV-7). A key in their own document wins, and a key taken out of it follows everyone's again (AIOStreams web
+  2.39.5, lib/settings/store.ts: synced, read and write). The app stores only what the person chose away from everyone's, and `~`
+  where they chose the app's own value over everyone's. The hub reads and writes that document as the person, with their apps'
+  own sign-in, as it writes their watched marks; AIOStreams and AIOMetadata both store it as sent. The app reads settings only
+  as it starts or a profile is picked, and saves its whole set of the person's own keys whenever one changes (store.ts,
+  syncPreferences, push).
+- Rule:
+  - The row: on a person's own page, under You, Watching, only while the hub's sleeve sets app settings (none with the sleeve Off
+    or a bare stylesheet). Its title is the sleeve's own name and “’s settings” (“AIO Sleeve’s settings”), its hint “AIO Sleeve
+    starts your apps with a few settings of its own. Where you’ve chosen your own, yours is used.”, its button “Use the
+    sleeve’s…”. A manager's view of someone's page has none of it, and the hub refuses anyone but the person.
+  - The preview: pressing it reads their document once, then, and keeps nothing. It lists each setting the sleeve sets, in the
+    sleeve's order, where their own value is another, in the app's own words from the map the hub pins with the sleeve (D-TV-7,
+    `settings.json`): “Subtitles › Background › Opacity: yours 60% → AIO Sleeve’s 70%”. A value of `~` says the app's own value
+    where the map gives it, else “the app’s own”. Nothing differing: “Your apps already use AIO Sleeve’s settings.” and Close.
+    A setting the sleeve keeps on each device is never listed; a quiet line names it as kept on each device, staying as each
+    device has it.
+  - Apply reads the document again and writes it back with those keys taken out, each only where it still holds the value the
+    preview showed. The toast: “2 settings now follow AIO Sleeve. Each app takes them up the next time it starts.” No Undo:
+    any of them can be chosen again in the app.
+  - The stale-save guard: Apply keeps, in the person's data (`sleeveBack`, by hub and person), the values it cleared and their
+    AIOStreams apps at that moment. A device leaves the list as it next reads their settings. Until then a save from it has
+    those keys taken out where they still hold the old value, so a new choice always goes through. The record ends when the
+    list is empty, or a month after the press.
+- Cost: opening the preview is one request to the person's own setup (or AIOStreams' server), as them; Apply is two, a read and
+  a write. Nothing in the background, and no request an app makes reads anything more: the record is read with the seat, in
+  the statement that reads it anyway (front.ts, seatOf). A device's first settings read after a press is one small write.
+- Mine:
+  - Apply re-reads before it writes rather than writing back what the preview read: the preview can sit open for minutes, and
+    writing that copy back would undo everything the person changed in an app meanwhile. So Apply is a read and a write where
+    the brief counted one write. A key changed in an app since the preview is left as it now is, and not counted.
+  - The comparison is of values as the app keeps them, so it holds for any sleeve's settings. The words come from one place
+    (sleeveback.ts, labelOf and valueOf), which asks the pinned map (sleevefile.ts, placeOf and wordOf). The owner asked where
+    the names come from (“how will it know what each item is? anybody can define their sleeve jsons right?”; “won't this grow
+    unboundedly then we're maintaining a list in the hub that may drift in aios”), and chose the map in the sleeve repo (D-TV-7).
+  - Only AIOStreams apps go on the list (devices.app, as the app names itself), since only they keep these settings.
+  - Both endings, whichever comes first: the list alone could wait for ever on a device put away, and the time alone could end
+    the guard while an app still runs. A month, because a TV app can sit open for weeks without starting again, and the guard is
+    for that app; one not opened in a month starts fresh when it comes back. A record past its month is ignored, and left in the
+    data until the next press writes over it.
+  - A second press keeps the values the first cleared that are still held, and takes the person's apps as they are then.
+  - Each running copy remembers an app's seat for twenty seconds (front.ts, REMEMBER): the copy that answers Apply forgets the
+    person's at once, another may let a save through with the old values for up to that long after the press.
+  - Someone still on AIOStreams' own server, whose server keeps an everyone document of its own, follows that one where its
+    manager set a key (D-PL-2), which the preview does not read (it would be a second request): it says the sleeve's value.
+- Code: `worker/sleeveback.ts` (labelOf, valueOf), `worker/sleevefile.ts` (placeOf, wordOf, onDevice), `worker/front.ts` (prefsAs, seatOf, the read and the save of a person's own settings),
+  `worker/api.ts` (personAction, state), `worker/sleeve.ts` (sleeveNameOf), `src/pages.tsx` (SleeveBack, SleevePreview),
+  `src/sample/fake.ts`, `tests/api.test.mjs`, `tests/browser.mjs`
+- Home: [apps.md](../apps.md#aiostreams-apps).

@@ -108,6 +108,11 @@ export function settingsOf(kept: SleeveKept | undefined, map: SleeveMap = SLEEVE
   if (kept.off || !kept.settings) return {};
   return Object.fromEntries(Object.entries(kept.settings).filter(([key]) => Object.hasOwn(map, key.replace(/^d:/, ''))));
 }
+/* The name of the sleeve whose settings those are (its sleeve.json's), for a person's own page (learned:D-TV-8); '' with none. */
+export function sleeveNameOf(kept: SleeveKept | undefined): string {
+  if (!Object.keys(settingsOf(kept)).length) return '';
+  return !kept || (!kept.off && !kept.url) ? 'error' in READ ? '' : READ.name : kept.name ?? '';
+}
 
 /* A server info answer (JSON text) with the hub's sheet as its `aiostreams.css`; null to leave it as it is: no sheet, not JSON, or a
    server with no `aiostreams` object of its own. That object is what tells the app the server is AIOStreams' (it plays a stock
