@@ -2,6 +2,13 @@
 
 Newest first. Dates are the commit dates on `main`.
 
+## 2027-01-02
+
+- **A subtitle OpenSubtitles can’t give shows as none, as in Jellyfin.** When OpenSubtitles couldn’t give a subtitle, its add-on sent its
+  error as the subtitle, and apps showed “>>OpenSubtitles v3+ v0.0.4<< error getting sub” over the film. The hub now answers that
+  as a failure, as a Jellyfin server does: the app shows no subtitle, and you can pick another. Each one counts as a failure someone
+  saw, and **Hub → Sources → Subtitles** says how many there were in the last 7 days. learned:D-SS-2.
+
 ## 2027-01-01
 
 - **Activity says what changed as something played.** A line’s **⋯** now opens on how the play is now: where, on which network,

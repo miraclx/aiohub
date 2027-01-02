@@ -22,7 +22,9 @@
    The window: the last COUNTED days. Plays are counted since COUNTED_FROM, the day the version record shipped, or the hub's own
    creation when later (`since`, for "since 25 Dec" until then); lookups since the first day counted for the hub, of the days kept
    (`looked`, until that is before the window), and with none counted yet, from today.
-   Cost: one batch, four statements: the hub's created; the window's sittings by sittings_hub_started and fetches by
+   - Subtitles OpenSubtitles couldn't give (learned:D-SS-2): the subtitle files someone picked in the last SUBTITLES_FAILED_DAYS that came
+     back as the add-on's error (front.ts, unfetched), for the whole hub, said under Subtitles when there were any (`subtitlesFailed`).
+   Cost: one batch, five statements (the last: the hub's subtitle counts of the last week by subtitles_hub_hour, a row a person an hour); the hub's created; the window's sittings by sittings_hub_started and fetches by
    fetches_titled_at, each with its own record row by key; the lookup counts kept by their key (hub, day), a row a source a day, 35 days at
    most; the window's sittings again by sittings_hub_started, for the versions left (only those that switched are opened). */
 import type {Env} from './util';
@@ -32,13 +34,14 @@ import {SOURCE_COUNTS_KEEP} from './streams';
 import {interestRule} from './rows';
 import type {SourcesFound} from '../src/data';
 
+export const SUBTITLES_FAILED_DAYS = 7;
 export const COUNTED = 30, COUNTED_FROM = Date.UTC(2026, 11, 25) / 1000;
 // (The addons named in a record row's versions, '' for one with none known: a JSON array, by SQLite.)
 const named = (person: string, item: string) => `(SELECT json_group_array(DISTINCT coalesce(json_extract(e.value, '$.a'), '')) FROM versions v, json_each(v.items, '$.v') e WHERE v.hub = ?1 AND v.person = ${person} AND v.item = ${item})`;
 const dayOf = (time: number) => new Date(time * 1000).toISOString().slice(0, 10);
 export async function sourcesFound(env: Env, hub: string, addons: {id: string; name: string; custom?: boolean}[], time = now()): Promise<SourcesFound> {
   const from = Math.max(time - COUNTED * 86400, COUNTED_FROM), first = dayOf(time - (COUNTED - 1) * 86400);
-  const [made, found, looked, left] = await env.DB.batch([
+  const [made, found, looked, left, subtitles] = await env.DB.batch([
     env.DB.prepare('SELECT created FROM hubs WHERE id = ?').bind(hub),
     env.DB.prepare(`SELECT source, named, count(*) AS n FROM (
       SELECT s.source AS source, ${named('s.person', "replace(lower(s.item), '-', '')")} AS named FROM sittings s WHERE s.hub = ?1 AND s.started > ?2 AND s.source IS NOT NULL AND s.played > 0 AND s.undone = 0 AND s.follows = 0
@@ -51,6 +54,8 @@ export async function sourcesFound(env: Env, hub: string, addons: {id: string; n
     env.DB.prepare(`SELECT json_extract(e.value, '$.w') AS source, count(*) AS n, sum(iif(json_extract(e.value, '$.e') <= json_extract(e.value, '$.p'), 1, 0)) AS early
       FROM sittings s, json_each(s.tried) e WHERE s.hub = ?1 AND s.started > ?2 AND s.tried IS NOT NULL AND s.undone = 0 AND e.key < json_array_length(s.tried) - 1 AND json_extract(e.value, '$.w') IS NOT NULL
       GROUP BY 1`).bind(hub, from),
+    // (The subtitles OpenSubtitles couldn't give that someone picked, the last SUBTITLES_FAILED_DAYS: by subtitles_hub_hour.)
+    env.DB.prepare('SELECT coalesce(sum(opensubtitles_failed), 0) AS n FROM subtitles WHERE hub = ? AND hour >= ?').bind(hub, Math.floor(time / 3600) - SUBTITLES_FAILED_DAYS * 24),
   ]);
   // Each name to its source, the first in the list's order taking a name two share.
   const by = new Map<string, string>(), counts: SourcesFound['counts'] = {};
@@ -74,5 +79,6 @@ export async function sourcesFound(env: Env, hub: string, addons: {id: string; n
     Object.assign(count, {asked: row.asked, had: row.had, failed: row.failed, late: row.late, retried: row.retried});
   }
   const since = Math.max(COUNTED_FROM, (made.results[0] as {created?: number} | undefined)?.created ?? 0), lookups = began ? Date.parse(`${began}T00:00:00Z`) / 1000 : Date.parse(`${dayOf(time)}T00:00:00Z`) / 1000;
-  return {counts, plays, ...(time - since < COUNTED * 86400 ? {since} : {}), ...(!began || began > first ? {looked: lookups} : {})};
+  const refused = (subtitles.results[0] as {n?: number} | undefined)?.n ?? 0;
+  return {counts, plays, ...(refused ? {subtitlesFailed: refused} : {}), ...(time - since < COUNTED * 86400 ? {since} : {}), ...(!began || began > first ? {looked: lookups} : {})};
 }

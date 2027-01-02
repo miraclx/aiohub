@@ -168,3 +168,50 @@ export function undrawn(bytes: ArrayBuffer | Uint8Array): Uint8Array | null {
   const out = undrawnText(text);
   return out === null ? null : new TextEncoder().encode(out);
 }
+
+/* A subtitle its source couldn't give, answered as a failure (learned:D-SS-2). When OpenSubtitles won't hand the add-on a subtitle
+   (its download address answered status 469 with an error page, probed 2 Jan 2027), the OpenSubtitles v3+ add-on answers 200 with a
+   subtitle file all the same: WebVTT, one cue named "header", from 00:00:01 to 02:00:00, saying its stamp and its error
+   (">>OpenSubtitles v3+ v0.0.4<<", "error getting sub, Sub ID:8521473"; the owner saw it on screen, 2 Jan; two such files fetched from
+   the add-on the same day, each 120 bytes or so). AIOMetadata converts it as it would any file (above: uncued), so an app showed the
+   error as if it were dialogue. A Jellyfin server has no such file: a subtitle it can't get is an error answer, and the app shows no
+   subtitle. So, as the file passes through (front.ts, SUBTITLE_FILE), one that holds no line of a subtitle is not passed on; front.ts
+   answers 404 in its place and counts it, a failure the person saw.
+   By the file's shape, never by what the error says, so the add-on rewording it changes nothing. A file holds no line when it has a
+   cue, at most MOST_CUES of them, and every one is either
+   - on screen LONG or more: no line of a film is shown that long (in 16 of the add-on's files fetched 2 Jan, 700 to 1,800 cues each
+     but one of ten, the longest cue was 31 s; its error cue is 2 hours), or
+   - the add-on's own stamp, which it puts first in every file it sends, a real one too (">>OpenSubtitles v3+ v0.0.4<<" and the file's
+     name, 00:00:01 to 00:00:06): its name between ">>" and "<<" starting the cue, styling, line breaks and HTML entities read.
+   A real file has lines beside those, so it passes on byte for byte, the stamp kept as it came. Read in each format AIOMetadata
+   answers with (SRT, WebVTT, ASS and Jellyfin's JSON), by the same cues as above; a file not in UTF-8, or with more cues than
+   MOST_CUES, is not read further. Nothing of a file is logged or kept. */
+const MOST_CUES = 20, LONG = 600;
+const STAMP = /^>>\s*OpenSubtitles\b[^<>\n]{0,60}<</i;
+const entities = (text: string) => text.replace(/&lt;/gi, '<').replace(/&gt;/gi, '>').replace(/&amp;/gi, '&').replace(/&nbsp;/gi, ' ');
+// What a cue says, on one line: line breaks (<br>, \N and real ones) as spaces, tags and overrides taken off, entities read. (The
+// stamp's "<<" is kept out of the tags taken off: "<<" and a later ">" would read as one.)
+const said = (text: string) => entities(plain(entities(text).replace(/<br\s*\/?>/gi, ' ').replace(/(?<=>>[^<>]{0,60})<</g, '\u0000'))).replace(/\u0000/g, '<<').replace(/\s+/g, ' ').trim();
+// A time as a subtitle writes it, in seconds: 01:02:03,456 (SRT), 01:02:03.456 or 02:03.456 (WebVTT), 1:02:03.45 (ASS); NaN if not one.
+const seconds = (time: string) => {
+  const got = /^(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,](\d+))?$/.exec(time.trim());
+  return got ? +(got[1] ?? 0) * 3600 + +got[2] * 60 + +got[3] + (got[4] ? +`0.${got[4]}` : 0) : NaN;
+};
+/* Whether a subtitle file as AIOMetadata answered it holds no line of a subtitle (above). */
+export function refused(bytes: ArrayBuffer | Uint8Array): boolean {
+  const all = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let text: string; try {text = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(all);} catch {return false;}
+  const bom = text.startsWith('\uFEFF') ? 1 : 0, start = text.slice(bom).trimStart();
+  let cues: {long: boolean; text: string}[];
+  if (start.startsWith('{')) {
+    let answer: {TrackEvents?: {Text?: unknown; StartPositionTicks?: unknown; EndPositionTicks?: unknown}[]};
+    try {answer = JSON.parse(text.slice(bom));} catch {return false;}
+    if (!Array.isArray(answer?.TrackEvents) || answer.TrackEvents.length > MOST_CUES) return false;
+    cues = answer.TrackEvents.map(event => ({long: Number(event?.EndPositionTicks) - Number(event?.StartPositionTicks) >= LONG * 10_000_000, text: typeof event?.Text === 'string' ? event.Text : ''}));
+  } else {
+    const read = /^\[Script Info\]/i.test(start) || /^\[V4\+? Styles\]/im.test(text) ? assCues(text, bom, MOST_CUES) : textCues(text, bom, MOST_CUES);
+    if (read.length > MOST_CUES) return false;
+    cues = read.map(cue => {const [from, to] = cue.time.split(' '); return {long: seconds(to ?? '') - seconds(from ?? '') >= LONG, text: cue.text};});
+  }
+  return cues.length > 0 && cues.every(cue => cue.long || STAMP.test(said(cue.text)));
+}

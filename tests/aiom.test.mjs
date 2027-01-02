@@ -1460,7 +1460,7 @@ test('subtitles offered at each play: only her languages from the subtitle sourc
   let after = sum(); for (let i = 0; i < 50 && after.asked < before.asked + 5; i++) {await new Promise(done => setTimeout(done, 100)); after = sum();}
   assert.deepEqual(Object.fromEntries(Object.keys(before).map(key => [key, after[key] - before[key]])), {asked: 5, found: 1, failed: 1, none: 3, unlabelled: 1, itself: 2, empty: 1});
   // Counts only: the table holds no title, item or track.
-  assert.deepEqual(sql("SELECT name FROM pragma_table_info('subtitles')").map(row => row.name), ['hub', 'person', 'hour', 'asked', 'found', 'failed', 'none', 'unlabelled', 'itself', 'empty']);
+  assert.deepEqual(sql("SELECT name FROM pragma_table_info('subtitles')").map(row => row.name), ['hub', 'person', 'hour', 'asked', 'found', 'failed', 'none', 'unlabelled', 'itself', 'empty', 'opensubtitles_failed']);
   VERSIONS.delete(mixed); VERSIONS.delete(bare); VERSIONS.delete(own); VERSIONS.delete(empty);
 });
 /* A file's own tracks as AIOMetadata labels them from AIOStreams' reading of the file, an anime release's (learned:L-PL-08, L-PL-04;
@@ -1700,6 +1700,65 @@ test('SubSource’s cue is taken out wherever it sits (a donate cue mid-file, a 
     for (const said of ['SubSource', 'donate.strem.top', 'keep this add-on running', 'David Sols']) assert.ok(!out.includes(said), said);
     for (const said of ['Where were you, Teodora?', 'At home.']) assert.ok(out.includes(said), said);
   } finally {fake.subtitleFiles = undefined;}
+});
+/* A subtitle OpenSubtitles couldn't give (worker/cue.ts, refused; learned:D-SS-2): the OpenSubtitles v3+ add-on answers with a file
+   of one cue, its stamp and its error, on screen from 00:00:01 to 02:00:00 (fetched from the add-on, 2 Jan 2027; the owner saw it on
+   screen), which AIOMetadata converts as any file. The hub goes by the file's shape, never the error's words: a file whose every cue is
+   the add-on's stamp or on screen 10 minutes or more holds no line. It answers 404 in its place, as a Jellyfin server answers a
+   subtitle it can't get, and counts it in the person's subtitle counts; a real file (the add-on's stamp first, as it sends every one),
+   the error among real lines and a forced file of one line come byte for byte. */
+test('a subtitle file with no line of a subtitle, only the add-on’s stamp and cues hours long, is answered 404 and counted once an attempt, in SRT, WebVTT, ASS and Jellyfin’s JSON, whatever its error says; a real file, the error among real lines and a one-line forced file come byte for byte and count nothing; nothing of a file is logged', async () => {
+  const id = packedId(1, 990314), file = (index, format) => `/Videos/${id}/${id}/Subtitles/${index}/0/Stream.${format}`, bytes = text => Buffer.from(text, 'utf8');
+  const STAMP = '>>OpenSubtitles v3+ v0.0.4<<', LINE = 'Where were you, Teodora?';
+  // Cues as [from, to, lines], in seconds. The add-on's error, its stamp at the head of a real file, and a film's lines.
+  const ERROR = [1, 7200, [STAMP, 'error getting sub, Sub ID:8521473']], REWORDED = [1, 7200, [STAMP, 'Couldn’t fetch this one, try again later']], HEAD = [1, 6, [STAMP, '<u>=>Film.2026.1080p.WEB.srt</u>']];
+  const LINES = [[12.5, 14, [LINE]], [15, 16.5, ['<i>At home.</i>']]], real = [HEAD, ...LINES], among = [LINES[0], ERROR, LINES[1]], forced = [[600, 603, ['A sign: Closed']]];
+  const two = n => String(Math.floor(n)).padStart(2, '0'), clock = (at, mark = ',') => `${two(at / 3600)}:${two(at / 60 % 60)}:${two(at % 60)}${mark}${String(Math.round(at % 1 * 1000)).padStart(3, '0')}`;
+  const srt = (cues, nl = '\n') => cues.map(([from, to, lines], n) => `${n + 1}${nl}${clock(from)} --> ${clock(to)}${nl}${lines.join(nl)}${nl}`).join(nl);
+  const vtt = cues => `WEBVTT\n\n${cues.map(([from, to, lines], n) => `${n + 1}\n${clock(from, '.')} --> ${clock(to, '.')}\n${lines.join('\n').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/&lt;(\/?[iu])&gt;/g, '<$1>')}\n`).join('\n')}`;
+  const events = 'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n', assClock = at => clock(at, '.').slice(1, -1);
+  const ass = cues => `[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize\nStyle: Default,Arial,20\n\n[Events]\n${events}${cues.map(([from, to, lines]) => `Dialogue: 0,${assClock(from)},${assClock(to)},Default,,0,0,0,,${lines.join('\\N')}\n`).join('')}`;
+  const json = cues => JSON.stringify({TrackEvents: cues.map(([from, to, lines], n) => ({Id: String(n + 1), Text: lines.join('\n'), StartPositionTicks: Math.round(from * 10_000_000), EndPositionTicks: Math.round(to * 10_000_000)}))});
+  const SRT = 'application/x-subrip; charset=utf-8', VTT = 'text/vtt; charset=utf-8', ASS = 'text/x-ssa; charset=utf-8', JSON_TYPE = 'application/json; charset=utf-8';
+  fake.subtitleFiles = {
+    // No line: the error in each format (SRT with a byte-order mark and CRLF; WebVTT exactly as the add-on sent it, its one cue named
+    // "header", its angle brackets as entities), and the error reworded.
+    [file(40, 'srt')]: {type: SRT, body: bytes(`\uFEFF${srt([ERROR], '\r\n')}`)}, [file(40, 'vtt')]: {type: VTT, body: bytes(vtt([ERROR]))},
+    [file(41, 'vtt')]: {type: VTT, body: bytes('WEBVTT\n\nheader\n00:00:01.000 --> 02:00:00.000\n&gt;&gt;OpenSubtitles v3+ v0.0.4&lt;&lt;\nerror getting sub, Sub ID:8521473')},
+    [file(42, 'ass')]: {type: ASS, body: bytes(ass([ERROR]))}, [file(43, 'js')]: {type: JSON_TYPE, body: bytes(json([ERROR]))}, [file(44, 'srt')]: {type: SRT, body: bytes(srt([REWORDED]))},
+    // Real files as the add-on sends them (its stamp first), the error among real lines, and a forced file of one short line: as they came.
+    [file(45, 'srt')]: {type: SRT, body: bytes(srt(real))}, [file(46, 'vtt')]: {type: VTT, body: bytes(vtt(real))}, [file(47, 'ass')]: {type: ASS, body: bytes(ass(real))}, [file(48, 'js')]: {type: JSON_TYPE, body: bytes(json(real))},
+    [file(49, 'srt')]: {type: SRT, body: bytes(srt(among))}, [file(50, 'vtt')]: {type: VTT, body: bytes(vtt(among))}, [file(51, 'ass')]: {type: ASS, body: bytes(ass(among))}, [file(52, 'js')]: {type: JSON_TYPE, body: bytes(json(among))},
+    [file(53, 'srt')]: {type: SRT, body: bytes(srt(forced))},
+  };
+  const counted = () => sql('SELECT coalesce(sum(opensubtitles_failed), 0) AS n FROM subtitles')[0].n;
+  const logFrom = readFileSync(process.env.AIOHUB_LOG, 'utf8').length, before = counted();
+  const fetched = async (index, format, ago = 0) => {const got = await fetch(`${BASE}${at()}${file(index, format)}?api_key=${token}`, {headers: {...app(token), 'x-test-ago': String(ago)}}); return {status: got.status, type: got.headers.get('content-type'), store: got.headers.get('cache-control'), etag: got.headers.get('etag'), body: Buffer.from(await got.arrayBuffer())};};
+  const settled = async want => {let n = counted(); for (let i = 0; i < 50 && n < want; i++) {await new Promise(done => setTimeout(done, 100)); n = counted();} return n;};
+  try {
+    // Each error file: 404, no subtitle, kept by no cache; an attempt a file (each a minute from the last). The app asking for the
+    // first again at once, in another format, is the same attempt: five counted.
+    for (const [step, [index, format]] of [[40, 'srt'], [41, 'vtt'], [42, 'ass'], [43, 'js'], [44, 'srt']].entries()) {
+      const got = await fetched(index, format, 600 - step * 60), text = got.body.toString('utf8');
+      assert.equal(got.status, 404, `${index}.${format}`); assert.equal(got.store, 'no-store'); assert.equal(got.etag, null); assert.match(got.type, /^text\/plain/);
+      assert.ok(!text.includes('OpenSubtitles v3') && !text.includes('8521473'), `${index}.${format}`);
+      if (step === 0) assert.equal((await fetched(40, 'vtt', 601)).status, 404);
+    }
+    await idle(); assert.equal(await settled(before + 5), before + 5);
+    // Picked again later, it is another attempt.
+    assert.equal((await fetched(42, 'ass', -60)).status, 404); assert.equal(await settled(before + 6), before + 6);
+    // Real files, the error among real lines, and a forced file of one line: byte for byte, nothing counted.
+    for (const [index, format] of [[45, 'srt'], [46, 'vtt'], [47, 'ass'], [48, 'js'], [49, 'srt'], [50, 'vtt'], [51, 'ass'], [52, 'js'], [53, 'srt']]) {
+      const got = await fetched(index, format);
+      assert.equal(got.status, 200, `${index}.${format}`); assert.deepEqual(got.body, fake.subtitleFiles[file(index, format)].body, `${index}.${format}`); assert.equal(got.etag, 'W/"5e-subtitle"');
+    }
+    await idle(); assert.equal(counted(), before + 6);
+    // One ask of AIOMetadata a fetch, and nothing more of anyone.
+    assert.equal(fake.subtitleAsks.filter(path => path.startsWith(`/Videos/${id}/`)).length, 16);
+  } finally {fake.subtitleFiles = undefined;}
+  await idle(); const log = readFileSync(process.env.AIOHUB_LOG, 'utf8').slice(logFrom), own = log.split('\n').filter(line => !line.startsWith('[wrangler:info]')).join('\n');
+  for (const said of [STAMP, 'error getting sub', '8521473', 'Couldn’t fetch', LINE, 'At home', 'A sign']) assert.ok(!log.includes(said), said);
+  for (const said of ['/Subtitles/', id]) assert.ok(!own.includes(said), said);
 });
 /* Vector drawings in subtitle files (worker/cue.ts, undrawn; learned:L-PL-08): an anime release's sign, as the owner saw it in Strand
    (11 Dec, Attack on Titan S01E03): a drawn box ({\p1}, its commands and points) behind the sign's words. AIOMetadata hands an app a

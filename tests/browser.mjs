@@ -932,8 +932,16 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     const lookups = (asked, had, failed = 0, late = 0) => ({asked, had, failed, late});
     await owner.route('**/api/sources', route => route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify({since: Date.UTC(2026, 11, 25) / 1000, looked: Date.UTC(2026, 11, 27) / 1000, plays: 86, counts: {
       library: {found: 31, only: 12, ...lookups(412, 140)}, torrentio: {found: 38, only: 9, ...lookups(412, 264)}, comet: {found: 14, only: 1, ...lookups(412, 354), switched: 3, early: 2},
-      meteor: {found: 0, only: 0, ...lookups(412, 230, 3)}, torz: {found: 1, only: 1, ...lookups(9, 2)}, [id]: {found: 0, only: 0, ...lookups(148, 0, 21, 4)}}})}));
+      meteor: {found: 0, only: 0, ...lookups(412, 230, 3)}, torz: {found: 1, only: 1, ...lookups(9, 2)}, [id]: {found: 0, only: 0, ...lookups(148, 0, 21, 4)}}, subtitlesFailed: 3})}));
     await owner.reload(); await owner.locator('.addons li', {hasText: 'Pithos'}).locator('.found').waitFor();
+    // Subtitles OpenSubtitles couldn't give that someone picked this week (learned:D-SS-2): one line under Subtitles, in amber.
+    const refused = owner.locator('.subtitles-failed');
+    assert.equal(await refused.textContent(), 'OpenSubtitles couldn’t give 3 subtitles people picked in the last 7 days. Their apps showed none, and they could pick another.');
+    assert.equal(await refused.evaluate(line => line.previousElementSibling?.textContent), 'Subtitles');
+    if (shots) {
+      const [from, to] = await Promise.all([owner.getByRole('heading', {name: 'Subtitles', exact: true}).boundingBox(), owner.locator('ul.accounts', {hasText: 'SubSource'}).boundingBox()]);
+      await owner.screenshot({path: `${shots}/real-subtitles-failed.png`, fullPage: true, clip: {x: Math.min(from.x, to.x) - 8, y: from.y - 8, width: Math.max(from.width, to.width) + 16, height: to.y + to.height - from.y + 16}});
+    }
     const cards = await owner.locator('.addons li').evaluateAll(rows => rows.map(row => ({name: row.querySelector('strong')?.textContent, note: row.querySelector('small')?.firstChild?.textContent,
       line: row.querySelector('.found')?.textContent ?? null, failed: row.querySelector('.found-failed')?.textContent ?? null, hue: row.querySelector('strong .hue')?.style.background ?? null})));
     const torrents = `Torrent sources, played through ${debrid}.`; assert.ok(debrid, 'the hub’s debrid service');
@@ -972,6 +980,8 @@ await owner.goto(BASE + '/#/hub'); await owner.locator('.rows .row').first().wai
     assert.deepEqual(await owner.locator('.addons li strong').allTextContents(), order); assert.deepEqual(await owner.locator('.plays-bar .legend li').allTextContents(), legend);
     await top.getByRole('switch', {name}).click(); await top.locator('.found', {hasText: said}).waitFor();
     await owner.unroute('**/api/sources'); await owner.reload(); await owner.getByRole('heading', {name: 'Stream sources'}).waitFor();
+    // None in the week: no line at all.
+    await owner.locator('.addons li .found').first().waitFor(); assert.equal(await owner.locator('.subtitles-failed').count(), 0);
   }
   // A source whose manifest says it can be configured (learned:D-AD-1): Configure opens its own page (the install link with /configure) in a
   // new tab, and a field right there takes the new link it gives, checked as an added one is; the link itself never shown.

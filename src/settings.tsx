@@ -4,7 +4,7 @@ import {DragDropProvider} from '@dnd-kit/react';
 import {isSortableOperation, useSortable} from '@dnd-kit/react/sortable';
 import type {Live} from './live';
 import {own, resetIn} from './live';
-import {COUNTRIES, countryName, resolve, FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, keyedFor, playingOf, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, REVIEW_KIND, addonTroubleSaid, addonWhen, failedSaid, foundWhen, playsBar, sourceSaid, shippedNote} from './data';
+import {COUNTRIES, countryName, resolve, FOR_YOU_KINDS, YEAR_BACK, yearOf, LABEL_EXAMPLES, keyedFor, playingOf, startsOn, LANGUAGES, MARKS, allServices, budgetOf, defaultAddons, defaultSettings, arrange, labelKind, labelText, offOf, orderOf, placedAfter, said, scoreOf, shareLimit, signUp, storedWatched, subtitleLanguage, watchedTitles, REVIEW_KIND, addonTroubleSaid, addonWhen, failedSaid, foundWhen, playsBar, sourceSaid, shippedNote, subtitlesFailedSaid} from './data';
 import type {Addon, AudioMode, ForYouDetail, Hub, Label, Person, Reach, Resolved, Settings, Shown, SourcesFound, SubtitleMode, Watched} from './data';
 import {AddRow, Chips, Confirm, FromPill, Segments, Setting, Switch, hash, useInPlace} from './ui';
 import type {Scope, Toast} from './ui';
@@ -392,7 +392,7 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
       <Setting title="Debrid account" hint={scope.level === 'hub' ? 'The one new groups use.' : 'Which connected account plays the streams.'} {...line('debrid')}>
         {hub.services.length > 1 ? <Segments label="Debrid account" value={values.debrid} onChange={value => set('debrid', value)} options={hub.services.map(item => ({value: item, label: item}))}/> : <span className="pill">{through}</span>}</Setting>
     </div>}
-    {scope.level === 'hub' && <SubSourceKey hub={hub} live={live} toast={toast}/>}
+    {scope.level === 'hub' && <SubSourceKey hub={hub} live={live} toast={toast} failed={found?.subtitlesFailed ?? 0}/>}
     <h3 className="sub">Stream sources</h3>
     <div className="card settings">
       <Setting column title="Search these" hint="Results from all of them are combined, then sorted by the playback settings." {...line('sources')}>
@@ -439,7 +439,7 @@ export function SourcesEditor({hub, resolved: {values, from}, scope, set, reset,
 const SUBSOURCE_KEY = 'https://subsource.net/dashboard/profile';
 // The add-on's own page, where it asks for support (in the note the hub takes out of its files: worker/cue.ts).
 const SUBSOURCE_ADDON = 'https://subsource.strem.top/configure';
-function SubSourceKey({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) {
+function SubSourceKey({hub, live, toast, failed: refused}: {hub: Hub; live: Live; toast: Toast; failed: number}) {
   const [value, setValue] = useState(''), [replacing, setReplacing] = useState(false), [ask, setAsk] = useState(false);
   const done = (note: string) => {toast(note); live.apps(); return live.reload();}, failed = (error: Error) => toast(error.message, true);
   // Replace key opens its field in place, closed as a form in place is (learned:D-UI-6): Escape, or left empty. (With no key yet the field
@@ -452,6 +452,8 @@ function SubSourceKey({hub, live, toast}: {hub: Hub; live: Live; toast: Toast}) 
   return <>
     {ask && <Confirm title="Remove the hub’s SubSource key?" body="SubSource’s subtitles leave everyone’s setup, and the key leaves AIOStreams with them. OpenSubtitles stays as it is." action="Remove" onYes={() => {setAsk(false); void live.call('DELETE', '/api/keys/subsource').then(() => done('SubSource key removed'), failed);}} onClose={() => setAsk(false)}/>}
     <h3 className="sub">Subtitles</h3>
+    {/* Subtitles OpenSubtitles couldn't give that someone picked, the last 7 days (worker/found.ts; learned:D-SS-2): one line when any. */}
+    {!!refused && <p className="subtitles-failed" role="status">{subtitlesFailedSaid(refused)}</p>}
     <ul className="accounts"><li className={!hub.subsource || replacing ? 'stacked' : ''}><div><h3>SubSource</h3>
       <p>{!hub.subsource ? `Optional. ${does}` : absent ? 'Your AIOStreams server doesn’t offer SubSource, so it’s left out. OpenSubtitles goes on.' : does}</p>
       {/* Before a key: what it costs (who sees what), and where to get one. With one: the credit (the add-on's own note is taken out

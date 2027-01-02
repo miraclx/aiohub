@@ -88,6 +88,9 @@ Subtitles come from OpenSubtitles, in each person’s **Subtitle languages**, be
 SubSource’s too: paste it under **Hub → Sources → Subtitles**. **Get a key** opens subsource.net, where the key is in your account’s
 API tab. SubSource’s add-on sees the key and which titles are looked up.
 
+When OpenSubtitles can’t give a subtitle someone picks, their app shows none, and they can pick another. The hub counts each one,
+and **Hub → Sources → Subtitles** says how many there were in the last 7 days.
+
 ---
 
 Next: [Limits](limits.md).

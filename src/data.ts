@@ -2183,7 +2183,14 @@ export const NOTHING_PLAYS_OTHERS = 'Nothing can play yet. Your hub is still bei
 // `switched`: its versions a play started and left for another in the same sitting; `early`, of those, the ones left before the app said
 // they played on from where they began (learned:D-VR-3).
 export interface SourceCount {found: number; only: number; asked: number; had: number; failed: number; late: number; retried: number; switched: number; early: number}
-export interface SourcesFound {counts: Record<string, SourceCount>; plays: number; since?: number; looked?: number}
+// `subtitlesFailed`: the subtitles OpenSubtitles couldn't give that someone picked in the last 7 days, when any (learned:D-SS-2).
+export interface SourcesFound {counts: Record<string, SourceCount>; plays: number; since?: number; looked?: number; subtitlesFailed?: number}
+/* Said under Subtitles on Hub, Sources when there were any (learned:D-SS-2): "OpenSubtitles couldn’t give 3 subtitles people picked in
+   the last 7 days. Their apps showed none, and they could pick another." */
+export function subtitlesFailedSaid(n: number) {
+  return n === 1 ? 'OpenSubtitles couldn’t give 1 subtitle someone picked in the last 7 days. Their app showed none, and they could pick another.'
+    : `OpenSubtitles couldn’t give ${n.toLocaleString('en-US')} subtitles people picked in the last 7 days. Their apps showed none, and they could pick another.`;
+}
 const dayWord = (at: number) => new Date(at * 1000).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', timeZone: 'UTC'});
 /* The window the counts are of, said once under the sources: "Counted for everyone in the hub since 25 Dec.", "… in the last 30
    days.", or each its own while they differ, "Counted for everyone in the hub: plays since 25 Dec, lookups since 28 Dec." */

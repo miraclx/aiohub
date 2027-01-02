@@ -655,6 +655,8 @@ button.from.own:hover { text-decoration: underline; }
    amber under it. */
 .addons .found { color: var(--text); opacity: .85; font-size: 13px; }
 .addons .found-failed { color: var(--warn); font-size: 13px; }
+/* Subtitles OpenSubtitles couldn't give, under Hub, Sources, Subtitles (learned:D-SS-2): the same amber as a source's failures. */
+.subtitles-failed { color: var(--warn); font-size: 13px; margin: 0 0 8px; }
 /* The hub's plays by source over the list (settings.tsx, PlaysBar; learned:D-AD-5): a thin bar of parts, 2px apart with rounded ends,
    each as wide as its share and never too narrow to see, and a legend of names and shares that wraps. A source's colour also marks
    its name in the list. */

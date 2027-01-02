@@ -2195,6 +2195,20 @@ test('Sources counts what each stream source found for the hub, and what no othe
     const now = (await owner('GET', '/api/state')).body.hub; await owner('PUT', '/api/hub', {...now, addons: was.addons, defaults: was.defaults});
   }
 });
+/* Subtitles OpenSubtitles couldn't give that someone picked (worker/found.ts; learned:D-SS-2): the manager's Sources reads the hub's
+   count of the last 7 days, said under Subtitles; none, and it says nothing. Another hub's, and this hub's older ones, are not counted. */
+test('the manager’s Sources reads how many subtitles OpenSubtitles couldn’t give in the last 7 days, the hub’s alone, and nothing when there were none', async () => {
+  const hubId = sql('SELECT id FROM hubs')[0].id, hour = Math.floor(Date.now() / 1000 / 3600);
+  const row = (hub, person, at, n) => `('${hub}', '${person}', ${at}, ${n})`;
+  try {
+    assert.equal((await owner('GET', '/api/sources')).body.subtitlesFailed, undefined);
+    sql(`INSERT INTO subtitles (hub, person, hour, opensubtitles_failed) VALUES ${[row(hubId, 'refused-a', hour, 2), row(hubId, 'refused-b', hour - 30, 1), row(hubId, 'refused-a', hour - 6 * 24, 1),
+      row(hubId, 'refused-a', hour - 8 * 24, 5), row('elsewhere-refused', 'refused-a', hour, 7)].join(', ')}`);
+    const got = await owner('GET', '/api/sources'); assert.equal(got.status, 200); assert.equal(got.body.subtitlesFailed, 4);
+    // Nobody but the manager, and never who: the number alone.
+    assert.equal((await guest('GET', '/api/sources')).status, 403); assert.ok(!JSON.stringify(got.body).includes('refused-'));
+  } finally {sql(`DELETE FROM subtitles WHERE person LIKE 'refused-%'`);}
+});
 /* What each stream source did on a lookup of a title's versions (worker/streams.ts, SOURCE_COUNTS; learned:D-AD-5), from AIOStreams' answer
    as it passes through the hub: every source on for whoever looked (as their stream record notes it, written as their setup is saved) is
    asked; one with a version in the answer had streams; one an error stream names ("[❌] Torrentio TB") failed, or was late when the

@@ -261,7 +261,10 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
 - **Plays through a server restart.** When their AIOMetadata forgets a version (it restarted) or doesn't answer for its stream,
   the app is sent to the address that version had a moment before, kept six hours, sealed, for that person and title.
 - **Subtitle languages:** subtitles from OpenSubtitles in their languages only, beside the file's own tracks. A source that failed is
-  not shown.
+  not shown. A subtitle OpenSubtitles can't give, which its add-on sends as a file with no line (its stamp and its error, on screen two hours),
+  reaches the app as a failure
+  (404), as Jellyfin answers one, so the app shows no subtitle and the person picks another; it counts in their subtitle counts, and the manager's Sources
+  says under Subtitles how many there were in the last 7 days. learned:D-SS-2.
 - **SubSource subtitles**, with the hub's SubSource key, under Sources, Subtitles: SubSource's tracks beside OpenSubtitles', in each
   person's subtitle languages (five names at most), shown in the apps as "English (SubSource)" or "English - <release> (SubSource)", or in apps that name a track by its language and title (Strand), "English - SubSource", "English - SubSource 2". Off
   until a key is given; replaced or removed there, and never shown again. SubSource's come after OpenSubtitles' and two of a language at
@@ -886,7 +889,8 @@ it says so. Settings written `LIKE_THIS` are the copy's own: see [Settings](../c
   any of them found versions, with `retried` saying the app needed its second ask; the person trying again later is another attempt,
   so a failure they saw stays counted even when the next try finds versions (the owner, 29 Dec: "did the user see the failure? If
   so then why not count it. Someone saw that"; learned:D-AD-5, amended). Subtitle counts (no titles) are kept too, for whoever runs
-  the copy; no page shows them.
+  the copy, with each subtitle OpenSubtitles couldn't give that someone picked (learned:D-SS-2); no page shows them but that one: the
+  manager's Sources says how many in the last 7 days under Subtitles, when there were any.
 - **What people got when they opened a title.** Each time someone opens a title to play it (their attempts at it within 10 minutes
   are one open), the hub counts what they got: versions on the first attempt, only after trying again, or never (an error answer from
   their server counts as an ask that found none); whether their app reported it playing within those 10 minutes; and how long they

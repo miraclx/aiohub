@@ -12,7 +12,7 @@ import type {AudioMode, SubtitleMode} from '../src/data';
 import type {Env} from './util';
 import {downAnswer, isDown} from './down';
 import {FINISHED, endedOver, spotAfter} from './finished';
-import {uncued, undrawn} from './cue';
+import {refused, uncued, undrawn} from './cue';
 import {MOUNT, TESTING, pausedSql, blocked, borrowed, checkPassword, failed, fence, getSecret, guesses, logged, loggedOn, newId, newToken, now, outward, outwardPairs, pastListed, putSecret, same, seal, serverIdFor, sha, stayed, swap, swapAll, unseal} from './util';
 import type {Call, Clear, Quiet, Target, Undo} from './trakt';
 import {LINK, brief, briefEnd, briefRun, deliver, history, nextReads, playedOf, progressOf, queue, soon, stopQuiet, syncOn, taking, tooLittle} from './trakt';
@@ -36,7 +36,7 @@ import {CARRY_ON, LEAD_QUIET, OWN_SCREEN, claim, free, heldBy, inIt, leads, memb
 import type {Later, Session} from './together';
 import {HEDGE, askedOf, forgetSearch, searchFor, warm} from './search';
 import type {Server} from './servers';
-import {SLOW, countStreams, judge, openFailed, playOpened, tally} from './servers';
+import {ATTEMPT_GAP, SLOW, countStreams, judge, openFailed, playOpened, tally} from './servers';
 import {countSetRight, setRight, showAsked} from './nextup';
 import {addressKey, heardAt, noticesNamed, race} from './streams';
 import {warmDue, warmNext} from './warm';
@@ -2715,6 +2715,21 @@ function subtitlesOf(sources: Source[], codes: string[] = []): Subtitles {
 // (Kept KEEP_SUBTITLES hours: forget.ts lets older ones go once a day.)
 const HOUR = 3600;
 export const KEEP_SUBTITLES = 90 * 24;
+/* A subtitle file that came back with no line of a subtitle (cue.ts, refused; learned:D-SS-2): the person picked a subtitle and
+   got none, a failure they saw, counted against OpenSubtitles, the one source seen sending such a file (every one seen carried its stamp), in their hour's subtitle counts (`opensubtitles_failed`, migrations/0132).
+   An app's own asks for the same file within ATTEMPT_GAP of the one before are one attempt and count once: an app can fetch a track
+   more than once as it is picked (the AIOStreams apps' page reads it to show it and again to time it, in WebVTT or as it came). Held in each running copy's memory, by
+   hub, person and the file's address without its format (at most 5,000); another copy may count a repeat once more. Picking it again
+   later is another attempt, counted on its own. Counts only: never the title, the track or the file. */
+const unfetchedAt = new Map<string, number>();
+async function unfetched(env: Env, hub: string, person: string, path: string, time: number) {
+  const key = `${hub}/${person}/${path.replace(/\.\w+$/, '')}`, last = unfetchedAt.get(key);
+  if (unfetchedAt.size > 5000) unfetchedAt.clear();
+  unfetchedAt.set(key, time);
+  if (last !== undefined && Math.abs(time - last) <= ATTEMPT_GAP) return;
+  await env.DB.prepare('INSERT INTO subtitles (hub, person, hour, opensubtitles_failed) VALUES (?, ?, ?, 1) ON CONFLICT (hub, person, hour) DO UPDATE SET opensubtitles_failed = opensubtitles_failed + 1')
+    .bind(hub, person, Math.floor(time / 1000 / HOUR)).run();
+}
 async function noteSubtitles(env: Env, hub: string, person: string, got: Subtitles) {
   const hour = Math.floor(now() / HOUR), none = !got.empty && !got.found && !got.failed;
   await env.DB.prepare('INSERT INTO subtitles (hub, person, hour, asked, found, failed, none, unlabelled, itself, empty) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?) ON CONFLICT (hub, person, hour) DO UPDATE SET asked = asked + 1, found = found + excluded.found, failed = failed + excluded.failed, none = none + excluded.none, unlabelled = unlabelled + excluded.unlabelled, itself = itself + excluded.itself, empty = empty + excluded.empty')
@@ -3801,8 +3816,17 @@ export async function front(request: Request, site: Env, ctx: ExecutionContext, 
   }
   // A subtitle file from AIOMetadata: SubSource's add-on's own cue taken out (cue.ts, uncued), and, in a file converted to SRT, WebVTT or
   // JSON, the vector drawings the app would print as coordinates (undrawn; an ASS file stays as it is; learned:L-PL-08); else as it came.
+  // One that holds no line of a subtitle (OpenSubtitles' add-on's error, sent as a file) is answered 404, as a Jellyfin server answers
+  // a subtitle it can't get, and counted (cue.ts, refused; unfetched; learned:D-SS-2).
   if (live?.kind === VIA && request.method === 'GET' && upstream.status === 200 && SUBTITLE_FILE.test(lower)) {
-    const file = await upstream.arrayBuffer(), uncue = uncued(file), cleaned = undrawn(uncue ?? file) ?? uncue;
+    const file = await upstream.arrayBuffer();
+    if (refused(file)) {
+      const seat = live; ctx.waitUntil(logged('unfetched', unfetched(env, seat.hub, seat.person, lower, whenOf(request, env))));
+      const failed = new Headers(CORS); failed.set('content-type', 'text/plain; charset=utf-8'); failed.set('cache-control', 'no-store');
+      failed.set('x-hub-total-ms', String(Date.now() - started));
+      return new Response('The subtitle source couldn’t give this subtitle.', {status: 404, headers: failed});
+    }
+    const uncue = uncued(file), cleaned = undrawn(uncue ?? file) ?? uncue;
     if (cleaned) for (const name of ['etag', 'last-modified', 'content-range', 'accept-ranges']) out.delete(name);
     out.set('x-hub-total-ms', String(Date.now() - started));
     return new Response(cleaned ?? file, {status: 200, headers: out});

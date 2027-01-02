@@ -257,6 +257,16 @@ Worked out from the code and checked by the tests (tests/aiom.test.mjs, SubSourc
   is cut (by bytes, the rest copied as it came). A subtitle file is now read whole before it is passed on, where it used to stream
   through; AIOMetadata sends one of 5 MB at the most, most are under 100 KB.
 
+### What a subtitle OpenSubtitles couldn't give costs
+
+The hub answers a subtitle file with no line of a subtitle, the OpenSubtitles add-on's error, as a failure (learned:D-SS-2, worker/cue.ts, refused):
+
+- **Worker requests and outside calls: none more.** It is the app's own request for the file; nothing is swapped or asked again.
+- **Database:** one upsert by the subtitles table's key for each attempt that got the error; nothing for any other file. The
+  manager's Sources reads the last 7 days of the hub's subtitle counts in the batch it reads anyway, by subtitles_hub_hour.
+- **Work in the request:** the file is read whole already (above); its cues are read up to the 21st, where it can no longer be one with
+  no line.
+
 ### Daily limits for people
 
 A hub has a daily budget: `DAILY_REQUESTS` when it is set, or a number its manager sets under Hub, Status, at the foot of Today,

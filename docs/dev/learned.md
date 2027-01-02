@@ -2728,6 +2728,60 @@ notifications, GR the source graph, AD stream addons, TS the test suite, VR the 
   that the add-on's cue is gone from a SubSource track and the translator's first line is there (if the cue stays, its layout differs
   from the one matched: cue.ts); after an add-on update, the same.
 
+### D-SS-2 A subtitle its source can't give is answered as a failure, as Jellyfin does, and counted
+- Decided: 2 Jan 2027, by the owner. Shown that the OpenSubtitles add-on's error reached the screen as a subtitle, and asked whether
+  the hub should swap in the next subtitle in the same language, they asked "should failures be subs though? or just actual
+  failures? how does jf handle that?"; then, to "the disguised error becomes a real failure, counted, with no swapping": "Yes".
+- Seen: a film in an app showed ">>OpenSubtitles v3+ v0.0.4<<" over "error getting sub, Sub ID:8521473" as its subtitle (the owner's
+  photo, 2 Jan). Probed the same day: that subtitle's public download address at OpenSubtitles answers status 469 with an HTML error
+  page, and the OpenSubtitles v3+ add-on (AIOStreams' `opensubtitles-v3-plus` preset, opensubtitles.stremio.homes, manifest id
+  community.opensubtitles.v3.plus, v0.0.4) answers its own file address with 200 and a WebVTT file of one cue, named "header", from
+  00:00:01.000 to 02:00:00.000: its stamp, "&gt;&gt;OpenSubtitles v3+ v0.0.4&lt;&lt;", and "error getting sub, Sub ID:8521473"
+  (119 bytes; `Cache-Control: no-store`, where a real file gets a week's `public`). A second failing subtitle of another title came
+  back the same. Every file the add-on sends, a real one too, starts with that stamp cue (from 00:00:01 to 00:00:06, the stamp and
+  "=>" and the file's name), then the subtitle. AIOMetadata 4.3.2 converts the answer to the format asked as it would any file, and
+  answers a fetch that fails outright with 502 (read from source: jellyfin/index.ts subtitleHandler, subtitles.ts subtitleBody), so
+  every app shows the error as dialogue. Measured the same day on 16 of the add-on's files for two titles: the longest cue of any real
+  one was 31 s (700 to 1,800 cues each, one of ten); the error cue is 2 hours. The add-on's source is not public; its author's
+  contact is an email in its manifest.
+- How Jellyfin does it: a subtitle a server can't get is an error answer (its file missing reads as 404), never a file; the app then
+  shows no subtitle, and the person picks another.
+- Rule (the owner's: a real failure, counted, no swapping; the rest mine):
+  - Which files, by their shape (the owner, of the first build, which matched the error's words: "it's a text match? eurghh man...
+    ughh"): a file that holds no line of a subtitle. It has a cue, 20 at most, and every one is on screen 10 minutes or more (no line
+    of a film is shown that long; the error's is 2 hours) or is the add-on's own stamp, its name between ">>" and "<<" starting the
+    cue, which it puts first in every file. The add-on rewording its error changes nothing. Read in each format AIOMetadata answers
+    with: SRT, WebVTT, ASS and Jellyfin's JSON. A real file (the stamp and then lines), the error among real lines, and a forced file of
+    one short line pass on byte for byte.
+  - Ruled out (mine): the error's words alone (the first build; it breaks when the add-on rewords it); one cue only, or one text only
+    (a forced file can be one line); the file's size (a small forced file is a few hundred bytes); the add-on's `no-store` and the
+    add-on's own status (AIOMetadata answers with its own headers and 200, so neither reaches the hub); which add-on a track came from
+    (the app asks by AIOMetadata's index, and the hub would have to redo AIOMetadata's picking to map it back, learned:D-SS-1).
+  - The add-on itself answering an error status would fix it at the root, and AIOMetadata would then answer 502. Its source is not
+    public, so that is an email to its author, drafted for the owner and not sent.
+  - The answer: 404, plain text, `no-store`, as a Jellyfin server answers a subtitle it can't get. Chosen over a 5xx: a 404 is final
+    to an app and to its player, where a 5xx invites the retries that would each be a request on the person's limit (learned:D-CO-6)
+    and find the same error. Nothing is swapped, retried or asked again of anyone.
+  - What the person sees, in the AIOStreams apps (read from source, AIOStreams at 0ef729f: packages/web lib/playback, lib/hosts/shell; packages/android mpv and exoplayer): the page's
+    player reads a subtitle by fetch and keeps only an answer that is ok, and its `<track>` loads nothing; on a TV or phone, the app's
+    mpv or ExoPlayer fails to add it and logs it. So the track picked shows no lines, no error is drawn over the film, and the person
+    can pick another subtitle. Other apps are inferred to do the same with an error answer for a subtitle, as their players load it as a file.
+  - Counted: a failure the person saw, against OpenSubtitles, in their subtitle counts (the subtitles table, by hub, person and hour,
+    `opensubtitles_failed`, migrations/0132). An app's own asks for the same file within ATTEMPT_GAP (3 s) of the one before are one
+    attempt, as in learned:D-AD-5; picking it again later counts again. Counts only.
+  - Shown (the owner was told it would show on the hub; where and the words are mine): under Hub, Sources, Subtitles,
+    one line in amber when there were any in the last 7 days, "OpenSubtitles couldn’t give 3 subtitles people picked in the last 7
+    days. Their apps showed none, and they could pick another." Nothing at none. The whole hub's number, for the manager alone (GET
+    /api/sources, worker/found.ts), never who: the page shows nobody's subtitle use.
+- Cost: no request, call or read more. A subtitle file is already read whole (D-SS-1); its cues are read up to the 21st, where a file
+  stops being one with no line. A file refused writes one upsert by the subtitles table's key. The manager's Sources reads one statement more in the
+  batch it reads anyway, the hub's last 7 days of subtitle counts by subtitles_hub_hour (a row a person an hour).
+- Code: `worker/cue.ts` (refused, MOST_CUES, LONG, STAMP), `worker/front.ts` (SUBTITLE_FILE, unfetched), `migrations/0132_subtitles_refused.sql`,
+  `worker/found.ts` (sourcesFound, SUBTITLES_FAILED_DAYS), `src/data.ts` (subtitlesFailedSaid), `src/settings.tsx` (SubSourceKey),
+  `src/styles.css`, `tests/aiom.test.mjs`, `tests/api.test.mjs`, `tests/browser.mjs`, `PRIVACY.md`
+- Re-check: after an update of the OpenSubtitles v3+ add-on, that a subtitle it can't get still comes as a file with no line (a cue
+  hours long, or its stamp alone); if it puts its error in a short cue with no stamp, the file passes as it came.
+
 ### L-PL-12 A player paused partway into a file carries on from the middle, into the gate's clip
 - Tags: players, gate, cost
 - Seen (29 Dec, a bug on prod, read only): the owner, past today's daily limit, pressed play in Strand on an episode it had paused
