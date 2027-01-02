@@ -1,4 +1,4 @@
-/* aio-tv v1.0.6-rc.5: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
+/* aio-tv v1.0.6-rc.6: tv.css from github.com/miraclx/aio-tv, pinned. Changed only by scripts/tv-pull.mjs (npm run tv:pull <tag>). */
 /* aio-tv: a TV look for the AIOStreams app. One file, used as a whole.
    An app takes it by its address (Settings > Theme > CSS from the community or an address), or from its server as the
    server's CSS (the dashboard's Branding > App custom CSS, which an AIOHub hub fills by itself), worn while
@@ -1309,22 +1309,25 @@ html[data-tv] [data-ui="tv-rail"] [data-ui="nav-item"][data-name="account"] + di
 
 /* ---------- PIN ---------- */
 
-/* A PIN reads as a PIN (owner, 31 Dec): four rings to start, each digit filling the next, and a longer PIN adding dots up
-   to the app's 12, centred under its name. The app's only password fields that take digits are the PIN on "Who's
+/* A PIN reads as a PIN (owner, 31 Dec): four rings to start, each digit filling the next, and a longer PIN adding dots
+   up to the app's 12, centred under its name. The app's only password fields that take digits are the PIN on "Who's
    watching" and on the sign-in page. Every character in the field is drawn by the sheet's own tiny font, "AIO TV PIN"
    (364 bytes, inside the sheet, so nothing loads from outside): one filled circle for each digit and for the dots a
    browser draws in a password, the same size as a ring and centred on the line. So a dot fills its ring exactly
    whatever the TV's own fonts are, and a digit a TV shows for a moment as you type (Android's password echo) is a dot
    too. Each dot lands on a 2ch pitch (1ch dot, then 1ch of letter spacing), and each ring is drawn in a 2ch tile
-   centred on its dot's place and on the field's middle, where the font centres its dots. The field grows with its
-   digits where the engine can (field-sizing) and stays centred even when wider than the card (a 12-digit PIN is about
-   650 px); elsewhere it is twelve wide from the start (below). As it grows, its box ends a space past the last dot
-   (that dot's letter spacing), so a space of padding at the start keeps the dots centred. That space is padding, not
-   text-indent, and a ring's size is a share of its tile, not a length in ch: the AIOStreams apps' own renderer ignores
-   text-indent in a field and draws a ring's lengths at the page's scale, not the screen's, so there the rings came out
-   a third smaller and every dot sat half a space left of its ring (seen in that renderer, 1 Jan 2027). The PIN carries
-   its own focus, with no line or frame: dots and rings are grey when focus is elsewhere (Continue, Back) and white on
-   the field (owner, 31 Dec). The grey is solid, not see-through, so a grey dot hides its grey ring too. */
+   centred on its dot's place and on the field's middle, where the font centres its dots. The field has one shape in
+   every engine, as wide as the app's longest PIN (12 digits) from the start and placed so its four rings sit centred
+   under the name; each digit past the fourth lands to their right. The AIOStreams apps' own renderer can't grow a field
+   with its text or centre text in one, so growing in the other engines would make the PIN look different there (owner,
+   2 Jan 2027: a sleeve, not a shapeshifting mask). On a screen under about 1140 px wide twelve dots beside centred
+   rings wouldn't fit, so there the PIN draws smaller. Half a space past the twelfth dot leaves the caret room, so the
+   field never scrolls. A space of padding comes before the first dot. It is padding, not text-indent, and a ring's size
+   is a share of its tile, not a length in ch: the AIOStreams apps' own renderer ignores text-indent in a field and
+   draws a ring's lengths at the page's scale, not the screen's, so there the rings came out a third smaller and every
+   dot sat half a space left of its ring (seen in that renderer, 1 Jan 2027). The PIN carries its own focus, with no
+   line or frame: dots and rings are grey when focus is elsewhere (Continue, Back) and white on the field (owner, 31
+   Dec). The grey is solid, not see-through, so a grey dot hides its grey ring too. */
 @font-face {
   font-family: "AIO TV PIN";
   font-weight: 100 900;
@@ -1334,15 +1337,13 @@ html[data-tv] [data-ui="tv-rail"] [data-ui="nav-item"][data-name="account"] + di
 html[data-tv] input[type="password"][inputmode="numeric"] {
   --tv-pin-pitch: 2ch;
   box-sizing: content-box;
-  width: calc(var(--tv-pin-pitch) * 4);
-  min-width: calc(var(--tv-pin-pitch) * 4);
-  max-width: calc(var(--tv-pin-pitch) * 12);
+  width: calc(var(--tv-pin-pitch) * 12 + 0.5ch);
   height: 1.6em;
   min-height: 0;
   flex: none;
   position: relative;
   left: 50%;
-  transform: translateX(-50%);
+  transform: translateX(calc(var(--tv-pin-pitch) * -2 - 0.5ch));
   margin: 0;
   padding: 0 0 0 1ch;
   text-align: start;
@@ -1350,7 +1351,7 @@ html[data-tv] input[type="password"][inputmode="numeric"] {
   border-radius: 0;
   box-shadow: none;
   --tv-pin: rgb(136 136 136);
-  font: 700 2.75rem/1 "AIO TV PIN", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  font: 700 min(2.75rem, 3.85vw)/1 "AIO TV PIN", ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   font-synthesis: none;
   letter-spacing: 1ch;
   color: var(--tv-pin);
@@ -1366,38 +1367,6 @@ html[data-tv] input[type="password"][inputmode="numeric"] {
     calc(var(--tv-pin-pitch) * 3 + 0.5ch) 50%;
   background-repeat: no-repeat;
   background-origin: padding-box;
-}
-/* The four rings show in every engine, so a field waiting for its PIN always shows where the digits go. Where the field
-   grows with each digit, the dots of a longer PIN stay centred. Elsewhere (the AIOStreams apps' own renderer on TVs and
-   Apple devices, older TVs) the field can't grow, so it is as wide as the app's longest PIN, 12 digits, from the start,
-   placed so its four rings sit centred, and each digit past the fourth lands to their right. Half a space past the
-   twelfth dot leaves the caret room. When it was four wide, the caret after the fourth dot had no room, so the field
-   slid every dot a little left of its ring, and a fifth digit didn't show at all (the owner's TV, 2 Jan 2027). On a
-   screen under about 1140 px wide, twelve dots beside centred rings wouldn't fit, so there the PIN draws smaller. Until
-   1.0.6 those engines showed no rings, so an empty PIN field there was a blank gap (the owner's TV, 1 Jan 2027). */
-@supports (field-sizing: content) {
-  html[data-tv] input[type="password"][inputmode="numeric"] {
-    field-sizing: content;
-    width: auto;
-  }
-  /* Safari's engine (the Mac app) sizes the field to its dots exactly but keeps a pixel past them for the caret, so
-     from the fourth digit the field scrolls that pixel while typing and every dot sits left of its ring. The box the
-     digits scroll in is made two pixels longer than the field, past its end where nothing is drawn, so it never needs
-     to scroll. Only in Safari's engine (the one that knows the font -apple-system-body): in an Android TV's web view the
-     same rule left the field with no rings at all (the owner's TV, 1 Jan 2027). */
-  @supports (font: -apple-system-body) {
-    html[data-tv] input[type="password"][inputmode="numeric"]::-webkit-textfield-decoration-container {
-      width: calc(100% + 2px);
-    }
-  }
-}
-@supports not (field-sizing: content) {
-  html[data-tv] input[type="password"][inputmode="numeric"] {
-    width: calc(var(--tv-pin-pitch) * 12 + 0.5ch);
-    max-width: none;
-    font-size: min(2.75rem, 3.85vw);
-    transform: translateX(calc(var(--tv-pin-pitch) * -2 - 0.5ch));
-  }
 }
 html[data-tv] input[type="password"][inputmode="numeric"]:focus-visible {
   --tv-pin: rgb(255 255 255);
